@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Visualization redesign: mockups</title>
+<style>
+  :root {
+    --ir-accent: #0572ce; --ir-accent-soft: #eef5fc; --ir-border: #d5dbe1; --ir-border-light: #e8ebee;
+    --ir-bg: #fff; --ir-bg-soft: #f7f8f9; --ir-bg-header: #f2f4f6; --ir-text: #1f2733; --ir-text-muted: #5d6771;
+    --ir-danger: #b3261e; --ir-radius: 3px; --ir-font: system-ui, -apple-system, "Segoe UI", sans-serif;
+    --c1: #0572ce; --c2: #eb6834; --c3: #1baf7a; --c4: #eda100; --c5: #e87ba4;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 32px; background: #e9edf1; font: 13px/1.45 var(--ir-font); color: var(--ir-text); }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  h2 { font-size: 15px; margin: 40px 0 10px; }
+  p.lede { margin: 0 0 8px; color: var(--ir-text-muted); max-width: 70ch; }
+  .frame { background: var(--ir-bg); border: 1px solid var(--ir-border); border-radius: 6px; box-shadow: 0 14px 40px rgba(15,23,33,.18); overflow: hidden; }
+  .note { color: var(--ir-text-muted); font-size: 12px; margin-top: 8px; max-width: 80ch; }
+
+  /* Builder dialog */
+  .dlg { width: 900px; max-width: 100%; }
+  .dlg-head { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--ir-border-light); font-weight: 600; font-size: 15px; }
+  .dlg-body { display: grid; grid-template-columns: 210px 1fr; min-height: 470px; }
+  .gallery { border-right: 1px solid var(--ir-border-light); background: var(--ir-bg-soft); padding: 12px; }
+  .section-label { font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--ir-text-muted); margin: 0 0 8px; }
+  .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .tile { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 4px 6px; border: 1px solid var(--ir-border); border-radius: 4px; background: var(--ir-bg); font-size: 11.5px; color: var(--ir-text); }
+  .tile svg { width: 40px; height: 26px; }
+  .tile.on { border-color: var(--ir-accent); background: var(--ir-accent-soft); box-shadow: inset 0 0 0 1px var(--ir-accent); font-weight: 600; }
+  .tile.wide { grid-column: span 2; flex-direction: row; justify-content: center; gap: 8px; }
+  .sep { border: 0; border-top: 1px solid var(--ir-border); margin: 10px 0; }
+  .main { display: grid; grid-template-rows: auto 1fr; }
+  .fields { padding: 14px 16px 6px; display: grid; grid-template-columns: 120px 1fr; gap: 9px 12px; align-items: center; }
+  .fields label { color: var(--ir-text-muted); text-align: right; }
+  .row { display: flex; gap: 6px; align-items: center; }
+  .sel { border: 1px solid #c3cbd3; border-radius: var(--ir-radius); padding: 4px 26px 4px 8px; background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%235d6771' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 8px center; min-width: 130px; }
+  .sel.grow { flex: 1; }
+  .of { color: var(--ir-text-muted); }
+  .link { color: var(--ir-accent); }
+  .seg { display: inline-flex; border: 1px solid #c3cbd3; border-radius: var(--ir-radius); overflow: hidden; }
+  .seg span { padding: 4px 10px; border-right: 1px solid #c3cbd3; }
+  .seg span:last-child { border-right: 0; }
+  .seg .on { background: var(--ir-accent-soft); color: var(--ir-accent); font-weight: 600; }
+  .more { grid-column: 1 / -1; color: var(--ir-text-muted); padding-left: 132px; }
+  .preview { margin: 8px 16px 14px; border: 1px solid var(--ir-border-light); border-radius: 4px; padding: 10px 12px; background: #fcfdfe; }
+  .preview-head { display: flex; justify-content: space-between; color: var(--ir-text-muted); font-size: 12px; margin-bottom: 4px; }
+  .legend { display: flex; gap: 14px; font-size: 11.5px; color: var(--ir-text-muted); margin: 2px 0 0 40px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+  .dlg-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--ir-border-light); }
+  .btn { border: 1px solid #c3cbd3; border-radius: var(--ir-radius); padding: 5px 14px; background: #fff; }
+  .btn.primary { background: var(--ir-accent); border-color: var(--ir-accent); color: #fff; font-weight: 600; }
+
+  /* Calendar */
+  .cal { width: 900px; max-width: 100%; }
+  .toolbar { display: flex; gap: 8px; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--ir-border-light); background: var(--ir-bg-header); }
+  .vbtns { display: inline-flex; border: 1px solid var(--ir-border); border-radius: var(--ir-radius); overflow: hidden; background: #fff; }
+  .vbtns span { width: 34px; height: 28px; display: grid; place-items: center; border-right: 1px solid var(--ir-border); color: var(--ir-text-muted); }
+  .vbtns span:last-child { border-right: 0; }
+  .vbtns .on { background: var(--ir-accent-soft); color: var(--ir-accent); }
+  .chips { padding: 8px 12px; border-bottom: 1px solid var(--ir-border-light); background: #fbfcfd; display: flex; gap: 8px; }
+  .chip { border: 1px solid #c8d3dd; border-radius: var(--ir-radius); padding: 3px 9px; background: #fff; }
+  .cal-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; }
+  .cal-head h3 { font-size: 16px; margin: 0 12px 0 6px; }
+  .cal-head .spacer { flex: 1; }
+  .notice { margin: 0 12px 8px; padding: 6px 10px; background: #fff8e6; border: 1px solid #f0d99c; border-radius: 4px; font-size: 12px; }
+  table.month { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  .month th { font-weight: 600; font-size: 11.5px; color: var(--ir-text-muted); padding: 6px; border-bottom: 1px solid var(--ir-border); text-align: left; }
+  .month td { height: 96px; vertical-align: top; border: 1px solid var(--ir-border-light); padding: 3px 4px; position: relative; }
+  .month td.out { background: var(--ir-bg-soft); color: #9aa3ad; }
+  .month td.today .d { background: var(--ir-accent); color: #fff; border-radius: 10px; padding: 0 6px; }
+  .d { font-size: 11.5px; display: inline-block; margin-bottom: 2px; }
+  .ev { display: block; font-size: 11.5px; padding: 1px 5px; margin: 1px 0; border-radius: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ir-text); border-left: 3px solid; background: #f3f6f9; }
+  .ev.c1 { border-color: var(--c1); background: #e8f1fb; } .ev.c2 { border-color: var(--c2); background: #fdeee7; } .ev.c3 { border-color: var(--c3); background: #e6f6f0; } .ev.c4 { border-color: var(--c4); background: #fdf3dc; }
+  .ev.span { color: #fff; border-left: 0; background: var(--c3); margin-right: -5px; border-radius: 3px 0 0 3px; }
+  .ev.span.cont { margin-left: -5px; border-radius: 0; }
+  .morebtn { font-size: 11.5px; color: var(--ir-accent); padding: 0 5px; }
+  .cal-legend { display: flex; gap: 14px; padding: 8px 12px; font-size: 12px; color: var(--ir-text-muted); border-top: 1px solid var(--ir-border-light); }
+  .cal-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+  .cal-foot { display: flex; justify-content: space-between; padding: 8px 12px; color: var(--ir-text-muted); border-top: 1px solid var(--ir-border-light); }
+
+  /* KPI */
+  .kpi { width: 900px; max-width: 100%; padding: 16px; }
+  dl.tiles-kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 0; }
+  dl.tiles-kpi > div { border: 1px solid var(--ir-border); border-radius: 6px; padding: 12px 14px; background: #fff; }
+  dl.tiles-kpi dt { color: var(--ir-text-muted); font-size: 12px; }
+  dl.tiles-kpi dd { margin: 4px 0 0; font-size: 26px; font-weight: 600; letter-spacing: -.01em; }
+  .target { margin-top: 8px; font-size: 11.5px; color: var(--ir-text-muted); }
+  .bar { height: 6px; background: var(--ir-border-light); border-radius: 3px; margin-bottom: 4px; overflow: hidden; }
+  .bar b { display: block; height: 100%; background: var(--ir-accent); }
+</style>
+</head>
+<body>
+<h1>Visualization redesign: mockups</h1>
+<p class="lede">Static illustrations for <a href="VISUALIZATIONS.md">the design proposal</a>. Data, colours and spacing are indicative; the real component uses its existing theme tokens and dialog frame.</p>
+
+<h2>1. Builder: gallery, adaptive fields, live preview</h2>
+<div class="frame dlg" role="img" aria-label="Builder dialog mockup with Column selected, stacked revenue by month split by region">
+  <div class="dlg-head"><span>Visualize</span><span aria-hidden="true">✕</span></div>
+  <div class="dlg-body">
+    <div class="gallery">
+      <p class="section-label">Type</p>
+      <div class="tiles">
+        <div class="tile"><svg viewBox="0 0 40 26"><rect x="2" y="3" width="22" height="5" fill="#9fb8d0"/><rect x="2" y="11" width="34" height="5" fill="#9fb8d0"/><rect x="2" y="19" width="15" height="5" fill="#9fb8d0"/></svg>Bar</div>
+        <div class="tile on"><svg viewBox="0 0 40 26"><rect x="4" y="12" width="7" height="14" fill="#0572ce"/><rect x="4" y="6" width="7" height="6" fill="#eb6834"/><rect x="16" y="8" width="7" height="18" fill="#0572ce"/><rect x="16" y="2" width="7" height="6" fill="#eb6834"/><rect x="28" y="14" width="7" height="12" fill="#0572ce"/><rect x="28" y="9" width="7" height="5" fill="#eb6834"/></svg>Column</div>
+        <div class="tile"><svg viewBox="0 0 40 26"><polyline points="2,20 12,12 22,16 38,4" fill="none" stroke="#9fb8d0" stroke-width="2.5"/></svg>Line</div>
+        <div class="tile"><svg viewBox="0 0 40 26"><polygon points="2,20 12,12 22,16 38,4 38,26 2,26" fill="#c9d8e7"/><polyline points="2,20 12,12 22,16 38,4" fill="none" stroke="#9fb8d0" stroke-width="2"/></svg>Area</div>
+        <div class="tile"><svg viewBox="0 0 40 26"><circle cx="20" cy="13" r="11" fill="#c9d8e7"/><path d="M20 13 L20 2 A11 11 0 0 1 30.5 16 Z" fill="#9fb8d0"/></svg>Pie</div>
+        <div class="tile"><svg viewBox="0 0 40 26"><circle cx="20" cy="13" r="10" fill="none" stroke="#c9d8e7" stroke-width="5"/><path d="M20 3 A10 10 0 0 1 29.5 16" fill="none" stroke="#9fb8d0" stroke-width="5"/></svg>Donut</div>
+        <div class="tile"><svg viewBox="0 0 40 26"><g fill="#9fb8d0"><circle cx="6" cy="20" r="2.2"/><circle cx="12" cy="15" r="2.2"/><circle cx="18" cy="17" r="2.2"/><circle cx="24" cy="9" r="2.2"/><circle cx="31" cy="7" r="2.2"/><circle cx="35" cy="4" r="2.2"/></g></svg>Scatter</div>
+        <div class="tile"><svg viewBox="0 0 40 26"><g fill="#9fb8d0" fill-opacity=".8"><circle cx="8" cy="18" r="4"/><circle cx="19" cy="12" r="6"/><circle cx="32" cy="7" r="3"/></g></svg>Bubble</div>
+        <div class="tile wide"><svg viewBox="0 0 40 26"><rect x="1" y="5" width="17" height="16" rx="2" fill="none" stroke="#9fb8d0" stroke-width="2"/><rect x="22" y="5" width="17" height="16" rx="2" fill="none" stroke="#9fb8d0" stroke-width="2"/><rect x="5" y="12" width="9" height="3" fill="#9fb8d0"/><rect x="26" y="12" width="9" height="3" fill="#9fb8d0"/></svg>KPI tiles</div>
+      </div>
+      <hr class="sep">
+      <div class="tiles"><div class="tile wide"><svg viewBox="0 0 40 26"><rect x="2" y="2" width="36" height="22" rx="2" fill="none" stroke="#9fb8d0" stroke-width="2"/><path d="M2 8h36M14 8v16M26 8v16M2 16h36" stroke="#9fb8d0" stroke-width="1.5"/></svg>Calendar</div></div>
+    </div>
+    <div class="main">
+      <div class="fields">
+        <label>X axis</label><div class="row"><span class="sel grow">Order Date</span></div>
+        <label>Group dates by</label><div class="row"><span class="seg"><span>Day</span><span>Week</span><span class="on">Month</span><span>Quarter</span><span>Year</span></span></div>
+        <label>Values</label><div class="row"><span class="sel">Sum</span><span class="of">of</span><span class="sel grow">Amount</span></div>
+        <label></label><div class="row"><span class="link">+ Add value</span><span class="of">&nbsp;(adding a value removes "Split by")</span></div>
+        <label>Split by</label><div class="row"><span class="sel grow">Region</span></div>
+        <label>Stacking</label><div class="row"><span class="seg"><span>None</span><span class="on">Stacked</span><span>100 %</span></span></div>
+        <div class="more">▸ More options: sort, orientation, axis titles</div>
+      </div>
+      <div class="preview">
+        <div class="preview-head"><span>Preview</span><span>12 months · 4 series · 48 points</span></div>
+        <svg viewBox="0 0 640 190" width="100%" aria-hidden="true">
+          <g stroke="#e8ebee"><line x1="40" y1="20" x2="635" y2="20"/><line x1="40" y1="65" x2="635" y2="65"/><line x1="40" y1="110" x2="635" y2="110"/><line x1="40" y1="155" x2="635" y2="155"/></g>
+          <g fill="#5d6771" font-size="10" text-anchor="end"><text x="34" y="24">300k</text><text x="34" y="69">200k</text><text x="34" y="114">100k</text><text x="34" y="159">0</text></g>
+          <g id="cols"></g>
+          <g fill="#5d6771" font-size="10" text-anchor="middle" id="months"></g>
+        </svg>
+        <div class="legend"><span><i style="background:var(--c1)"></i>North</span><span><i style="background:var(--c2)"></i>East</span><span><i style="background:var(--c3)"></i>South</span><span><i style="background:var(--c4)"></i>West</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="dlg-foot"><span class="btn">Cancel</span><span class="btn primary">Apply</span></div>
+</div>
+<p class="note">Fields shown are those of the Column type. Choosing Line keeps every value; choosing Pie hides "Split by" and "Stacking" but holds them in the draft until Apply. A server validation error appears in the preview region and outlines the field it concerns.</p>
+
+<h2>2. Calendar view: month layout</h2>
+<div class="frame cal" role="img" aria-label="Calendar month view mockup for December 2026">
+  <div class="toolbar">
+    <span class="chip" style="flex:1;color:var(--ir-text-muted)">🔍 Search</span>
+    <span class="vbtns"><span>▦</span><span>≡</span><span>⊞</span><span>▮</span><span class="on">▤</span></span>
+    <span class="btn">Actions ▾</span>
+  </div>
+  <div class="chips"><span class="chip"><b>Calendar</b> Orders by Order Date ✕</span><span class="chip">Status ≠ Cancelled ✕</span></div>
+  <div class="cal-head">
+    <span class="btn">‹</span><span class="btn">Today</span><span class="btn">›</span>
+    <h3>December 2026</h3><span class="spacer"></span>
+    <span class="seg"><span class="on">Month</span><span>Week</span><span>List</span></span>
+  </div>
+  <table class="month" id="month"></table>
+  <div class="cal-legend"><span><i style="background:var(--c1)"></i>Open</span><span><i style="background:var(--c2)"></i>Backordered</span><span><i style="background:var(--c3)"></i>Shipped</span><span><i style="background:var(--c4)"></i>On hold</span></div>
+  <div class="cal-foot"><span>142 entries, 29 Nov 2026 to 2 Jan 2027</span><span>6 ms</span></div>
+</div>
+<p class="note">Multi-day entries (order date to ship date) draw as bars across the days they cover. "+3 more" opens a popover. With an edit link, each entry follows it or dispatches <code>ir-edit</code>. The List layout shows the same entries under day headings and is the accessible alternative.</p>
+
+<h2>3. KPI tiles</h2>
+<div class="frame kpi" role="img" aria-label="Four KPI tiles">
+  <dl class="tiles-kpi">
+    <div><dt>Sum of Amount</dt><dd>$6,388,120</dd><div class="target"><div class="bar"><b style="width:82%"></b></div>82 % of $7,800,000</div></div>
+    <div><dt>Count of Orders</dt><dd>4,113</dd></div>
+    <div><dt>Average of Amount</dt><dd>$1,553.15</dd></div>
+    <div><dt>Count Distinct of Customer</dt><dd>612</dd><div class="target"><div class="bar"><b style="width:100%;background:var(--c3)"></b></div>102 % of 600</div></div>
+  </dl>
+</div>
+
+<script>
+  // Fills the repetitive parts of the mockups.
+  const ns = "http://www.w3.org/2000/svg";
+  const cols = document.getElementById("cols"), months = document.getElementById("months");
+  const data = [[60,40,35,30],[55,42,38,25],[70,45,40,28],[75,50,42,35],[80,48,45,33],[90,55,50,38],[85,52,47,36],[95,60,52,40],[88,58,50,39],[100,62,55,42],[110,66,58,45],[120,70,62,50]];
+  const colours = ["#0572ce","#eb6834","#1baf7a","#eda100"];
+  const names = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+  data.forEach((stack, i) => {
+    let y = 155; const x = 52 + i * 48;
+    stack.forEach((v, s) => {
+      const h = v * 0.45; y -= h;
+      const r = document.createElementNS(ns, "rect");
+      Object.entries({ x, y, width: 28, height: h, fill: colours[s] }).forEach(([k, val]) => r.setAttribute(k, val));
+      cols.append(r);
+    });
+    const t = document.createElementNS(ns, "text"); t.setAttribute("x", x + 14); t.setAttribute("y", 172); t.textContent = names[i]; months.append(t);
+  });
+
+  const month = document.getElementById("month");
+  const days = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+  month.innerHTML = "<thead><tr>" + days.map(d => `<th scope="col">${d}</th>`).join("") + "</tr></thead>";
+  const events = {
+    2: [["c1","Northwind Traders"],["c3","Acme Corp"]],
+    4: [["c2","Globex"]],
+    8: [["c1","Initech"],["c4","Umbrella"],["c3","Hooli"],["c1","Vandelay"],["c1","Soylent"],["c2","Wayne Ent."]],
+    10: [["c3","Stark Ind."]],
+    15: [["c1","Tyrell"],["c2","Cyberdyne"]],
+    17: [["c4","Wonka"]],
+    21: [["c1","Gringotts"]],
+    23: [["c3","Oscorp"],["c1","Duff"]],
+    28: [["c2","Monarch"]],
+    30: [["c1","Aperture"]],
+  };
+  let html = "<tbody>", day = -1; // 29 Nov is Sunday; Dec 1 2026 is a Tuesday.
+  const start = [29, 30];
+  for (let w = 0; w < 5; w++) {
+    html += "<tr>";
+    for (let d = 0; d < 7; d++) {
+      const idx = w * 7 + d; let label, out = false, date = idx - 1;
+      if (idx < 2) { label = `${start[idx]} Nov`; out = true; }
+      else if (date > 31) { label = `${date - 31} Jan`; out = true; }
+      else label = String(date);
+      const today = !out && date === 9;
+      let cell = `<span class="d">${label}</span>`;
+      if (!out && date === 14) cell += `<span class="ev span">Contoso</span>`;
+      if (!out && (date === 15 || date === 16)) cell += `<span class="ev span cont">&nbsp;</span>`;
+      const list = (!out && events[date]) || [];
+      list.slice(0, 3).forEach(([c, t]) => cell += `<span class="ev ${c}">${t}</span>`);
+      if (list.length > 3) cell += `<span class="morebtn">+${list.length - 3} more</span>`;
+      html += `<td class="${out ? "out" : ""} ${today ? "today" : ""}">${cell}</td>`;
+    }
+    html += "</tr>";
+  }
+  month.innerHTML += html + "</tbody>";
+</script>
+</body>
+</html>
