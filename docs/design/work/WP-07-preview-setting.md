@@ -17,7 +17,7 @@ A definition setting, `visualizationPreview`, `"auto"` (default) or `"manual"`, 
 
 ## Do not add
 
-- An element attribute, an `"off"` value, or any client code. The builder reads the payload in WP-10.
+- An element attribute, an `"off"` value, or any client code. The builder reads the payload in WP-11.
 
 ## Done when
 

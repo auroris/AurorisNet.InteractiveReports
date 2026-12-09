@@ -7,7 +7,7 @@ Every worker receives this file and one brief. The brief says what to build. Thi
 1. Build exactly what your brief lists, and nothing else. If something seems missing, stop and report it in your summary. Do not add it.
 2. Edit only the files your brief lists under **Owns**. You may read any file. If you must change a file you do not own, stop and report why.
 3. Do not rename, move, reformat or reorder existing code. Do not "clean up" code near your change. A reviewer rejects a diff with unrelated hunks.
-4. Do not delete, skip, loosen or rewrite existing tests. If an existing test fails after your change, your change is wrong unless the brief says that behavior changes.
+4. Do not delete, skip or loosen existing tests. Rewrite one only where your brief says to. If an existing test fails after your change, your change is wrong unless the brief says that behaviour changes.
 
 ## Things you must not add
 
@@ -17,6 +17,7 @@ Unless your brief names them, do not add any of the following:
 - Abstractions: base classes, registries, factories, plugin systems, event buses, "engines", generic form or field builders, schema-driven renderers, dependency injection, wrapper layers over Preact or over `el()`.
 - Configuration: new element attributes, definition settings, options, feature flags, theme tokens, events, or public JS methods.
 - Defensive code for situations that cannot happen. The server validates documents; the client trusts the shapes the server returns.
+- Backward compatibility: readers for old document forms, migrations, fallbacks, deprecation paths, or notes for older versions. The project does not support older versions; change fixtures, samples and docs to the new form instead.
 - TypeScript, new build steps, new npm scripts, new folders, or new test frameworks.
 - Comments that narrate the change ("added for WP-04"), TODOs, or commented-out code.
 
@@ -47,8 +48,9 @@ When in doubt, write the smaller, more literal version.
 
 A migration changes how a component is built, not what it does.
 
-- The rendered DOM keeps the same roles, accessible names, classes used by `ir.css`, `part` attributes and keyboard behavior.
-- Every existing unit and end-to-end test passes **without being edited**. That is the main acceptance test for a migration.
+- Behaviour, roles, accessible names, focus and keyboard behaviour stay the same.
+- Markup and classes may change where Preact makes that simpler. Change `ir.css` only for that component's classes, and document a changed `part` attribute in `docs/EMBEDDING.md`.
+- The component's own unit tests may be updated to new markup, still checking the same behaviour. End-to-end tests pass **without edits**.
 - Keep each exported function's name and signature (for example `renderChips(w, container)`), and mount the Preact tree inside it, so callers such as `element.js` do not change.
 - Delete the old `el()` implementation in the same change. Do not leave both.
 

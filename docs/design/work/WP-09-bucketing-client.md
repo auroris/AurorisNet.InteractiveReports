@@ -1,6 +1,6 @@
-# WP-08 Bucketing in the chart view
+# WP-09 Bucketing in the chart view
 
-**Wave 4. Depends on WP-05 and WP-06.**
+**Wave 5. Depends on WP-06 and WP-08.**
 
 ## Goal
 
@@ -27,7 +27,7 @@ Today's chart dialog offers "Group dates by" for a date label, and the chart vie
 
 ## Do not add
 
-- Preact. This dialog is replaced by WP-10; change it as little as possible.
+- Preact. This dialog is replaced by WP-11; change it as little as possible.
 - Server changes, or bucket formatting outside the chart view.
 
 ## Done when

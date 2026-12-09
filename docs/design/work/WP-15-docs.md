@@ -1,6 +1,6 @@
-# WP-14 Screenshots and documentation pass
+# WP-15 Screenshots and documentation pass
 
-**Wave 8. Depends on WP-13.**
+**Wave 10. Depends on WP-14 and M-08.**
 
 ## Goal
 

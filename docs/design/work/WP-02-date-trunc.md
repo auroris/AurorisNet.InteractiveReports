@@ -4,7 +4,7 @@
 
 ## Goal
 
-The expression language's `DATE_TRUNC` accepts `'WEEK'` (Monday) and `'QUARTER'` on all four databases and in the demo engine, through one internal helper that WP-05 reuses for chart buckets with either week start.
+The expression language's `DATE_TRUNC` accepts `'WEEK'` (Monday) and `'QUARTER'` on all four databases and in the demo engine, through one internal helper that WP-06 reuses for chart buckets with either week start.
 
 ## Owns
 
@@ -27,7 +27,7 @@ The expression language's `DATE_TRUNC` accepts `'WEEK'` (Monday) and `'QUARTER'`
 
 - Other units (hour, minute, ISO year), a week-start argument to the expression language, or a new public function.
 - Changes to the browser-server's output format for existing units.
-- Any chart or bucket code. That is WP-05.
+- Any chart or bucket code. That is WP-06.
 
 ## Done when
 

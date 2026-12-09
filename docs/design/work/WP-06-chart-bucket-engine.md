@@ -1,4 +1,4 @@
-# WP-05 Chart bucket engine
+# WP-06 Chart bucket engine
 
 **Wave 3. Depends on WP-02 and WP-04.**
 
@@ -30,7 +30,7 @@ The `chart` composable accepts `bucket` and `weekStart`, and groups a date label
 
 ## Do not add
 
-- Gap filling or label formatting on the server. The client does both (WP-08).
+- Gap filling or label formatting on the server. The client does both (WP-09).
 - Buckets on Group By, Pivot or anything but a chart label.
 - Any client code.
 

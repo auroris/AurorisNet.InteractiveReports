@@ -1,4 +1,4 @@
-# WP-06 Calendar view
+# WP-05 Calendar view
 
 **Wave 2. Depends on WP-01 and WP-03.** The first Preact code in the product.
 
@@ -18,7 +18,7 @@ A Calendar toolbar button, a small dialog to configure the calendar, and the mon
 - `src/client/report/schema.js`: the `calendar` control name.
 - `src/client/report/render/chips.js`: a view chip for the calendar, like the chart's.
 - `src/client/core/dom.js`: a `calendar` icon in the catalog.
-- `src/client/report/components/fields.js` (new): `Field` (label and control) and `ColumnSelect`. WP-10 and M-01 add to this file later.
+- `src/client/report/components/fields.js` (new): `Field` (label and control) and `ColumnSelect`. M-01 and then WP-11 add to this file later.
 - `src/client/report/calendar/layout.js` (new): pure functions only: week-start resolution, the visible range for a layout and an anchor date, the weeks of a month, multi-day segments split at week boundaries, and the hour layout of timed entries.
 - `src/client/report/calendar/view.js` (new): the layout components.
 - `src/client/report/calendar/fields.js` (new): `CalendarFields` and the interim `calendarDialog`.

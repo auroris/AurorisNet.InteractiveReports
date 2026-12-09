@@ -1,6 +1,6 @@
-# WP-12 Metrics, series, stacking and donut in the view
+# WP-13 Metrics, series, stacking and donut in the view
 
-**Wave 6. Depends on WP-09 and WP-10.**
+**Wave 7. Depends on WP-10 and WP-11.**
 
 ## Goal
 
@@ -13,7 +13,6 @@ The builder offers several values, a series column, stacking and Donut, and the 
 ## Owns
 
 - `src/client/report/builder/chart-fields.js`, `draft.js`, `gallery.js` (the Donut entry)
-- `src/client/report/state.js`: `pruneRetiredChartOutputs` handles metric ids.
 - `src/client/report/render/chart-view.js`: resolve columns by role; group by label and series with a `Map`; the data table forms.
 - `src/client/chart/render.js`: several datasets, legend, line dash patterns, stacking, `cutout` for donut.
 - `src/client/chart/theme.js`: only if dash patterns need a helper.
@@ -25,8 +24,7 @@ The builder offers several values, a series column, stacking and Donut, and the 
 ## Build
 
 1. Series colours by sorted series value; dash patterns by the same index on line charts.
-2. Switching from one value to two writes `values`; back to one writes `value`/`fn`.
-3. Tests: series grouping with rows in a shuffled order; colour stability when a filter removes a series; a legacy chart edited with one value keeps its labels and formats; the data table for each form.
+2. Tests: series grouping with rows in a shuffled order; colour stability when a filter removes a series; adding a second value keeps the first metric's label and format; the data table for each form.
 
 ## Do not add
 

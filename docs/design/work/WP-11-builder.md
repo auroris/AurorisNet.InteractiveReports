@@ -1,6 +1,6 @@
-# WP-10 Visualization builder
+# WP-11 Visualization builder
 
-**Wave 5. Depends on WP-06, WP-07 and WP-08.**
+**Wave 6. Depends on WP-05, WP-07 and WP-09.**
 
 ## Goal
 
@@ -8,7 +8,7 @@ One Preact dialog replaces `chartDialog` and the interim calendar dialog: a gall
 
 ## Spec
 
-[Specification, section 3](../VISUALIZATIONS.md#3-visualization-builder). Gallery entries in this package: Bar, Column, Line, Area, Pie, and Calendar. WP-12 and WP-13 add the others.
+[Specification, section 3](../VISUALIZATIONS.md#3-visualization-builder). Gallery entries in this package: Bar, Column, Line, Area, Pie, and Calendar. WP-13 and WP-14 add the others.
 
 ## Owns
 
@@ -31,7 +31,7 @@ One Preact dialog replaces `chartDialog` and the interim calendar dialog: a gall
 ## Build
 
 1. The preview reads `visualizationPreview` from the schema payload. `"manual"` shows a Preview button.
-2. A one-metric chart is written with `value`/`fn`, exactly as today, so its output names do not change.
+2. Charts are written with `values`, ids from `assignShapeMetricIds`, as WP-08 left `chartDialog` doing.
 3. Tests: `draft.js` for every type switch and path match; element tests for debounce, abort, `ir-before-query` with `source: "preview"` (cancel and rewrite), no adoption, and error-path marking; an e2e test that builds a bucketed line chart and a calendar through the gallery and saves; the isolation spec with the builder.
 
 ## Do not add
@@ -42,4 +42,4 @@ One Preact dialog replaces `chartDialog` and the interim calendar dialog: a gall
 
 ## Done when
 
-`npm test` and `npm run test:e2e` pass, including the isolation spec with the builder steps, and every existing chart test that checks results passes unedited.
+`npm test` and `npm run test:e2e` pass, including the isolation spec with the builder steps.

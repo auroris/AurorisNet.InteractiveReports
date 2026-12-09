@@ -39,7 +39,7 @@ Add Preact as a private runtime, the one module that mounts it, and the tests th
    - Use the report: run a search, open and close the Actions menu, open and close a dialog.
    - Assert: no new `window` properties; no listeners added beyond a baseline list you record now and keep in the spec; no mutations outside the report element and nodes the host fixture made; `head` and adopted sheets unchanged; both host counters still increment when clicked; the zone's task count stays below a bound you measure now and record in the spec.
 
-WP-06 and WP-10 extend this spec to use the calendar and the builder. Write it so adding steps is a matter of adding lines.
+WP-05 and WP-11 extend this spec to use the calendar and the builder. Write it so adding steps is a matter of adding lines.
 
 ## Do not add
 

@@ -1,6 +1,6 @@
-# WP-13 Scatter, bubble and KPI in the view
+# WP-14 Scatter, bubble and KPI in the view
 
-**Wave 7. Depends on WP-11 and WP-12.**
+**Wave 8. Depends on WP-12 and WP-13.**
 
 ## Goal
 

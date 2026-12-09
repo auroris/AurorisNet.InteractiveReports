@@ -1,6 +1,6 @@
 # Review checklist
 
-Each reviewer receives this file, the package's brief, [RULES.md](RULES.md), [the specification](../VISUALIZATIONS.md) and the diff. Run three reviewers per package, one per lens below, so each reads the diff with one question in mind. A fourth reviewer for packages that change SQL (WP-02, WP-03, WP-05, WP-09, WP-11) checks only the SQL lens.
+Each reviewer receives this file, the package's brief, [RULES.md](RULES.md), [the specification](../VISUALIZATIONS.md) and the diff. Run three reviewers per package, one per lens below, so each reads the diff with one question in mind. A fourth reviewer for packages that change SQL (WP-02, WP-03, WP-06, WP-08, WP-10, WP-12) checks only the SQL lens.
 
 Review the diff against the brief, not against what you would have built. Something the brief does not ask for is a finding even if it is good.
 
@@ -15,6 +15,7 @@ The implementer tends to build more than asked. Look for that first.
 - **Unrequested dependencies.** Any change to `package.json` or `.csproj` package references beyond what the brief names. Blocking.
 - **Churn.** Renames, reformatting, reordered members, rewritten comments, or "cleanups" outside the change. Important.
 - **Defensive noise.** Null checks and try/catch for states the server or types already exclude; fallbacks that hide errors. Minor, or important when it hides a failure.
+- **Compatibility code.** Readers for old document forms, migrations, fallbacks, deprecation paths, or notes about older versions. The project supports none of these. Blocking.
 - **Leftovers.** TODOs, commented-out code, narrating comments, debug logging, unused imports.
 
 For each finding, say what to delete or collapse. Prefer "remove X" to "refactor X".
@@ -22,7 +23,7 @@ For each finding, say what to delete or collapse. Prefer "remove X" to "refactor
 ## Lens 2: correctness and tests
 
 - **Specification.** Each rule in the brief's spec sections is implemented as written: field names, values, defaults, error paths, limits, ordering. Note any rule that is missing or changed.
-- **Compatibility.** Documents saved before the change load and render the same. For chart packages: a one-metric chart keeps `value`/`fn` and its `__count`, `v0` or value-column output names, and labels and formats attached to them survive an edit.
+- **Metric ids.** For chart packages: per-view labels, formats and sorts attach to metric ids and survive adding or removing another metric.
 - **Parity.** Every engine change in C# is mirrored in `src/browser-server`, with the same messages, and tested there.
 - **State copy.** Every new document field is copied in `ReportStateResolver.Copy` and covered by a round-trip test.
 - **Tests.** No existing test was edited, skipped or loosened, unless the brief says the behaviour changes. New tests would fail without the change: check at least one by reading what it asserts. Tests assert outcomes, not implementation details. Live-database tests exist for SQL changes, and the implementer said which databases ran them.
@@ -37,7 +38,7 @@ For each finding, say what to delete or collapse. Prefer "remove X" to "refactor
 - **Isolation gates.** For packages that add Preact UI, the host-isolation spec exercises the new UI, and its baselines were not loosened to make it pass.
 - **Accessibility.** Controls have accessible names; the gallery uses `role="radio"` with `aria-checked` and roving tabindex; the calendar keyboard model matches the specification; live regions are polite; colour is never the only cue; text contrast holds on every palette colour.
 - **Localization.** Every new string is in both `en.js` and `fr-CA.js`; month and weekday names come from `Intl`.
-- **Migrations.** For M packages: roles, names, classes, `part` attributes and keyboard behaviour are unchanged, and no test was edited.
+- **Migrations.** For M packages: behaviour, roles, accessible names and keyboard behaviour are unchanged; no end-to-end test was edited; unit-test edits follow markup only and still check the same behaviour; `ir.css` edits stay within the component's own rules; a changed `part` is documented in `docs/EMBEDDING.md`.
 
 ## SQL lens (packages that change SQL)
 

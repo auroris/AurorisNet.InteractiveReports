@@ -1,6 +1,6 @@
-# WP-11 Scatter, bubble and KPI engine
+# WP-12 Scatter, bubble and KPI engine
 
-**Wave 5. Depends on WP-09.**
+**Wave 6. Depends on WP-10.**
 
 ## Goal
 
@@ -12,7 +12,7 @@ The `chart` composable accepts the `scatter`, `bubble` and `kpi` types, in C# an
 
 ## Owns
 
-The same engine files as WP-09, except `ReportDefinition.cs`, `ConfigurationReportDefinitionStore.cs`, `InteractiveReportApiModels.cs` and `InteractiveReportServer.cs`, which this package does not change. Tests in the same projects.
+The same engine files as WP-10, except `ReportDefinition.cs`, `ConfigurationReportDefinitionStore.cs`, `InteractiveReportApiModels.cs` and `InteractiveReportServer.cs`, which this package does not change. Tests in the same projects.
 
 ## Build
 

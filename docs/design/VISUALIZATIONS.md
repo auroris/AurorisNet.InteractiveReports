@@ -14,7 +14,7 @@ A static mockup of the builder, the calendar and the KPI tiles is in [visualizat
 4. **Several metrics or a series column** on bar, line and area charts, with stacking.
 5. **Scatter and bubble** charts.
 6. **KPI tiles**: a row of headline numbers.
-7. **Preact** renders the builder and the calendar, and later replaces the hand-built DOM of existing components one at a time.
+7. **Preact** renders the builder and the calendar, and, in parallel with the feature work, replaces the hand-built DOM of existing components.
 
 ## Out of scope
 
@@ -31,12 +31,13 @@ These are excluded on purpose. Do not build them, or hooks for them.
 - A `range` argument on the GraphQL adapter.
 - Maps, Gantt timelines, heatmaps.
 - `@preact/signals`, `preact/compat`, JSX, and code splitting.
+- Backward compatibility. Report documents saved before this change, configured document files in the old form, and older servers and clients are not supported, and nothing migrates them. Fixtures, samples, tests and docs move to the new form in the same change that introduces it.
 
 ## 1. Chart composable
 
 ### Fields
 
-The `chart` composable keeps every field it has today and gains these optional fields:
+The `chart` composable loses `value` and `fn`: its metrics are always in `values`. It keeps `type`, `label`, `orientation`, `sort`, `labelAxisTitle` and `valueAxisTitle`, and has these new fields:
 
 | Field | Values | Meaning |
 |---|---|---|
@@ -44,38 +45,34 @@ The `chart` composable keeps every field it has today and gains these optional f
 | `bucket` | `day`, `week`, `month`, `quarter`, `year` | Truncate a `date` label before grouping. |
 | `weekStart` | `monday` (default), `sunday` | Only with `bucket: "week"`. |
 | `series` | column name | Split each label into one point per series value. |
-| `values` | list of metric rules | Several metrics, or the measures of scatter, bubble and KPI. |
+| `values` | list of metric rules | Required. Every metric of the chart. |
 | `stack` | `none` (default), `stacked` | Bar and area only. |
 | `hole` | `true`, `false` (default) | Pie only. Draws a donut. |
 
-### Two metric forms
+### Metrics
 
-- **`value` and `fn`** stay the form for a `bar`, `line`, `area` or `pie` chart with exactly one metric. This is today's form. The builder keeps writing it for these charts, so the output names that labels, formats and sorts refer to (`__count`, `v0`, or the value column) never change.
-- **`values`** is used for everything else: two or more metrics on `bar`, `line` or `area`, and always for `scatter`, `bubble` and `kpi`.
-- A composable with both `value`/`fn` and `values` is a validation error at its path.
-
-When a user changes a chart from one metric to two, its output names change from the legacy names to metric ids. `pruneRetiredChartOutputs` then removes what referred to the old names, as it does for any retired output today. That is expected.
+Every chart's metrics are in `values`, including a one-metric chart. Each metric's output column is named by its id, so per-view labels, formats and sorts attach to the metric id. Because `assignShapeMetricIds` keeps the id of a metric whose column and function survive an edit, adding a second metric does not detach anything from the first.
 
 ### Metric rules in `values`
 
 A chart metric rule is `{ "id": "ir4", "col": "AMOUNT", "fn": "sum" }`, with ids from `assignShapeMetricIds`.
 
 - `col` may be absent only when `fn` is `count`. That counts rows.
-- `fn` may be absent only on scatter and bubble without a `label`. That uses each row's value.
+- `fn` may be absent on `bar`, `line`, `area` and `pie` with exactly one metric and no `series`, and on `scatter` and `bubble` without a `label`. Each row's value is then plotted, as Each Row does today.
 - An unknown `col` is a validation error at its path. It is not ignored, unlike Group By metrics today.
 - Group By and Pivot keep requiring both `col` and `fn`. A test proves that a Group By metric without `fn` is still an error.
 
 ### Fields by type
 
-| Type | `label` | `series` | Metric | Also allowed |
+| Type | `label` | `series` | `values` | Also allowed |
 |---|---|---|---|---|
-| `bar` | required | optional | `value`/`fn`, or `values` with 2 to 8 entries and no `series` | `bucket`, `stack`, `orientation`, `sort`, axis titles |
+| `bar` | required | optional | 1 to 8; more than one excludes `series` | `bucket`, `stack`, `orientation`, `sort`, axis titles |
 | `line` | required | optional | as bar | `bucket`, `sort`, axis titles |
 | `area` | required | optional | as bar | `bucket`, `stack`, `sort`, axis titles |
-| `pie` | required | not allowed | `value`/`fn` only | `bucket`, `hole`, `sort` |
-| `scatter` | optional | optional | `values`: exactly 2 (x, y) | axis titles |
-| `bubble` | optional | optional | `values`: exactly 3 (x, y, size) | axis titles |
-| `kpi` | not allowed | not allowed | `values`: 1 to 8, all with `fn` | none |
+| `pie` | required | not allowed | exactly 1 | `bucket`, `hole`, `sort` |
+| `scatter` | optional | optional | exactly 2 (x, y) | axis titles |
+| `bubble` | optional | optional | exactly 3 (x, y, size) | axis titles |
+| `kpi` | not allowed | not allowed | 1 to 8, all with `fn` | none |
 
 Binding rules, each reported at the field's document path:
 
@@ -121,12 +118,9 @@ Column order in results:
 - "View chart data" shows a label × metric table, a label × series matrix, or x, y and size columns, to match the chart.
 - KPI tiles are built with DOM, not Chart.js. They render as a `<dl>` with one `<div>` per tile holding a `<dt>` label and a `<dd>` formatted value, using the view's per-metric format.
 
-### Compatibility
+### State copy and schema
 
-- Documents saved today load and render unchanged.
-- An older server that receives a document with `bucket` or `series` ignores the unknown member and draws an unbucketed, single-series chart without an error. The upgrade notes say so.
-- `schemas/report-document.schema.json` is updated in the same change as each new field, because it sets `additionalProperties: false`.
-- `ReportStateResolver.Copy` copies composables field by field, so every new field is added there, with a round-trip test that fails if a field is dropped.
+`ReportStateResolver.Copy` copies composables field by field, so every new field is added there, with a round-trip test that fails if a field is dropped. `schemas/report-document.schema.json` changes in the same package as each field, because it sets `additionalProperties: false`.
 
 ## 2. Date bucketing
 
@@ -281,7 +275,7 @@ The calendar's fields (start, end, title, category, layout, week start) are a Pr
 
 The builder and the calendar are written with Preact 10 (`preact` and `preact/hooks`), using `h()` calls, not JSX, so the node unit tests can keep importing `src/client` directly. Preact is bundled privately into `ir.js` and `ir-admin.js`. `ir-chart.js` must never contain it, and a build test checks that. There is no code splitting and no new bundle; the calendar is part of `ir.js`.
 
-After the builder and the calendar have shipped and been tried in a real host page, existing components move to Preact one at a time, in the order listed in the work plan. Each migration keeps behaviour, DOM roles, accessible names and classes unchanged, and must pass the existing tests without editing them.
+Existing components move to Preact in parallel with the feature work, starting once the Preact foundation has landed, in the order the work plan gives. A migration may change the markup, classes and unit tests of the component it migrates. It keeps behaviour, roles, accessible names and keyboard behaviour, so the end-to-end tests, which find elements by role and name, pass without edits. A changed `part` attribute is documented in [Embedding](../EMBEDDING.md) in the same change.
 
 ### Mounting
 
@@ -320,7 +314,7 @@ These tests are added before any Preact component ships, and must keep passing:
 
 | Area | Change |
 |---|---|
-| Model and schema | New chart fields; `calendar` composable; `range` request field; `ReportStateResolver.Copy`; `StateStructureValidator` limits for new strings and lists; `schemas/report-document.schema.json`. |
+| Model and schema | Chart `value` and `fn` removed in favour of `values`; new chart fields; `calendar` composable; `range` request field; `ReportStateResolver.Copy`; `StateStructureValidator` limits for new strings and lists; `schemas/report-document.schema.json`. |
 | Definition | `maxChartSeries`, `maxCalendarEvents`, `visualizationPreview`, with startup bounds checks and the schema payload in both servers. |
 | Features | `calendar` token in `ReportFeatures` and its documentation. |
 | Browser-server | Every engine change mirrored, with the same messages. |
@@ -333,7 +327,7 @@ These tests are added before any Preact component ships, and must keep passing:
 
 The repository's suites ([Testing](../TESTING.md)) are extended at each level:
 
-- **Core**: binding errors for every rule above; a legacy chart with a label and a format on `v0` keeps both after a builder edit that keeps one metric; round-trip of every new field through `ReportStateResolver`; group and pivot still reject a metric without `fn`; calendar composable restrictions.
+- **Core**: binding errors for every rule above; a metric's per-view label and format stay attached when a second metric is added; round-trip of every new field through `ReportStateResolver`; group and pivot still reject a metric without `fn`; calendar composable restrictions.
 - **ASP.NET Core**: a `range` posted with a save is not stored; a calendar download ignores the range; the new definition settings are validated at startup.
 - **Live databases**: week (both starts) and quarter boundaries, including a Sunday and the turn of a year; `datetimeoffset` and `timestamptz` buckets and range edges; a calendar row whose end is before its start at the range edge; series pivots; truncation.
 - **Browser-server**: the same cases on SQLite, and `DATE_TRUNC` with an unknown unit fails.
@@ -342,12 +336,15 @@ The repository's suites ([Testing](../TESTING.md)) are extended at each level:
 
 ## 8. Order of work
 
-1. Date bucketing, with a bucket field in today's chart dialog.
-2. The event calendar, engine and view, with its own small dialog. This is the first Preact code.
-3. The builder, which takes over the chart dialog and the calendar fields.
-4. Several metrics, series and stacking.
-5. Scatter and bubble, then KPI tiles.
-6. Migration of existing components to Preact.
+1. The event calendar, engine and view, with its own small dialog. This is the first Preact code.
+2. Date bucketing in the engine.
+3. The chart's metrics move to `values`, in the engine, the client, the tests and the samples at once.
+4. Bucketing in today's chart dialog.
+5. The builder, which takes over the chart dialog and the calendar fields.
+6. Several metrics, series and stacking.
+7. Scatter and bubble, then KPI tiles.
+
+Migration of existing components to Preact runs alongside items 2 to 7.
 
 The work plan splits these into packages and says which can run at the same time.
 
@@ -360,4 +357,4 @@ The work plan splits these into packages and says which can run at the same time
 | Calendar entry content | Title only, with the title and dates in a tooltip. Week layout shows the start time before timed entries. |
 | Pinned calendar date | Not supported. A saved calendar opens on the current period. |
 | Preview default | `visualizationPreview: "auto"`, settable to `"manual"` per report. |
-| Preact scope | Builder and calendar first; existing components after both ship. |
+| Preact scope | Builder and calendar, and existing components in parallel with the feature work. |
