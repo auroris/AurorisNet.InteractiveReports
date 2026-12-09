@@ -43,6 +43,7 @@ What this gives a user today:
 | What happens when a calendar range holds too many rows? | The server returns the first `maxCalendarEvents` by start time with a truncation flag; the view says how many were left out. Charts keep their existing hard error. |
 | How does the live preview reach data? | It runs the draft document as an ordinary query, debounced and abortable, and never adopts the returned document. |
 | How are features gated? | `chart` keeps gating all chart types. A new `calendar` feature gates the calendar. |
+| What renders the new UI? | Preact with hooks, bundled privately into one shared chunk, piloted in the builder; existing components migrate only when reworked. |
 
 ## 1. The visualization builder
 
@@ -295,12 +296,67 @@ The calendar is DOM and CSS, with no third-party library. It ships as its own la
 | Normalizer, binder, planner, lowerer | `CanonicalChartShape` extended; new `CanonicalCalendarShape`, `ValidCalendar`, `BoundCalendarRelation`, `ComposableSqlPlanner.Calendar`; range predicate in `ComposableTerminalQueryComposer`. |
 | Expression engine | `DATE_TRUNC` gains `WEEK` and `QUARTER`; emitters for SQL Server, PostgreSQL, Oracle (11g and later) and SQLite. |
 | `src/browser-server` | The same changes, so the live demo shows every new view. The demo data gains a dated table suitable for the calendar. |
+| Build | Shared-chunk output for Preact (section 9); `Ui/dist` packaging and asset serving for the chunk. |
 | Client | Builder dialog replaces `chartDialog`; `modeOf` learns `calendar`; toolbar button; `chart-view.js` handles every chart form; new `render/calendar-view.js` and `ir-calendar.js`; `pruneRetiredChartOutputs` handles metric ids. |
 | File download | CSV and HTML renderers learn the new result forms and the calendar table. |
 | Localization | `en` and `fr-CA` strings for every gallery label, slot, error and calendar control. Month and weekday names come from `Intl`, not the locale files. |
 | Documentation | User guide (also the built-in help), Integration API, Embedding, Architecture; new screenshots for the builder, a series chart, KPI tiles and each calendar layout. |
 
-## 9. Testing
+## 9. Rendering approach: Preact
+
+The builder (a draft, slots that come and go, an asynchronous preview) and the calendar (three layouts, navigation, popovers, a keyboard grid) hold more interface state than anything the client has today. The client builds DOM by hand with `el()` from `core/dom.js` and redraws by replacing children. That works for the grid and the existing dialogs, but for these two components it would mean writing our own diffing and focus preservation. This section weighs Preact as the rendering layer for the new components, and as the start of a gradual migration of existing ones.
+
+### What "interfering with the host page" means here
+
+`<interactive-report>` is embedded in pages we do not control, some of which run React, Angular, or their own copy of Preact. Each risk below is listed with how Preact behaves and what we would do about it.
+
+| Risk | How Preact behaves | Safeguard |
+|---|---|---|
+| Globals | The production build defines no globals. Only `preact/debug` and the devtools hook touch `window` (`__PREACT_DEVTOOLS__`). | Never import `preact/debug` or `preact/devtools` in shipped bundles. A build check fails if either appears in the output. |
+| A host page with its own Preact or React | Our copy is bundled privately as module-scoped code. Its `options` hooks, component state and scheduler belong to our copy only. A host's Preact or React cannot see it, and the reverse also holds. The cost is duplicated bytes, not conflicts. | No `preact/compat` aliasing, and no peer dependency. Consumers never install Preact themselves. |
+| Event handling | Preact attaches listeners directly to the elements it renders. It does not delegate to the document or the root as React 17 and later do, so events inside the shadow root behave as they do today. | None needed. Our existing `ir-*` events still dispatch from the host element. |
+| Styles | Preact injects no CSS. | Styles stay in the adopted shadow-root stylesheet. |
+| DOM ownership | Preact assumes it owns every node under the container it renders into. | Render only into containers the component creates inside its shadow root, never into light DOM or slotted content. Within one subtree, either `el()` or Preact owns the nodes, never both. Dialog bodies from `openDialog` are such containers. |
+| Content Security Policy | Preact needs no `eval` and no runtime template compilation when JSX is compiled ahead of time. | esbuild compiles JSX (`jsx: "automatic"`, `jsxImportSource: "preact"`). No `htm`, no runtime templates. Consumers still need no front-end build. |
+| Lifetime | A tree that is not unmounted keeps its effects and timers alive. | `disconnectedCallback` and widget disposal call `render(null, container)` for each Preact root, beside the existing `closeDialogsOwnedBy` and `closeMenuOwnedBy` cleanup. |
+
+The isolation the component already has (a shadow root, an adopted stylesheet, dialogs in the top layer, events from the host) is what makes Preact safe here. Preact adds no new surface the host can reach.
+
+### The one real hazard: two copies inside our own bundles
+
+`scripts/build-client.mjs` builds `ir.js`, `ir-admin.js` and `ir-chart.js` as independent bundles with no code splitting. If the builder in `ir.js` and the calendar in a lazy `ir-calendar.js` both imported Preact, each bundle would embed its own copy. A component rendered by one copy and calling hooks from the other fails in confusing ways. There are two ways out:
+
+1. **Code splitting.** Turn on esbuild's `splitting` so Preact lands in one shared chunk that every entry imports. The chunk must sit flat in `Ui/dist`, because the package embeds `Ui\dist\*` without subfolders. It needs a stable name, or the asset route must serve hashed names. The `.csproj` check that the bundles exist must learn about it.
+2. **One owner.** Keep every Preact component in `ir.js`, and have lazy bundles export only plain functions and data. The calendar's date arithmetic and layout could live in a lazy bundle while its components stay in `ir.js`.
+
+Option 1 is cleaner and scales to later migrations. Option 2 needs no packaging change. I recommend option 1, landed and tested by itself before any component depends on it.
+
+### Size
+
+Preact with hooks adds roughly 5 KB minified and gzipped. `@preact/signals` would add about 2 KB more. We could adopt signals later for shared report state, but the new components do not need them. The builder and calendar should come out smaller in Preact than in hand-built DOM, so the net cost of the first phase is close to the runtime alone.
+
+### Alternatives considered
+
+- **Lit.** Designed for web components, about the same size, with templates in tagged literals. It brings its own element base class and lifecycle, which overlaps with the existing `widget.js` and the custom elements. Migrating to it would mean rewriting the elements themselves rather than their insides.
+- **Stay with `el()` and add a small keyed-diff helper.** No dependency, but we would be writing and maintaining a framework, and focus and selection preservation is where such helpers usually fail.
+- **React.** Too large for an embedded widget, and its root event delegation is the kind of interference you are wary of.
+
+### Recommendation
+
+Adopt Preact with hooks as a private, bundled implementation detail.
+
+1. Land the shared-chunk build change alone, with a guard test.
+2. Pilot Preact in the builder (phase 1). It is new code with no migration risk, and it shows whether the approach holds before the calendar depends on it.
+3. Build the calendar in Preact (phase 2).
+4. Migrate existing components one at a time, when they are already being reworked: the column, filter and highlight dialogs first, the grid last. No all-at-once rewrite.
+
+These gates hold for every phase:
+
+- A Playwright fixture page that also loads React and a different Preact version, renders a report, opens the builder and the calendar, and checks that each framework still works.
+- A test that records `Object.keys(window)` before loading `ir.js` and after rendering every view, and fails on any new key.
+- A bundle-size budget in CI for `ir.js`, so the runtime's cost stays visible.
+
+## 10. Testing
 
 Each phase lands with tests at the levels the repository already uses ([Testing](../TESTING.md)):
 
@@ -310,23 +366,25 @@ Each phase lands with tests at the levels the repository already uses ([Testing]
 - **UI unit tests** (`tests/ui`): builder slot adaptation when switching types, draft preservation, preview debouncing and abort, inline error mapping, gap filling, calendar layout arithmetic (week start, six-week months, multi-day splitting).
 - **Playwright end-to-end**: build each visualization through the gallery, navigate the calendar by keyboard, follow an entry's edit link, save and reload a report holding both a chart and a calendar, and an axe check of the builder and each calendar layout.
 
-## 10. Delivery phases
+## 11. Delivery phases
 
 Each phase is independently shippable, keeps the demo in parity, and leaves saved reports loading.
 
 | Phase | Scope | Notes |
 |---|---|---|
-| 1 | Builder dialog and live preview over today's four types | No protocol change. The UI improvement lands first and becomes the frame for everything after. |
+| 0 | Shared-chunk build, Preact runtime, isolation tests | No user-visible change. See section 9. |
+| 1 | Builder dialog and live preview over today's four types | No protocol change. The UI improvement lands first, becomes the frame for everything after, and pilots Preact. |
 | 2 | Event calendar | The headline feature. Adds `range`, `maxCalendarEvents`, the `calendar` feature and bundle. |
 | 3 | Date bucketing | Small, and it makes time-series charts usable. Includes `DATE_TRUNC` week and quarter. |
 | 4 | Multi-series and stacking | Introduces `values` and the legacy compatibility path. |
 | 5 | Scatter and bubble | Builds on phase 4's metric list. |
 | 6 | KPI tiles with targets | Builds on phase 4; no Chart.js. |
 
-## 11. Open questions
+## 12. Open questions
 
 1. **KPI comparison.** Targets are constants in the document. A "versus previous period" comparison needs a date column and a second aggregate over a shifted window. Is that wanted in this pass, or later?
 2. **Series overflow.** Exceeding `maxChartSeries` fails, like the point limit. The alternative is to keep the top N−1 series by total and fold the rest into "Other", which costs a ranking subquery. Which behaviour do you prefer?
 3. **Calendar entry content.** The proposal shows one title column. Should an entry also show a time and a second line (for example, the amount), or is a tooltip enough?
 4. **Calendar range persistence.** A saved calendar opens on the current period. Should a saved report be able to pin a date instead, for reports about a fixed event?
 5. **Preview default.** Automatic previews are on by default, with an attribute and a definition setting to turn them off. Would you rather default to the manual Preview button?
+6. **Preact scope.** Is the gradual migration in section 9 acceptable, or should Preact stay confined to the builder and calendar until the pilot has shipped?
