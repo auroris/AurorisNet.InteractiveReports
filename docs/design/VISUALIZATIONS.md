@@ -1,220 +1,190 @@
 # Visualization redesign
 
-Status: draft for review, 2026-12-09. Nothing here is implemented yet.
+Status: specification for implementation, revision 2, 2026-12-09. Nothing here is implemented yet.
 
-This proposal replaces the single-series chart with a family of visualizations, adds an event calendar, and rebuilds the dialog that defines them. It names the protocol changes, the engine seams each feature touches, and an order of delivery. A static mockup of the builder, the calendar and the KPI tiles is in [visualization-mockups.html](visualization-mockups.html); open it in a browser.
+This document says what to build. Every item in it is decided. Anything not written here is out of scope, including ideas that seem to follow naturally. The implementation is split into work packages in [work/README.md](work/README.md), and every worker follows [work/RULES.md](work/RULES.md).
 
-## Where things stand
+A static mockup of the builder, the calendar and the KPI tiles is in [visualization-mockups.html](visualization-mockups.html). Its colours and inline styles are illustration only.
 
-The Chart view is a server-side shape. `chartDialog` in `src/client/report/dialogs/view.js` writes one `chart` composable into a `chart` table. `ShapeBindingRules.BindChart` validates it, `ComposableSqlPlanner.Chart` reduces the relation to two columns (a label and one metric), and the terminal query caps the result at `maxChartPoints`. The client hands those two columns to Chart.js through the lazily loaded `ir-chart.js` bundle, and renders a "View chart data" table of the same numbers. `src/browser-server` mirrors every step for the live demo.
+## What changes
 
-What this gives a user today:
+1. **Date bucketing.** A chart's date label can be grouped by day, week, month, quarter or year.
+2. **Event calendar.** A new view places each row on its date, in month, week and list layouts.
+3. **Visualization builder.** One dialog with a gallery of types, fields that adapt to the type, and a preview.
+4. **Several metrics or a series column** on bar, line and area charts, with stacking.
+5. **Scatter and bubble** charts.
+6. **KPI tiles**: a row of headline numbers.
+7. **Preact** renders the builder and the calendar, and later replaces the hand-built DOM of existing components one at a time.
 
-- Four types: bar, line, area, pie.
-- One label column and one metric (row count, an aggregate of a column, or each row's number).
-- No series, so "Amount by Month, split by Region" is impossible.
-- No date bucketing. A timestamp label groups by exact instant; a monthly chart needs a computed column with `DATE_TRUNC` first, and `DATE_TRUNC` knows only DAY, MONTH and YEAR.
-- A plain form dialog. The type is a dropdown, irrelevant fields are hidden by a CSS class, and the result is visible only after Apply.
+## Out of scope
 
-## Goals
+These are excluded on purpose. Do not build them, or hooks for them.
 
-1. An **event calendar** view: each row placed on its date, with month, week and list layouts.
-2. **Date bucketing** of chart labels by day, week, month, quarter or year.
-3. **Multi-series charts**: a series column, or several metrics, drawn as grouped, stacked or multi-line series.
-4. **Scatter and bubble** charts over two or three numeric measures.
-5. **KPI tiles**: a row of headline numbers.
-6. A **visualization builder**: a gallery of types, field slots that adapt to the chosen type, and a live preview before Apply.
+- Calendar editing, drag and drop, and creating entries from a day.
+- A `{date}` token in `createLink`.
+- New public JavaScript properties or methods, and new DOM events, except `source: "preview"` on `ir-before-query` (section 3).
+- New theme tokens.
+- KPI targets or comparisons.
+- Percent stacking.
+- Grouping excess series into "Other".
+- Saving a pinned calendar date.
+- A `range` argument on the GraphQL adapter.
+- Maps, Gantt timelines, heatmaps.
+- `@preact/signals`, `preact/compat`, JSX, and code splitting.
 
-## Non-goals
+## 1. Chart composable
 
-- A general charting DSL or user-supplied Chart.js options. Report documents stay data, and every option is a closed vocabulary.
-- Calendar editing (drag to reschedule, create by clicking a day). The calendar reads; changes go through the definition's edit and create links.
-- Maps, Gantt timelines and heatmaps. The structure below leaves room for them, and the gallery can grow.
-- Changing how Group By and Pivot are authored. They keep their dialogs.
+### Fields
 
-## Decisions at a glance
+The `chart` composable keeps every field it has today and gains these optional fields:
 
-| Question | Proposal |
-|---|---|
-| Where do the new chart types live? | In the existing `chart` composable, generalized. Scatter, bubble and KPI are chart types. |
-| Where does the calendar live? | A new `calendar` composable in the shape slot, its own `calendar` table, its own toolbar button and view mode. |
-| How does the calendar get only the visible month? | A new request-level `range`, beside `page`, sent by the client and never saved. |
-| How do old saved charts keep working? | The legacy `value` and `fn` fields stay valid and mean one metric. The editor writes the new `values` list. |
-| What happens when a calendar range holds too many rows? | The server returns the first `maxCalendarEvents` by start time with a truncation flag; the view says how many were left out. Charts keep their existing hard error. |
-| How does the live preview reach data? | It runs the draft document as an ordinary query, debounced and abortable, and never adopts the returned document. |
-| How are features gated? | `chart` keeps gating all chart types. A new `calendar` feature gates the calendar. |
-| What renders the new UI? | Preact with hooks, bundled privately into one shared chunk, piloted in the builder; existing components migrate only when reworked. |
+| Field | Values | Meaning |
+|---|---|---|
+| `type` | adds `scatter`, `bubble`, `kpi` | See the table below. |
+| `bucket` | `day`, `week`, `month`, `quarter`, `year` | Truncate a `date` label before grouping. |
+| `weekStart` | `monday` (default), `sunday` | Only with `bucket: "week"`. |
+| `series` | column name | Split each label into one point per series value. |
+| `values` | list of metric rules | Several metrics, or the measures of scatter, bubble and KPI. |
+| `stack` | `none` (default), `stacked` | Bar and area only. |
+| `hole` | `true`, `false` (default) | Pie only. Draws a donut. |
 
-## 1. The visualization builder
+### Two metric forms
 
-### Layout
+- **`value` and `fn`** stay the form for a `bar`, `line`, `area` or `pie` chart with exactly one metric. This is today's form. The builder keeps writing it for these charts, so the output names that labels, formats and sorts refer to (`__count`, `v0`, or the value column) never change.
+- **`values`** is used for everything else: two or more metrics on `bar`, `line` or `area`, and always for `scatter`, `bubble` and `kpi`.
+- A composable with both `value`/`fn` and `values` is a validation error at its path.
 
-The Chart and Calendar toolbar buttons open the same dialog. It has three regions:
+When a user changes a chart from one metric to two, its output names change from the legacy names to metric ids. `pruneRetiredChartOutputs` then removes what referred to the old names, as it does for any retired output today. That is expected.
 
-```text
-+-------------------------------------------------------------------------+
-| Visualize                                                           [x] |
-+-------------------+-----------------------------------------------------+
-| TYPE              | FIELDS                                              |
-|  [Bar] [Column]   |  X axis (label)   [ Order Date        v]            |
-|  [Line] [Area]    |    Group by       [ Month             v]            |
-|  [Pie] [Donut]    |  Values           [ Sum v] of [ Amount   v]  [-]    |
-|  [Scatter]        |                   [ + Add value ]                   |
-|  [Bubble]         |  Split by         [ Region            v]            |
-|  [KPI tiles]      |  Stacking         ( ) None (o) Stacked ( ) 100 %    |
-|  -------------    |  > More options (sort, orientation, axis titles)    |
-|  [Calendar]       +-----------------------------------------------------+
-|                   | PREVIEW                                  12 points  |
-|                   |   [ live miniature of the chart, or an inline       |
-|                   |     error tied to the field that caused it ]        |
-+-------------------+-----------------------------------------------------+
-|                                                   [Cancel]  [Apply]     |
-+-------------------------------------------------------------------------+
-```
+### Metric rules in `values`
 
-- **Gallery.** Each type is a toggle button with an inline SVG icon and a text label, in a `role="radiogroup"` so arrow keys move between them. Types the report cannot use are absent: the calendar when the `calendar` feature is off or no column is a date; scatter and bubble when fewer than two numeric columns exist; KPI only needs one metric, so it is always offered with `chart`. Pie and donut are one composable type with a `hole` flag, shown as two tiles because users look for both.
-- **Field slots.** Each type declares its slots (section 2's table). Switching type keeps every slot value the new type also has, so moving from Bar to Line keeps the label, values and series. Values that the new type cannot use are held in the draft and restored if the user switches back before Apply.
-- **More options.** Sort, orientation, axis titles and bucket-specific options sit in a `<details>` disclosure, closed by default, so the common case is three fields.
-- **Preview.** Described in the next section.
-- **Narrow screens.** Below 40rem the gallery becomes a horizontal scrolling strip above the fields, and the preview moves below them.
+A chart metric rule is `{ "id": "ir4", "col": "AMOUNT", "fn": "sum" }`, with ids from `assignShapeMetricIds`.
 
-The dialog keeps the existing `openDialog` frame, its focus trap and its Apply contract (`onApply` returns the `w.apply` promise, and a thrown error stays in the dialog).
-
-### Live preview
-
-The preview runs the draft as a real query, so it shows exactly what Apply will show, including server validation.
-
-1. When a slot changes and every required slot is filled, the dialog builds the draft document: a copy of `w.doc` with the visualization table replaced and made active.
-2. After 400 ms without further changes it sends that document through the same query route the element uses, with its own `AbortController`. A newer draft aborts the older request.
-3. The response renders into the preview region with the same renderer as the full view, at a reduced size, with tooltips and the data table switched off.
-4. The returned document is discarded. The element's working document, its pending-edit queue and its "one query at a time" rule are untouched, because the preview has its own request path that never calls `adopt`.
-5. A coded failure is shown in the preview region. When the failure's document path points into the composable (for example `tables.chart.composables[0].values[1].col`), the matching slot is marked `aria-invalid` and the message is linked to it with `aria-describedby`.
-
-Each preview is a database query. To keep that load visible and controllable:
-
-- Previews only run while the dialog is open, at most one at a time, and never for an incomplete draft.
-- A new `<interactive-report>` attribute, `preview="manual"`, replaces automatic previews with a **Preview** button. The default is `auto`.
-- A definition setting, `visualizationPreview: false`, turns previews off for a report whose query is expensive. The schema payload carries it so the client hides the region.
-
-### Toolbar
-
-The toolbar keeps its view buttons and gains one: Grid, Group By, Pivot, Chart, **Calendar**. The Chart button's icon stays a bar chart; its tooltip reads "Chart" as now. Both Chart and Calendar open the builder with their own family preselected. Choosing Calendar in a dialog opened from Chart writes the calendar table instead and activates it, so a chart and a calendar can both be configured in one saved report and the user can move between them without losing either.
-
-## 2. The generalized chart composable
-
-### Shape
-
-Today:
-
-```json
-{ "kind": "chart", "type": "bar", "label": "REGION", "value": "AMOUNT", "fn": "sum",
-  "orientation": "vertical", "sort": { "by": "label", "dir": "asc" } }
-```
-
-Proposed, with every new field optional:
-
-```json
-{
-  "kind": "chart",
-  "type": "bar",
-  "label": "ORDER_DATE",
-  "bucket": "month",
-  "weekStart": "monday",
-  "series": "REGION",
-  "values": [ { "id": "ir4", "col": "AMOUNT", "fn": "sum" } ],
-  "stack": "stacked",
-  "hole": false,
-  "orientation": "vertical",
-  "sort": { "by": "label", "dir": "asc" },
-  "labelAxisTitle": "Month",
-  "valueAxisTitle": "Revenue",
-  "targets": { "ir4": 250000 }
-}
-```
-
-`values` reuses `MetricRule` (`id`, `col`, `fn`) with one change: `fn` becomes optional, and its absence means "each row's value, no aggregation", which is what the chart's missing `fn` means today. Ids come from `assignShapeMetricIds`, so per-metric labels and formats attach to a metric and survive edits, exactly as they do for Group By and Pivot.
+- `col` may be absent only when `fn` is `count`. That counts rows.
+- `fn` may be absent only on scatter and bubble without a `label`. That uses each row's value.
+- An unknown `col` is a validation error at its path. It is not ignored, unlike Group By metrics today.
+- Group By and Pivot keep requiring both `col` and `fn`. A test proves that a Group By metric without `fn` is still an error.
 
 ### Fields by type
 
-| Type | `label` | `series` | `values` | Other fields |
+| Type | `label` | `series` | Metric | Also allowed |
 |---|---|---|---|---|
-| `bar`, `line`, `area` | required | optional | 1 to 8; more than one excludes `series` | `bucket`, `stack` (bar, area), `orientation` (bar), `sort`, axis titles |
-| `pie` | required | no | exactly 1 | `bucket`, `hole`, `sort` |
-| `scatter` | optional point key | optional colour | exactly 2: x, y | axis titles |
-| `bubble` | optional point key | optional colour | exactly 3: x, y, size | axis titles |
-| `kpi` | no | no | 1 to 8 | `targets` |
+| `bar` | required | optional | `value`/`fn`, or `values` with 2 to 8 entries and no `series` | `bucket`, `stack`, `orientation`, `sort`, axis titles |
+| `line` | required | optional | as bar | `bucket`, `sort`, axis titles |
+| `area` | required | optional | as bar | `bucket`, `stack`, `sort`, axis titles |
+| `pie` | required | not allowed | `value`/`fn` only | `bucket`, `hole`, `sort` |
+| `scatter` | optional | optional | `values`: exactly 2 (x, y) | axis titles |
+| `bubble` | optional | optional | `values`: exactly 3 (x, y, size) | axis titles |
+| `kpi` | not allowed | not allowed | `values`: 1 to 8, all with `fn` | none |
 
-Rules the binder enforces, each with a document-path error:
+Binding rules, each reported at the field's document path:
 
-- Every value must produce a number, under the existing `AggregateCatalog.IsChartCompatible` rule.
-- In a chart with a `label`, values either all aggregate or none do. With no aggregation the chart plots one point per row, as "Each Row" does now.
-- Scatter and bubble with a `label` and aggregated values plot one point per label (for example, one point per customer: total orders against average order value). Without a `label`, values must not aggregate, and each row is a point.
-- `kpi` values must all aggregate, since a tile summarizes the whole filtered result.
-- `bucket` requires a `date` label. `weekStart` is only valid with `bucket: "week"`.
-- `stack` is `none` (default), `stacked` or `percent`.
+- Every metric produces a number (`AggregateCatalog.IsChartCompatible`).
+- On scatter and bubble with a `label`, every metric has `fn`, and each label value is one point. Without a `label`, no metric has `fn`, and each row is one point.
+- `series` differs from `label` and is a `text`, `number`, `date` or `bool` column.
+- `bucket` requires a `date` label. `weekStart` requires `bucket: "week"`.
+- `sort.by: "value"` is allowed only with one metric and no `series`.
+- Bubble sizes and stacked values must not be negative. The error matches the existing pie error.
 
-### Compatibility
+### Result columns
 
-Saved documents use `value` and `fn`, and some are configured document files on disk. The engine keeps accepting them:
+The engine resolves result columns by role, never by position. The compiled chart carries its roles: label, series, and metric output names. Every place that reads chart columns by position changes to read them by role:
 
-- `value`/`fn` with no `values` means one metric. The binder gives it the same synthetic output names it has today (`__count`, `v0`, or the value column for each-row), so existing per-view labels and formats stay attached.
-- A composable may not carry both forms; that is a validation error at its path.
-- The engine does not rewrite stored documents. The builder writes `values` whenever it saves, so a document moves to the new form the first time someone edits its chart.
+- `ComposableTerminalQueryComposer.cs`, `ShapeSorts` (`schema.Columns[0]` and `[1]`)
+- `ReportExecutor.cs`, the pie negative-value check (`Columns[1]`)
+- `ComposableSqlPlanner.cs`, `ColumnFromInfo`, and every use of the non-null `ValidChart.Label`
+- `CsvReportPresentation.cs` (`table.Schema[1]`, `shape.Value`)
+- `src/browser-server/presentation.js` (line 60) and `src/browser-server/executor.js`
+- `src/client/report/render/chart-view.js`, `chartResultColumns`
 
-### Output contract
+Column order in results:
 
-The shape's result columns stay in a fixed, documented order so the client, downloads and GraphQL can read them without the composable:
-
-| Form | Result columns |
+| Chart | Columns |
 |---|---|
-| One metric (today) | label, metric |
-| Several metrics | label, then one column per metric id |
-| Series column | label, series, metric (long form; the client pivots it into datasets) |
-| Scatter, bubble | optional label, optional series, x, y, optional size |
+| One metric | label, metric |
+| Several metrics | label, one column per metric id |
+| Series | label, series, metric |
+| Scatter, bubble | label (if any), series (if any), x, y, size (bubble) |
 | KPI | one row, one column per metric id |
 
-`maxChartPoints` counts result rows, so a series chart's limit applies to label × series pairs. A new definition setting, `maxChartSeries` (default 12, ceiling 50), caps distinct series values; exceeding it fails with the same kind of message the point limit gives ("filter further or choose a series column with fewer values").
+### Limits
+
+- `maxChartPoints` counts result rows. With a series, that is label × series pairs. The error says so: "chart would draw 1,240 points (label × series), more than the limit of 1,000; filter further or choose fewer labels or series".
+- A new definition setting, `maxChartSeries` (default 12, from 1 to 50), caps distinct series values. Count them from the returned rows, which are already bounded by `maxChartPoints + 1`. Do not run another query. Exceeding it is an error in the same style.
 
 ### Rendering
 
-`src/client/chart/render.js` grows from one dataset to many and registers `ScatterController` and `BubbleController`. Colours come from `--ir-chart-1` through `--ir-chart-8`, extended by the existing `sliceColors` tiers beyond eight. A legend appears whenever there is more than one dataset. KPI tiles are plain DOM, not Chart.js, so they render without loading the chart bundle.
+- Series data is grouped by label and series with a `Map`, never by row order, because a table sort can reorder rows.
+- Series colours are assigned by sorted series value, so a filter does not reshuffle the legend. Colours come from `--ir-chart-1` to `--ir-chart-8` through the existing `sliceColors`.
+- On line charts each series also gets a distinct dash pattern, so colour is not the only cue.
+- A legend appears when there is more than one dataset.
+- "View chart data" shows a label × metric table, a label × series matrix, or x, y and size columns, to match the chart.
+- KPI tiles are built with DOM, not Chart.js. They render as a `<dl>` with one `<div>` per tile holding a `<dt>` label and a `<dd>` formatted value, using the view's per-metric format.
 
-The "View chart data" table follows the result: a wide table for several metrics, a label × series matrix for a series chart, and x, y and size columns for scatter and bubble.
+### Compatibility
 
-## 3. Date bucketing
+- Documents saved today load and render unchanged.
+- An older server that receives a document with `bucket` or `series` ignores the unknown member and draws an unbucketed, single-series chart without an error. The upgrade notes say so.
+- `schemas/report-document.schema.json` is updated in the same change as each new field, because it sets `additionalProperties: false`.
+- `ReportStateResolver.Copy` copies composables field by field, so every new field is added there, with a round-trip test that fails if a field is dropped.
 
-`bucket` truncates a date label before grouping: `day`, `week`, `month`, `quarter` or `year`. The truncation reuses the expression engine's `EmitDateTrunc`, which gains `WEEK` and `QUARTER` for all four dialects and the browser-server. `DATE_TRUNC` in the expression language gains the same two units, so computed columns benefit too.
+## 2. Date bucketing
 
-- **Week start** is `monday` (default, ISO 8601) or `sunday`. It is stored in the document, not taken from the browser, so a saved report groups identically for every viewer.
-- **Time zone.** Dates already travel as session-local wall-clock text, and the definition's `timeZone` pins the session on engines that have one. Bucketing happens in SQL in that same session, so a bucket boundary matches what the grid shows.
-- **Labels.** The server returns the bucket's first instant as a date. The client formats it by unit and locale: "Mar 2026", "Q1 2026", "Week of 2 Mar 2026", "2026".
-- **Gaps.** A bucketed line or bar chart with an empty month misleads by joining its neighbours. The client fills missing buckets between the first and last returned bucket: with zero for `count`, `count_distinct` and `sum`, and with a gap (null) for `avg`, `median`, `min` and `max`. Filling never exceeds `maxChartPoints`.
-- **Sort.** A bucketed label sorts chronologically by default. Sorting by value stays available.
+### SQL
 
-## 4. Multi-series charts
+`bucket` is lowered as an internal computed column beneath the chart's grouping, so the planner groups by it like any other column. It uses a shared internal helper that takes the unit and the week start.
 
-Two ways to get several series, never both at once:
+| Dialect | Week starting Monday | Week starting Sunday | Quarter |
+|---|---|---|---|
+| SQL Server | `DATEADD(day, -(DATEDIFF(day, '19000101', d) % 7), CAST(d AS date))` | `DATEADD(day, -(DATEDIFF(day, '18991231', d) % 7), CAST(d AS date))` | `DATEFROMPARTS(YEAR(d), (DATEPART(quarter, d) - 1) * 3 + 1, 1)` |
+| Oracle 11g+ | `TRUNC(d, 'IW')` | `TRUNC(d + 1, 'IW') - 1` | `TRUNC(d, 'Q')` |
+| PostgreSQL | `date_trunc('week', d)` | `date_trunc('week', d + interval '1 day') - interval '1 day'` | `date_trunc('quarter', d)` |
+| SQLite | `date(d, 'weekday 0', '-6 days')` | `date(d, 'weekday 6', '-6 days')` | `date(d, 'start of month', printf('-%d months', (CAST(strftime('%m', d) AS INTEGER) - 1) % 3))` |
 
-- **Several metrics** (`values` has 2 to 8 entries): "Sum of Revenue and Sum of Cost by Month". Planned like Group By with one dimension.
-- **A series column** (`series`): "Sum of Revenue by Month, split by Region". Planned as a group by label and series. The terminal query orders by label then series so the client can pivot in one pass, and a series with no row at some label gets a gap or a zero under the same rule as bucket gaps.
+Do not use `DATEPART(weekday)` or `DATETRUNC` on SQL Server, or `TRUNC(d, 'DAY')` or `'D'` on Oracle: they depend on session settings or newer versions. Day, month and year use the existing `DATE_TRUNC` emitters. The live tests are the authority on these formulas: if one disagrees with a test case on a real database, fix the formula and record the change here.
 
-`stack: "stacked"` stacks bars or areas; `stack: "percent"` normalizes each label to 100 %. Line charts ignore `stack`.
+The expression language's `DATE_TRUNC` gains `'WEEK'` (always Monday, documented) and `'QUARTER'`, using the same helper. In `src/browser-server/expressions/emitter.js`, `DATE_TRUNC` must throw on an unknown unit, as Core does, instead of treating it as `day`.
 
-## 5. Scatter and bubble
+### Time zones
 
-Scatter plots two measures against each other; bubble adds a third as point area. Both use numeric linear axes on x and y. The optional `label` names each point in its tooltip and, when values aggregate, is the grouping key. The optional `series` colours points by category, with a legend. The point limit applies as usual.
+Bucketing uses the same value the grid shows:
 
-## 6. KPI tiles
+- Columns with no zone (`date`, `datetime`, `timestamp`): the stored wall-clock value.
+- SQL Server `datetimeoffset`: the value's own offset, which is what `YEAR()` and `MONTH()` already use.
+- PostgreSQL `timestamptz` and Oracle `TIMESTAMP WITH TIME ZONE`: the session zone, set from the definition's `timeZone` where given.
 
-A `kpi` chart returns one row of aggregates and renders it as a row of tiles: the metric's label, its formatted value (using the view's per-metric format, so a currency mask applies), and, when `targets` names a number for that metric, a small bar and "82 % of 250,000".
+Live tests pin each of these, with a Sunday, a quarter boundary and the turn of a year.
 
-The tiles are a `<dl>` with one `<div>` per term and value, so screen readers hear label then value. Tiles wrap on narrow screens.
+### Labels, gaps and sort
 
-Comparison with a previous period is deferred; see the open questions.
+- The server returns each bucket's first day as a date. The client formats it by unit and locale with `Intl.DateTimeFormat`: "Mar 2026", "Q1 2026", "Week of 2 Mar 2026", "2026".
+- A bucketed chart sorts by label, ascending, unless the user chose otherwise.
+- When sorted by label, the client fills missing buckets between the first and last returned bucket: zero for `count`, `count_distinct` and `sum`, and a gap (null) for `avg`, `median`, `min` and `max`. Bucket sequences are generated from year, month and day integers, never by adding milliseconds to a local `Date`, so daylight-saving changes cannot skip or repeat a day. If filling would exceed `maxChartPoints`, the client does not fill and shows a short note under the chart.
 
-## 7. The event calendar
+## 3. Visualization builder
+
+### Dialog
+
+The Chart and Calendar toolbar buttons open one dialog, titled "Visualize", built in Preact inside the existing `openDialog` frame. It has three regions: a type gallery, the fields for the chosen type, and a preview.
+
+- **Gallery.** The types are Bar, Column, Line, Area, Pie, Donut, Scatter, Bubble, KPI tiles, and, after a separator, Calendar. Bar and Column are `bar` with horizontal and vertical orientation. Pie and Donut are `pie` without and with `hole`. Each is an element with `role="radio"` and `aria-checked` inside a `role="radiogroup"` with roving tabindex, holding an inline SVG icon and a text label. Calendar is absent when the `calendar` feature is off or no column is a `date`. Scatter and Bubble are absent when fewer than two numeric columns exist.
+- **Fields.** Each type shows only its fields from section 1, or the calendar fields from section 4. Switching type keeps every field value the new type also has. Values the new type cannot use are kept in the draft and restored if the user switches back before Apply. Sort, orientation and axis titles sit in a `<details>` element labelled "More options", closed by default.
+- **Apply** behaves like today's dialogs: `onApply` returns the `w.apply` promise, and a thrown error stays in the dialog.
+
+### Preview
+
+- When every required field is filled, the dialog builds a draft document: a copy of `w.doc` with the visualization table replaced and made active. For a new view, the draft uses the same table id that `createView` will allocate on Apply.
+- After 400 ms without changes it runs the draft as a normal query, with its own `AbortController`. A newer draft aborts the older request. It dispatches `ir-before-query` with `detail.source` set to `"preview"`, and honours cancellation and document rewrites exactly as `performQuery` does.
+- The result renders in the preview region at reduced size, with tooltips and the data table off. The returned document is discarded and never adopted.
+- The preview region has `aria-busy` while loading and a polite live summary: "48 points" or the error.
+- A validation failure is shown in the preview region. Its paths (the failure's `Validation` map, keyed by document path) are matched to fields: a field whose path appears gets `aria-invalid="true"` and `aria-describedby` pointing at the message. `core/api.js` is extended to keep that map on the error it throws.
+- A new definition setting, `visualizationPreview`, is `"auto"` (default) or `"manual"`. With `"manual"` the preview region shows a Preview button instead of updating by itself. The setting travels in the schema payload from both servers.
+
+## 4. Event calendar
 
 ### Composable
+
+The calendar is a **local presentation composable**, like `select` or `sort`, not a shape. It does not change the table's relation. Filters, computed columns, labels, formats and the toolbar search apply to the full set of columns before it, and edit links keep working.
 
 ```json
 {
@@ -228,163 +198,166 @@ Comparison with a previous period is deferred; see the open questions.
 }
 ```
 
-| Field | Meaning |
+| Field | Rule |
 |---|---|
-| `start` | Required `date` column. A row whose start is null is not shown. |
-| `end` | Optional `date` column. A row whose end is null or earlier than its start is a single-day entry. |
-| `title` | Required column of any type except `other`, shown on the entry. |
-| `category` | Optional `text`, `number` or `bool` column. Each distinct value gets a palette colour and a legend entry; colours are stable within a range. |
-| `layout` | Default layout: `month` (default), `week` or `list`. The user can switch; the choice is saved with the report. |
-| `weekStart` | `monday` or `sunday`. Absent means the viewer's locale decides, through `Intl.Locale` week info where available, falling back to Monday. Unlike bucketing, this only changes the drawing, never the data. |
+| `start` | Required. A `date` column that is filterable and sortable under the definition's column policy. |
+| `end` | Optional. A `date` column that is filterable. A null end, or an end earlier than its start, makes a single-day entry. |
+| `title` | Required. Any column except kind `other`. |
+| `category` | Optional. A `text`, `number` or `bool` column. |
+| `layout` | `month` (default), `week` or `list`. The layout the view opens in. |
+| `weekStart` | Optional, `monday` or `sunday`. Only changes how the grid is drawn. When absent, the client uses `Intl.Locale` week info where the browser has it, otherwise Sunday for the regions US, CA, MX, BR, JP, KR, TW, HK, PH, IL, SA, IN and ZA, and Monday elsewhere. |
 
-The composable takes the shape slot of its table, so the operation order in [Architecture](../ARCHITECTURE.md#operation-order) reads "shape (group, pivot, chart or calendar)". Filters, computed columns and search of the calendar table apply before the range, so a user can narrow the calendar with the same chips they use on the grid.
+The calendar lives in its own table, created from the same base as other views, with `from` set to that base. A calendar table:
 
-### The request range
+- has no shape composable;
+- may also carry `compute`, `filter`, `labels` and `formats` composables;
+- may not carry `select`, `sort`, `break`, `aggregate` or `highlight` composables. Each is a validation error at its path.
 
-A calendar shows a window of dates, not a page of rows. The request gains a top-level field beside `page`:
+The client's `modeOf` returns `"calendar"` for a table whose own composables include a calendar, and grid-mode detection excludes such tables. The client's view-creation code learns to create a calendar table without a shape.
+
+### Query
+
+- **Projection:** start, end, title and category, plus the edit-link template columns through the existing path for tables without a shape.
+- **Order:** start ascending, then title ascending.
+- **Rows with a null start** are excluded.
+- **Cap:** a new definition setting, `maxCalendarEvents` (default 2000, from 1 to 10000). The query fetches one row more than the cap. If there are more rows, the server returns the first `maxCalendarEvents` and the usual `totalRows`, and does not fail. The client detects truncation as `totalRows > rows.length`.
+- The existing chart-terminal flag in `ComposableTerminalQueryComposer` and `ReportExecutor` becomes an unpaged terminal with a cap and an overflow policy: `fail` for charts, `truncate` for calendars.
+
+### The `range` request field
+
+The request gains a top-level field beside `page`:
 
 ```json
 { "activeTable": "calendar", "range": { "from": "2026-11-29", "to": "2027-01-03" }, "tables": { } }
 ```
 
-- `from` is inclusive and `to` exclusive, both `YYYY-MM-DD` in the session's wall-clock time. The client sends the whole visible grid, including the leading and trailing days of neighbouring months.
-- The server adds `start < :to AND COALESCE(end, start) >= :from`, as bound parameters, after the table's own filters and the search. A multi-day entry that began last month still appears.
-- `range` is request state like `page`: it is not saved, and a saved calendar opens on the current period. When a calendar request omits it, the server uses the month containing `NOW()` in the definition's time zone, so GraphQL and programmatic callers get a sensible window.
-- `range` is ignored, and rejected if present, when the active table's shape is not a calendar.
-- The span from `from` to `to` may not exceed 400 days, to keep the list layout bounded.
+- `from` and `to` are civil dates, `YYYY-MM-DD`, with no time zone. `from` is inclusive and `to` exclusive. `from` must be earlier than `to`, and the span may not exceed 400 days.
+- The client always sends the visible period, computed from the browser's local date. The month layout covers the whole weeks that contain the month.
+- The server adds this predicate after the table's filters and the search:
 
-### Limits
+  ```sql
+  start < :to
+  AND CASE WHEN end IS NULL OR end < start THEN start ELSE end END >= :from
+  ```
 
-A new definition setting, `maxCalendarEvents` (default 2000, ceiling 10000), bounds the rows of one range. Unlike a chart, the user cannot aggregate a calendar into fewer rows, so exceeding the limit does not fail. The server orders by start then title, returns the first `maxCalendarEvents` rows, and reports `range: { truncated: true, total: n }` in the result. The view shows "Showing 2,000 of 2,413 entries. Filter to see the rest." above the grid.
-
-### Projection
-
-The shape projects `start`, `end`, `title` and `category`, plus the columns the definition's `editLink` template names, as hidden row data the same way the grid does today. Nothing else leaves the database.
+  `start` is left unwrapped on the left of the first comparison, so an index on it can be used. Both parameters are bound as typed dates through the same path the expression language uses for date literals, never as text.
+- With no `end` column the predicate is `start < :to AND start >= :from`.
+- When `range` is absent, no range predicate is added. The cap still applies.
+- When the active table is not a calendar, `range` is ignored and not echoed in the returned document.
+- `range` is never stored. The server removes it when saving or updating a saved report and when synchronizing a configured document file.
+- Downloads never apply a range. A calendar downloads as a table of start, end, title and category over the whole filtered result, up to `maxRows`.
+- The list-of-values route ignores `range`, so a category filter offers all values.
+- The `calendar` feature token hides the Calendar button and gallery entry. Like every feature token except `download` and `savedReports`, it is not enforced by the server.
 
 ### Layouts
 
-- **Month.** Seven columns and five or six weeks. Each day shows up to three entries, then a "+4 more" button that opens a popover listing the rest. Multi-day entries draw as bars across the days they cover, splitting at week boundaries. Today is outlined.
-- **Week.** Seven columns. Entries whose start has a time of day are placed in an hour grid; date-only and multi-day entries sit in an all-day band at the top. Overlapping timed entries share the column width.
-- **List.** A chronological list grouped under day headings, for the whole range. This is also the accessible representation, as "View chart data" is for charts.
+- **Month.** A `<table role="grid">` of seven columns over the weeks that contain the month. Each day shows up to three entries, then a "+N more" button that opens a popover listing the rest. A multi-day entry draws as a bar across the days it covers, split at week boundaries. Today's date is marked.
+- **Week.** Seven columns. Entries whose start has a time of day sit in an hour grid. Date-only and multi-day entries sit in an all-day band at the top. Overlapping timed entries share the column width.
+- **List.** Entries grouped under day headings for the whole range. This is also the accessible alternative to the grids.
 
-A header holds Previous, Today and Next buttons, the period title ("December 2026", "29 Nov to 5 Dec 2026"), and a Month / Week / List switch.
+A header holds Previous, Today and Next buttons, the period title, and a Month, Week and List switch. A footer shows the entry count. When the result is truncated, a notice above the grid reads "Showing 2,000 of 2,413 entries. Filter to see the rest.", and days after the last returned start are marked "Not loaded" rather than shown empty.
 
-### Interaction and accessibility
+### Appearance and safety
 
-- The month grid is a `<table>` with `role="grid"`; arrow keys move between days, Home and End move within a week, Page Up and Page Down change month. Each day cell has an accessible name with its full date and entry count.
-- When the definition has an `editLink`, an entry is a link (navigate mode) or a button that dispatches `ir-edit` (event mode), exactly as the grid's pencil does. Without one, entries are plain text with a tooltip.
-- When the definition has a `createLink`, each day offers it with the date available to the template, as `{date}`. This is the only new template token, and it is optional for hosts.
-- A new event, `ir-range-change`, fires after navigation with `{ from, to, layout }`, so a host page can sync a mini-map or URL.
-- The JS API gains `report.calendarDate` (get and set the anchor date) and `report.calendarLayout`.
+- Every entry, including multi-day bars, uses a coloured left edge on a light tint of its category colour, with the normal text colour. White text on palette colours is not used, because it fails contrast.
+- A category value maps only to a palette index, by its position among the sorted distinct category values in the result. It never becomes a class name, a CSS variable or style text.
+- A legend lists each category's colour and its text, so colour is never the only cue.
+- Titles render as text nodes.
+- An entry with an edit link uses the grid's existing edit-link substitution and its navigate and event modes (`render/edit-link.js`). An entry without one is plain text with a `title` attribute holding the title and its dates.
 
-### Rendering and bundle
+### Keyboard and focus
 
-The calendar is DOM and CSS, with no third-party library. It ships as its own lazily loaded bundle, `ir-calendar.js`, beside `ir-chart.js`, so grid-only pages pay nothing. New theme tokens: `--ir-calendar-today`, `--ir-calendar-outside-month`, `--ir-calendar-entry-radius`; category colours reuse `--ir-chart-1` to `--ir-chart-8`.
+- Arrow keys move between days, and Home and End move to the start and end of the week. Page Up and Page Down move to the previous and next period.
+- Enter on a day moves focus into that day's entries and its "+N more" button, where Tab and Shift+Tab move between them. Escape returns focus to the day.
+- After navigation the view refetches, and focus returns to the same day number in the new period, clamped to its last day. A polite live region announces the new period, and "Loading" while the request runs.
 
-### Downloads and GraphQL
+### Configuration
 
-- A calendar view downloads as a table of start, end, title and category, over the whole filtered result up to `maxRows`, not just the visible range, as a grid download ignores the page.
-- The GraphQL adapter accepts an optional `range` argument with the same meaning and default.
+The calendar's fields (start, end, title, category, layout, week start) are a Preact component, `CalendarFields`. Until the builder exists it is shown by a small calendar dialog. Once the builder exists, the builder shows the same component when Calendar is selected in the gallery, and the separate dialog is removed.
 
-## 8. Cross-cutting work
+## 5. Preact
+
+### Decision
+
+The builder and the calendar are written with Preact 10 (`preact` and `preact/hooks`), using `h()` calls, not JSX, so the node unit tests can keep importing `src/client` directly. Preact is bundled privately into `ir.js` and `ir-admin.js`. `ir-chart.js` must never contain it, and a build test checks that. There is no code splitting and no new bundle; the calendar is part of `ir.js`.
+
+After the builder and the calendar have shipped and been tried in a real host page, existing components move to Preact one at a time, in the order listed in the work plan. Each migration keeps behaviour, DOM roles, accessible names and classes unchanged, and must pass the existing tests without editing them.
+
+### Mounting
+
+`src/client/core/preact-mount.js` is the only module that calls Preact's `render`. It exports exactly four things:
+
+- `mount(w, container, vnode)` refuses to render unless `container.getRootNode()` is a `ShadowRoot`, wraps the tree in an error boundary (`useErrorBoundary`) that reports the error through `w.showError` and renders nothing, records the root against `w`, and returns an `unmount()` function.
+- `unmountWithin(w, node)` unmounts every root of `w` whose container is inside `node`. `core/dialog.js` calls it when a dialog closes.
+- `unmountAll(w)` unmounts every root of `w`. Widget disposal in `core/widget.js` calls it.
+- `Icon({ name })` renders an icon from the static catalog in `core/dom.js`.
+
+### Host-page isolation
+
+| Concern | Rule |
+|---|---|
+| Globals | Ship no `preact/debug` or `preact/devtools`. A test fails if any new property appears on `window`, compared with `Object.getOwnPropertyNames(window)` before `ir.js` loads. |
+| Private properties | Preact keeps private properties on the DOM nodes it manages and on the native events that pass through them. They are inside our shadow root and are harmless. Code must not read them. |
+| Other frameworks on the page | No `preact/compat`, no peer dependency. A host's React, Angular or other Preact copy cannot see ours. |
+| Events | Listeners go on elements, not on the document. Use `onInput` for text fields, because `onChange` is the native commit event in Preact, unlike React. |
+| Styles | No CSS is injected. Styles stay in the adopted shadow-root stylesheet. Dynamic style values are set through object `style` props, never style strings. |
+| Injection | `dangerouslySetInnerHTML` and `innerHTML` are banned in every module that imports `preact`, by a test that scans the source. The one exception is the `Icon` component in `core/preact-mount.js`, which renders the static icon catalog from `core/dom.js`. Links go through the existing URL helper used by the grid. |
+| Failures | A render error is caught by the mount's error boundary and reported, never left as an empty dialog. |
+| Zone.js (Angular hosts) | Measured by the fixture below, not prevented. |
+
+### Gates
+
+These tests are added before any Preact component ships, and must keep passing:
+
+1. A Playwright fixture page that loads React, a second copy of Preact (both before and after `ir.js`), and `zone.js`. It renders a report, opens the builder, uses the calendar, and checks that the host's React and Preact components still update and that the zone's task count stays within a recorded bound.
+2. Spies on `window.addEventListener` and `document.addEventListener`. Using the builder and calendar adds no listeners beyond the pre-Preact baseline.
+3. A `MutationObserver` on the document records no added nodes or attributes outside the report's shadow root.
+4. `document.head` and `document.adoptedStyleSheets` are unchanged.
+5. The own property names of `window` are unchanged.
+6. A gzip size budget for `dist/ir.js`: the size before Preact plus 7 KB.
+
+## 6. Cross-cutting
 
 | Area | Change |
 |---|---|
-| `ReportState.cs`, `report-document.schema.json` | New chart fields, `calendar` composable, top-level `range`, `MetricRule.Fn` optional in chart values. |
-| `ReportDefinition`, configuration validation | `maxChartSeries`, `maxCalendarEvents`, `visualizationPreview`; startup bounds checks. |
-| `ReportFeatures` | New `calendar` key; `All` and documentation updated. |
-| Normalizer, binder, planner, lowerer | `CanonicalChartShape` extended; new `CanonicalCalendarShape`, `ValidCalendar`, `BoundCalendarRelation`, `ComposableSqlPlanner.Calendar`; range predicate in `ComposableTerminalQueryComposer`. |
-| Expression engine | `DATE_TRUNC` gains `WEEK` and `QUARTER`; emitters for SQL Server, PostgreSQL, Oracle (11g and later) and SQLite. |
-| `src/browser-server` | The same changes, so the live demo shows every new view. The demo data gains a dated table suitable for the calendar. |
-| Build | Shared-chunk output for Preact (section 9); `Ui/dist` packaging and asset serving for the chunk. |
-| Client | Builder dialog replaces `chartDialog`; `modeOf` learns `calendar`; toolbar button; `chart-view.js` handles every chart form; new `render/calendar-view.js` and `ir-calendar.js`; `pruneRetiredChartOutputs` handles metric ids. |
-| File download | CSV and HTML renderers learn the new result forms and the calendar table. |
-| Localization | `en` and `fr-CA` strings for every gallery label, slot, error and calendar control. Month and weekday names come from `Intl`, not the locale files. |
-| Documentation | User guide (also the built-in help), Integration API, Embedding, Architecture; new screenshots for the builder, a series chart, KPI tiles and each calendar layout. |
+| Model and schema | New chart fields; `calendar` composable; `range` request field; `ReportStateResolver.Copy`; `StateStructureValidator` limits for new strings and lists; `schemas/report-document.schema.json`. |
+| Definition | `maxChartSeries`, `maxCalendarEvents`, `visualizationPreview`, with startup bounds checks and the schema payload in both servers. |
+| Features | `calendar` token in `ReportFeatures` and its documentation. |
+| Browser-server | Every engine change mirrored, with the same messages. |
+| Saved reports | Strip `range` on save, update and configured-file synchronization. |
+| Downloads | CSV and HTML for the new chart result forms and the calendar. |
+| Build | `preact` dependency; size and content checks; the demo build copies nothing new. |
+| Docs | User guide (also the built-in help), Integration API, Embedding, Architecture operation order, and new screenshots. |
 
-## 9. Rendering approach: Preact
+## 7. Testing
 
-The builder (a draft, slots that come and go, an asynchronous preview) and the calendar (three layouts, navigation, popovers, a keyboard grid) hold more interface state than anything the client has today. The client builds DOM by hand with `el()` from `core/dom.js` and redraws by replacing children. That works for the grid and the existing dialogs, but for these two components it would mean writing our own diffing and focus preservation. This section weighs Preact as the rendering layer for the new components, and as the start of a gradual migration of existing ones.
+The repository's suites ([Testing](../TESTING.md)) are extended at each level:
 
-### What "interfering with the host page" means here
+- **Core**: binding errors for every rule above; a legacy chart with a label and a format on `v0` keeps both after a builder edit that keeps one metric; round-trip of every new field through `ReportStateResolver`; group and pivot still reject a metric without `fn`; calendar composable restrictions.
+- **ASP.NET Core**: a `range` posted with a save is not stored; a calendar download ignores the range; the new definition settings are validated at startup.
+- **Live databases**: week (both starts) and quarter boundaries, including a Sunday and the turn of a year; `datetimeoffset` and `timestamptz` buckets and range edges; a calendar row whose end is before its start at the range edge; series pivots; truncation.
+- **Browser-server**: the same cases on SQLite, and `DATE_TRUNC` with an unknown unit fails.
+- **UI unit**: builder field adaptation and draft keeping; preview debounce, abort, `ir-before-query` with `source: "preview"`, and error-path mapping; gap filling across a daylight-saving change; series grouping with a table sort applied; calendar week-start fallback, week arithmetic and multi-day splitting.
+- **End to end**: build each visualization through the gallery; navigate the calendar by keyboard; follow an entry's edit link; save and reload a report with both a chart and a calendar; the isolation gates of section 5.
 
-`<interactive-report>` is embedded in pages we do not control, some of which run React, Angular, or their own copy of Preact. Each risk below is listed with how Preact behaves and what we would do about it.
+## 8. Order of work
 
-| Risk | How Preact behaves | Safeguard |
-|---|---|---|
-| Globals | The production build defines no globals. Only `preact/debug` and the devtools hook touch `window` (`__PREACT_DEVTOOLS__`). | Never import `preact/debug` or `preact/devtools` in shipped bundles. A build check fails if either appears in the output. |
-| A host page with its own Preact or React | Our copy is bundled privately as module-scoped code. Its `options` hooks, component state and scheduler belong to our copy only. A host's Preact or React cannot see it, and the reverse also holds. The cost is duplicated bytes, not conflicts. | No `preact/compat` aliasing, and no peer dependency. Consumers never install Preact themselves. |
-| Event handling | Preact attaches listeners directly to the elements it renders. It does not delegate to the document or the root as React 17 and later do, so events inside the shadow root behave as they do today. | None needed. Our existing `ir-*` events still dispatch from the host element. |
-| Styles | Preact injects no CSS. | Styles stay in the adopted shadow-root stylesheet. |
-| DOM ownership | Preact assumes it owns every node under the container it renders into. | Render only into containers the component creates inside its shadow root, never into light DOM or slotted content. Within one subtree, either `el()` or Preact owns the nodes, never both. Dialog bodies from `openDialog` are such containers. |
-| Content Security Policy | Preact needs no `eval` and no runtime template compilation when JSX is compiled ahead of time. | esbuild compiles JSX (`jsx: "automatic"`, `jsxImportSource: "preact"`). No `htm`, no runtime templates. Consumers still need no front-end build. |
-| Lifetime | A tree that is not unmounted keeps its effects and timers alive. | `disconnectedCallback` and widget disposal call `render(null, container)` for each Preact root, beside the existing `closeDialogsOwnedBy` and `closeMenuOwnedBy` cleanup. |
+1. Date bucketing, with a bucket field in today's chart dialog.
+2. The event calendar, engine and view, with its own small dialog. This is the first Preact code.
+3. The builder, which takes over the chart dialog and the calendar fields.
+4. Several metrics, series and stacking.
+5. Scatter and bubble, then KPI tiles.
+6. Migration of existing components to Preact.
 
-The isolation the component already has (a shadow root, an adopted stylesheet, dialogs in the top layer, events from the host) is what makes Preact safe here. Preact adds no new surface the host can reach.
+The work plan splits these into packages and says which can run at the same time.
 
-### The one real hazard: two copies inside our own bundles
+## 9. Decisions on the earlier open questions
 
-`scripts/build-client.mjs` builds `ir.js`, `ir-admin.js` and `ir-chart.js` as independent bundles with no code splitting. If the builder in `ir.js` and the calendar in a lazy `ir-calendar.js` both imported Preact, each bundle would embed its own copy. A component rendered by one copy and calling hooks from the other fails in confusing ways. There are two ways out:
-
-1. **Code splitting.** Turn on esbuild's `splitting` so Preact lands in one shared chunk that every entry imports. The chunk must sit flat in `Ui/dist`, because the package embeds `Ui\dist\*` without subfolders. It needs a stable name, or the asset route must serve hashed names. The `.csproj` check that the bundles exist must learn about it.
-2. **One owner.** Keep every Preact component in `ir.js`, and have lazy bundles export only plain functions and data. The calendar's date arithmetic and layout could live in a lazy bundle while its components stay in `ir.js`.
-
-Option 1 is cleaner and scales to later migrations. Option 2 needs no packaging change. I recommend option 1, landed and tested by itself before any component depends on it.
-
-### Size
-
-Preact with hooks adds roughly 5 KB minified and gzipped. `@preact/signals` would add about 2 KB more. We could adopt signals later for shared report state, but the new components do not need them. The builder and calendar should come out smaller in Preact than in hand-built DOM, so the net cost of the first phase is close to the runtime alone.
-
-### Alternatives considered
-
-- **Lit.** Designed for web components, about the same size, with templates in tagged literals. It brings its own element base class and lifecycle, which overlaps with the existing `widget.js` and the custom elements. Migrating to it would mean rewriting the elements themselves rather than their insides.
-- **Stay with `el()` and add a small keyed-diff helper.** No dependency, but we would be writing and maintaining a framework, and focus and selection preservation is where such helpers usually fail.
-- **React.** Too large for an embedded widget, and its root event delegation is the kind of interference you are wary of.
-
-### Recommendation
-
-Adopt Preact with hooks as a private, bundled implementation detail.
-
-1. Land the shared-chunk build change alone, with a guard test.
-2. Pilot Preact in the builder (phase 1). It is new code with no migration risk, and it shows whether the approach holds before the calendar depends on it.
-3. Build the calendar in Preact (phase 2).
-4. Migrate existing components one at a time, when they are already being reworked: the column, filter and highlight dialogs first, the grid last. No all-at-once rewrite.
-
-These gates hold for every phase:
-
-- A Playwright fixture page that also loads React and a different Preact version, renders a report, opens the builder and the calendar, and checks that each framework still works.
-- A test that records `Object.keys(window)` before loading `ir.js` and after rendering every view, and fails on any new key.
-- A bundle-size budget in CI for `ir.js`, so the runtime's cost stays visible.
-
-## 10. Testing
-
-Each phase lands with tests at the levels the repository already uses ([Testing](../TESTING.md)):
-
-- **Core unit tests**: binding rules and their error paths for every type; legacy `value`/`fn` documents; metric id stability across type changes; range predicate shape.
-- **Live database tests** across the four dialects: `DATE_TRUNC` week and quarter boundaries (including a Sunday and the turn of a year), bucketed groups, series pivots, calendar ranges with multi-day entries and with the truncation path.
-- **Browser-server tests**: parity cases mirroring the live tests on SQLite WASM.
-- **UI unit tests** (`tests/ui`): builder slot adaptation when switching types, draft preservation, preview debouncing and abort, inline error mapping, gap filling, calendar layout arithmetic (week start, six-week months, multi-day splitting).
-- **Playwright end-to-end**: build each visualization through the gallery, navigate the calendar by keyboard, follow an entry's edit link, save and reload a report holding both a chart and a calendar, and an axe check of the builder and each calendar layout.
-
-## 11. Delivery phases
-
-Each phase is independently shippable, keeps the demo in parity, and leaves saved reports loading.
-
-| Phase | Scope | Notes |
-|---|---|---|
-| 0 | Shared-chunk build, Preact runtime, isolation tests | No user-visible change. See section 9. |
-| 1 | Builder dialog and live preview over today's four types | No protocol change. The UI improvement lands first, becomes the frame for everything after, and pilots Preact. |
-| 2 | Event calendar | The headline feature. Adds `range`, `maxCalendarEvents`, the `calendar` feature and bundle. |
-| 3 | Date bucketing | Small, and it makes time-series charts usable. Includes `DATE_TRUNC` week and quarter. |
-| 4 | Multi-series and stacking | Introduces `values` and the legacy compatibility path. |
-| 5 | Scatter and bubble | Builds on phase 4's metric list. |
-| 6 | KPI tiles with targets | Builds on phase 4; no Chart.js. |
-
-## 12. Open questions
-
-1. **KPI comparison.** Targets are constants in the document. A "versus previous period" comparison needs a date column and a second aggregate over a shifted window. Is that wanted in this pass, or later?
-2. **Series overflow.** Exceeding `maxChartSeries` fails, like the point limit. The alternative is to keep the top N−1 series by total and fold the rest into "Other", which costs a ranking subquery. Which behaviour do you prefer?
-3. **Calendar entry content.** The proposal shows one title column. Should an entry also show a time and a second line (for example, the amount), or is a tooltip enough?
-4. **Calendar range persistence.** A saved calendar opens on the current period. Should a saved report be able to pin a date instead, for reports about a fixed event?
-5. **Preview default.** Automatic previews are on by default, with an attribute and a definition setting to turn them off. Would you rather default to the manual Preview button?
-6. **Preact scope.** Is the gradual migration in section 9 acceptable, or should Preact stay confined to the builder and calendar until the pilot has shipped?
+| Question | Decision |
+|---|---|
+| KPI comparison | None. Tiles show values only. |
+| Series overflow | Validation error. |
+| Calendar entry content | Title only, with the title and dates in a tooltip. Week layout shows the start time before timed entries. |
+| Pinned calendar date | Not supported. A saved calendar opens on the current period. |
+| Preview default | `visualizationPreview: "auto"`, settable to `"manual"` per report. |
+| Preact scope | Builder and calendar first; existing components after both ship. |
