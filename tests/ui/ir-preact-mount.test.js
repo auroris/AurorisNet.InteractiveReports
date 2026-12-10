@@ -34,6 +34,10 @@ test("a shadow container can be updated and unmounted", () => {
     const slot = container(w.shadowRoot);
     mount(w, slot, h("span", null, "Initial"));
     assert.equal(slot.textContent, "Initial");
+    const initialNode = slot.firstElementChild;
+    mount(w, slot, h("span", null, "Updated"));
+    assert.equal(slot.firstElementChild, initialNode);
+    assert.equal(slot.textContent, "Updated");
     const stop = mount(w, slot, h(Icon, { name: "search" }));
     assert.ok(slot.querySelector(".ir-icon svg"));
     stop();
@@ -56,6 +60,9 @@ test("a failed component reports the error and renders nothing", async () => {
     await Promise.resolve();
     assert.deepEqual(reported, [error]);
     assert.equal(slot.childElementCount, 0);
+    mount(w, slot, h("span", null, "Recovered"));
+    assert.equal(slot.textContent, "Recovered");
+    assert.deepEqual(reported, [error]);
     unmountAll(w);
 });
 
