@@ -19,7 +19,7 @@ namespace InteractiveReport.AspNetCore.Tests;
 /// <summary>
 /// The feature whitelist over real HTTP: the schema payload always carries the
 /// resolved set, download 403s at the file-client endpoint, saved-report creation 403s,
-/// and — deliberately — the query endpoint stays feature-blind (§4: presentation
+/// and â€” deliberately â€” the query endpoint stays feature-blind (Â§4: presentation
 /// tokens are not a data boundary).
 /// </summary>
 public sealed class FeatureWhitelistHttpTests : IAsyncLifetime
@@ -124,7 +124,7 @@ public sealed class FeatureWhitelistHttpTests : IAsyncLifetime
         {
             ActiveTable = "events", Range = new() { From = "2026-01-02", To = "2026-01-03" },
             Tables = new() { ["events"] = new() { From = "definition", Composables = [
-                new TableComposable { Kind = "calendar", Start = "ir1", End = "ir2", Title = "LABEL", Category = "ID" },
+                new TableComposable { Kind = " calendar ", Start = "ir1", End = "ir2", Title = "LABEL", Category = "ID" },
                 new TableComposable { Kind = "compute", Computed = [
                     new() { Id = "ir1", Expr = "TO_DATE('2026-01-01') + ID" },
                     new() { Id = "ir2", Expr = "ir1 + 1" },
@@ -285,7 +285,7 @@ public sealed class FeatureWhitelistHttpTests : IAsyncLifetime
     public async Task Query_stays_feature_blind_for_presentation_tokens()
     {
         // Filters and breaks are not whitelisted on "locked", yet the document is
-        // valid — the whitelist gates chrome and the two enforced endpoints, not state.
+        // valid â€” the whitelist gates chrome and the two enforced endpoints, not state.
         var state = new
         {
             activeTable = "base",

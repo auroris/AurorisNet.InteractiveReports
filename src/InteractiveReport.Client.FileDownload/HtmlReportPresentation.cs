@@ -86,7 +86,7 @@ public static class HtmlReportPresentation
             .Append(";margin:20mm 15mm}").Append(Styles)
             .Append("</style></head><body><main class=\"report\"><header class=\"report-header\"><h1 id=\"report-title\">").Append(E(title)).Append("</h1><p class=\"report-meta\">")
             .Append(scope == "all" ? "All matching rows" : $"Current page ({result.Page.Index})")
-            .Append(" · ").Append(result.Rows.Count).Append(" of ").Append(result.TotalRows).Append(" rows</p></header>");
+            .Append(" Â· ").Append(result.Rows.Count).Append(" of ").Append(result.TotalRows).Append(" rows</p></header>");
         if (result.Ignored.Count > 0)
             html.Append("<p class=\"notice\">Some saved settings no longer apply: ").Append(E(string.Join("; ", result.Ignored.Select(x => x.Detail)))).Append("</p>");
         var isChart = false;
@@ -95,7 +95,7 @@ public static class HtmlReportPresentation
         while (active is not null && visited.Add(active) && result.Document?.Tables?.TryGetValue(active, out var activeTable) == true)
         {
             if (active == result.Document.ActiveTable
-                && activeTable.Composables?.Any(c => c.Kind.Equals("calendar", StringComparison.OrdinalIgnoreCase)) == true) break;
+                && activeTable.Composables?.Any(c => c.Kind.Trim().Equals("calendar", StringComparison.OrdinalIgnoreCase)) == true) break;
             isChart |= activeTable.Composables?.Any(c => c.Kind.Equals("chart", StringComparison.OrdinalIgnoreCase)) == true;
             active = activeTable.From;
         }
@@ -115,7 +115,7 @@ public static class HtmlReportPresentation
             {
                 if (previous is not null) Totals(previous.Aggregates, "Subtotal");
                 if (group is not null) html.Append("<tr class=\"break\"><th colspan=\"").Append(columnCount).Append("\">")
-                    .Append(E(string.Join(" · ", group.Key.Select(k => $"{table.Columns.FirstOrDefault(c => c.Name.Equals(k.Key, StringComparison.OrdinalIgnoreCase))?.Label ?? k.Key}: {Text(k.Value)}"))))
+                    .Append(E(string.Join(" Â· ", group.Key.Select(k => $"{table.Columns.FirstOrDefault(c => c.Name.Equals(k.Key, StringComparison.OrdinalIgnoreCase))?.Label ?? k.Key}: {Text(k.Value)}"))))
                     .Append("</th></tr>");
                 previous = group;
             }
@@ -158,7 +158,7 @@ public static class HtmlReportPresentation
                     Columns = result.Columns, AvailableColumns = result.AvailableColumns, ConfiguredLabels = result.ConfiguredLabels,
                     Document = result.Document, Rows = [row], Page = result.Page, TotalRows = 1, Ignored = [],
                 });
-                Row(projected.Rows[0], $"{label} — {fn}", total: true, grand: grand);
+                Row(projected.Rows[0], $"{label} â€” {fn}", total: true, grand: grand);
             }
         }
     }
