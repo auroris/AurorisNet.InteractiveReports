@@ -833,7 +833,11 @@ test("chart metric validation reports its path on query and save", async t => {
         const document = state(chart);
         for (const response of [await post("query", document), await post("saved", { title: "Invalid", state: document })]) {
             assert.equal(response.status, 400);
-            assert.ok((await response.text()).includes("tables.chart.composables[0]" + path));
+            const error = await response.json();
+            const field = "tables.chart.composables[0]" + path;
+            assert.equal(error.code, "IR-1201");
+            assert.equal(error.validation[field].length, 1);
+            assert.equal(error.details, `${field}: ${error.validation[field][0]}`);
         }
     }
     assert.deepEqual(server.savedReports.list("orders"), []);

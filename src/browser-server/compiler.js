@@ -54,15 +54,15 @@ export function resolveReportState(defaults, requested, defaultPageSize = 50) {
             const kind = String(comp.kind).trim().toLowerCase();
             const path = `tables.${id}.composables[${index}]`;
             for (const field of ["series", "stack", "hole"])
-                if (comp[field] != null && kind !== "chart") throw new DocumentValidationError(`${path}.${field}: ${field} requires a chart`);
+                if (comp[field] != null && kind !== "chart") throw new DocumentValidationError(`${path}.${field}`, `${field} requires a chart`);
             if (comp.bucket != null && kind !== "chart")
-                throw new DocumentValidationError(`${path}.bucket: bucket requires a chart`);
+                throw new DocumentValidationError(`${path}.bucket`, "bucket requires a chart");
             if (comp.weekStart != null && !["chart", "calendar"].includes(kind))
-                throw new DocumentValidationError(`${path}.weekStart: weekStart requires a week bucket`);
+                throw new DocumentValidationError(`${path}.weekStart`, "weekStart requires a week bucket");
             if (kind === "group" || kind === "pivot") {
                 for (const [i, metric] of (comp.values || []).entries()) {
-                    if (metric?.col == null) throw new DocumentValidationError(`${path}.values[${i}].col: a value is required (null is not accepted)`);
-                    if (metric.fn == null) throw new DocumentValidationError(`${path}.values[${i}].fn: function is required`);
+                    if (metric?.col == null) throw new DocumentValidationError(`${path}.values[${i}].col`, "a value is required (null is not accepted)");
+                    if (metric.fn == null) throw new DocumentValidationError(`${path}.values[${i}].fn`, "function is required");
                 }
             }
         }
@@ -72,7 +72,12 @@ export function resolveReportState(defaults, requested, defaultPageSize = 50) {
 }
 
 /** A path-specific report diagnostic safe to display alongside localized validation text. */
-export class DocumentValidationError extends Error {}
+export class DocumentValidationError extends Error {
+    constructor(path, message) {
+        super(`${path}: ${message}`);
+        this.validation = { [path]: [message] };
+    }
+}
 
 /** Checks the chart metric contract and document-wide identities for queries and persisted documents. */
 export function validateChartDeclarations(tables) {
@@ -93,52 +98,52 @@ export function validateChartDeclarations(tables) {
                 const path = `tables.${id}.composables[${index}]`;
                 for (const field of Object.keys(comp)) {
                     if (!["kind", "type", "label", "values", "series", "stack", "hole", "bucket", "weekStart", "orientation", "sort", "labelAxisTitle", "valueAxisTitle"].includes(field))
-                        throw new DocumentValidationError(`${path}.${field}: unknown chart field '${field}'`);
+                        throw new DocumentValidationError(`${path}.${field}`, `unknown chart field '${field}'`);
                 }
                 const type = typeof comp.type === "string" ? comp.type.toLowerCase() : "";
                 if (!["bar", "line", "area", "pie"].includes(type))
-                    throw new DocumentValidationError(`${path}.type: chart type must be 'bar', 'line', 'area', or 'pie', got '${comp.type ?? ""}'`);
+                    throw new DocumentValidationError(`${path}.type`, `chart type must be 'bar', 'line', 'area', or 'pie', got '${comp.type ?? ""}'`);
                 const count = Array.isArray(comp.values) ? comp.values.length : 0;
                 if (type === "pie" && count !== 1)
-                    throw new DocumentValidationError(`${path}.values: a pie chart requires exactly one metric`);
+                    throw new DocumentValidationError(`${path}.values`, "a pie chart requires exactly one metric");
                 if (count < 1 || count > 8)
-                    throw new DocumentValidationError(`${path}.values: a chart requires from 1 to 8 metrics`);
+                    throw new DocumentValidationError(`${path}.values`, "a chart requires from 1 to 8 metrics");
                 if (comp.series != null && typeof comp.series !== "string")
-                    throw new DocumentValidationError(`${path}.series: series must be a column name`);
+                    throw new DocumentValidationError(`${path}.series`, "series must be a column name");
                 if (comp.series != null && type === "pie")
-                    throw new DocumentValidationError(`${path}.series: a pie chart cannot have a series`);
+                    throw new DocumentValidationError(`${path}.series`, "a pie chart cannot have a series");
                 if (comp.series != null && count !== 1)
-                    throw new DocumentValidationError(`${path}.series: a series requires exactly one metric`);
+                    throw new DocumentValidationError(`${path}.series`, "a series requires exactly one metric");
                 if (comp.stack != null && !["bar", "area"].includes(type))
-                    throw new DocumentValidationError(`${path}.stack: stack requires a bar or area chart`);
+                    throw new DocumentValidationError(`${path}.stack`, "stack requires a bar or area chart");
                 if (comp.stack != null && !["none", "stacked"].includes(comp.stack))
-                    throw new DocumentValidationError(`${path}.stack: stack must be none or stacked`);
+                    throw new DocumentValidationError(`${path}.stack`, "stack must be none or stacked");
                 if (comp.orientation != null && type !== "bar")
-                    throw new DocumentValidationError(`${path}.orientation: orientation requires a bar chart`);
+                    throw new DocumentValidationError(`${path}.orientation`, "orientation requires a bar chart");
                 for (const field of ["labelAxisTitle", "valueAxisTitle"])
                     if (type === "pie" && comp[field] != null)
-                        throw new DocumentValidationError(`${path}.${field}: a pie chart cannot have an axis title`);
+                        throw new DocumentValidationError(`${path}.${field}`, "a pie chart cannot have an axis title");
                 if (comp.orientation != null && !["", "vertical", "horizontal"].includes(String(comp.orientation).toLowerCase()))
-                    throw new DocumentValidationError(`${path}.orientation: chart orientation must be 'vertical' or 'horizontal', got '${comp.orientation}'`);
+                    throw new DocumentValidationError(`${path}.orientation`, `chart orientation must be 'vertical' or 'horizontal', got '${comp.orientation}'`);
                 if (comp.hole != null && type !== "pie")
-                    throw new DocumentValidationError(`${path}.hole: hole requires a pie chart`);
+                    throw new DocumentValidationError(`${path}.hole`, "hole requires a pie chart");
                 if (comp.hole != null && typeof comp.hole !== "boolean")
-                    throw new DocumentValidationError(`${path}.hole: hole must be true or false`);
+                    throw new DocumentValidationError(`${path}.hole`, "hole must be true or false");
                 if (String(comp.sort?.by).toLowerCase() === "value" && (count !== 1 || comp.series != null))
-                    throw new DocumentValidationError(`${path}.sort.by: sorting by value requires one metric and no series`);
+                    throw new DocumentValidationError(`${path}.sort.by`, "sorting by value requires one metric and no series");
                 for (const [i, metric] of comp.values.entries()) {
                     const metricPath = `${path}.values[${i}]`;
                     if (typeof metric?.id !== "string" || !/^ir[1-9]\d{0,17}$/.test(metric.id))
-                        throw new DocumentValidationError(`${metricPath}.id: synthetic column id '${metric?.id ?? ""}' must use the canonical irN namespace, such as ir1`);
+                        throw new DocumentValidationError(`${metricPath}.id`, `synthetic column id '${metric?.id ?? ""}' must use the canonical irN namespace, such as ir1`);
                     chartIds.add(metric.id);
                     if (metric.col != null && typeof metric.col !== "string")
-                        throw new DocumentValidationError(`${metricPath}.col: a chart metric column must be a string`);
+                        throw new DocumentValidationError(`${metricPath}.col`, "a chart metric column must be a string");
                     if (metric.fn != null && (typeof metric.fn !== "string" || !CHART_AGGREGATE_FUNCTIONS.number.some(f => f.toLowerCase() === metric.fn.toLowerCase())))
-                        throw new DocumentValidationError(`${metricPath}.fn: unknown chart aggregate function`);
+                        throw new DocumentValidationError(`${metricPath}.fn`, "unknown chart aggregate function");
                     if (metric.col == null && metric.fn?.toLowerCase() !== "count")
-                        throw new DocumentValidationError(`${metricPath}.col: a chart metric requires a column unless its function is count`);
+                        throw new DocumentValidationError(`${metricPath}.col`, "a chart metric requires a column unless its function is count");
                     if (metric.fn == null && (count !== 1 || comp.series != null))
-                        throw new DocumentValidationError(`${metricPath}.fn: each metric requires an aggregate function with multiple metrics or a series`);
+                        throw new DocumentValidationError(`${metricPath}.fn`, "each metric requires an aggregate function with multiple metrics or a series");
                 }
             }
         }
@@ -153,7 +158,7 @@ export function validateChartDeclarations(tables) {
         compareName(a.table, b.table) || phase(a) - phase(b) || compareName(a.kind, b.kind)
         || compareName(a.id, b.id) || a.index - b.index || a.ruleIndex - b.ruleIndex)) {
         if (first.has(declaration.id))
-            throw new DocumentValidationError(`${declaration.path}: synthetic column id '${declaration.id}' is already declared at ${first.get(declaration.id)}; computed columns and shape metrics share one document-wide namespace`);
+            throw new DocumentValidationError(declaration.path, `synthetic column id '${declaration.id}' is already declared at ${first.get(declaration.id)}; computed columns and shape metrics share one document-wide namespace`);
         first.set(declaration.id, declaration.path);
     }
 }
@@ -168,7 +173,7 @@ function activeAncestry(document) {
         if (!table) throw new Error(`Unknown table '${tableId}' in report document.`);
         if (visited.has(tableId)) {
             const parent = ancestry.at(-1);
-            throw new DocumentValidationError(`tables.${parent}.from: table delegation contains a cycle at '${tableId}'`);
+            throw new DocumentValidationError(`tables.${parent}.from`, `table delegation contains a cycle at '${tableId}'`);
         }
         visited.add(tableId);
         ancestry.push(tableId);
@@ -196,7 +201,7 @@ export function savedChartTargets(document) {
 function sortDirection(value, path) {
     const dir = String(value ?? "asc").toLowerCase();
     if (dir === "asc" || dir === "desc") return dir;
-    throw new DocumentValidationError(`${path}: sort direction must be asc or desc`);
+    throw new DocumentValidationError(path, "sort direction must be asc or desc");
 }
 
 /**
@@ -213,11 +218,11 @@ function validateComputeBudget(document) {
             if (String(comp.kind).trim().toLowerCase() !== "compute") continue;
             const path = `tables.${id}.composables[${i}].computed`;
             const count = comp.computed?.length || 0;
-            if (count > 20) throw new DocumentValidationError(`${path}: ${message}`);
+            if (count > 20) throw new DocumentValidationError(path, message);
             total += count;
             paths.push(path);
         }
-        if (total > 20) throw new DocumentValidationError(`${paths.sort()[0]}: ${message}`);
+        if (total > 20) throw new DocumentValidationError(paths.sort()[0], message);
     }
 }
 
@@ -238,14 +243,14 @@ function orderedOperations(composables, kinds, tableId, expressions) {
             const id = rule.id.toUpperCase();
             const path = `tables.${tableId}.composables[${i}].computed[${j}]`;
             if (pending.has(id))
-                throw new DocumentValidationError(`${path}.id: duplicate computed column id '${rule.id}'`);
+                throw new DocumentValidationError(`${path}.id`, `duplicate computed column id '${rule.id}'`);
             const references = new Set();
             try {
                 const ast = parseExpression(rule.expr);
                 collectReferences(ast, references);
                 expressions.set(rule, { ast, path, references });
             } catch (error) {
-                if (error instanceof ExprError) throw new DocumentValidationError(`${path}.expr: ${error.message}`);
+                if (error instanceof ExprError) throw new DocumentValidationError(`${path}.expr`, error.message);
                 throw error;
             }
             pending.set(id, { rule, path, references });
@@ -259,7 +264,7 @@ function orderedOperations(composables, kinds, tableId, expressions) {
         if (next === undefined) {
             const unresolved = names.filter(id => pending.has(id)).map(id => pending.get(id));
             const ids = unresolved.map(entry => `'${entry.rule.id}'`).join(", ");
-            throw new DocumentValidationError(`${unresolved[0].path}.expr: computed column dependency cycle involves ${ids}`);
+            throw new DocumentValidationError(`${unresolved[0].path}.expr`, `computed column dependency cycle involves ${ids}`);
         }
         ordered.push(pending.get(next).rule);
         pending.delete(next);
@@ -413,11 +418,11 @@ export class ComposableCompiler {
         if (calendarIndex >= 0) {
             const path = `tables.${tableId}.composables`;
             const duplicate = kinds.indexOf("calendar", calendarIndex + 1);
-            if (duplicate >= 0) throw new DocumentValidationError(`${path}[${duplicate}]: a table may contain at most one calendar`);
-            if (hasShape) throw new DocumentValidationError(`${path}[${calendarIndex}]: a calendar cannot share a table with a shape`);
+            if (duplicate >= 0) throw new DocumentValidationError(`${path}[${duplicate}]`, "a table may contain at most one calendar");
+            if (hasShape) throw new DocumentValidationError(`${path}[${calendarIndex}]`, "a calendar cannot share a table with a shape");
             for (const [i, kind] of kinds.entries()) {
                 if (["select", "sort", "break", "aggregate", "highlight"].includes(kind))
-                    throw new DocumentValidationError(`${path}[${i}]: a calendar table cannot contain '${kind}'`);
+                    throw new DocumentValidationError(`${path}[${i}]`, `a calendar table cannot contain '${kind}'`);
             }
         }
         relation.ordered = ordered;
@@ -438,7 +443,7 @@ export class ComposableCompiler {
         if (calendarIndex >= 0 && tableId === document.activeTable) {
             const spec = composables[calendarIndex];
             const path = `tables.${tableId}.composables[${calendarIndex}]`;
-            const invalid = (field, message) => { throw new DocumentValidationError(`${path}.${field}: ${message}`); };
+            const invalid = (field, message) => { throw new DocumentValidationError(`${path}.${field}`, message); };
             const column = (field, required) => {
                 const name = spec[field];
                 if (name == null && !required) return null;
@@ -512,7 +517,7 @@ export class ComposableCompiler {
                     if (source) {
                         for (const name of source.references) {
                             if (!Object.hasOwn(rel.physicalColumns, name.toUpperCase()))
-                                throw new DocumentValidationError(`${source.path}.expr: unknown column '${name}' at this transformation stage`);
+                                throw new DocumentValidationError(`${source.path}.expr`, `unknown column '${name}' at this transformation stage`);
                         }
                     }
                     const ast = source?.ast ?? parseExpression(rule.expr);
@@ -521,7 +526,7 @@ export class ComposableCompiler {
                         emitted = emitSqlite(ast, rel.physicalColumns, rel.schema);
                     } catch (error) {
                         if (source && error instanceof ExprError)
-                            throw new DocumentValidationError(`${source.path}.expr: ${error.message}`);
+                            throw new DocumentValidationError(`${source.path}.expr`, error.message);
                         throw error;
                     }
                     const compAlias = this.nextCol("__irc_comp_");
@@ -561,11 +566,11 @@ export class ComposableCompiler {
                     for (const [i, sort] of comp.sorts.entries()) {
                         const sortPath = `${path}.sorts[${i}]`;
                         if (typeof sort?.col !== "string" || !sort.col.trim())
-                            throw new DocumentValidationError(`${sortPath}.col: a column is required`);
+                            throw new DocumentValidationError(`${sortPath}.col`, "a column is required");
                         const dir = sortDirection(sort.dir, `${sortPath}.dir`);
                         const nulls = sort.nulls == null ? null : String(sort.nulls).toLowerCase();
                         if (nulls !== null && nulls !== "first" && nulls !== "last")
-                            throw new DocumentValidationError(`${sortPath}.nulls: nulls must be first or last`);
+                            throw new DocumentValidationError(`${sortPath}.nulls`, "nulls must be first or last");
                         rel.sorts.push({ col: sort.col, dir, nulls });
                     }
                 }
@@ -741,38 +746,38 @@ export class ComposableCompiler {
             case "chart": {
                 const source = name => typeof name === "string" && rel.schema.find(c => c.name.toUpperCase() === name.toUpperCase());
                 if (typeof comp.label !== "string" || !comp.label.trim())
-                    throw new DocumentValidationError(`${path}.label: a chart stage requires a label column`);
+                    throw new DocumentValidationError(`${path}.label`, "a chart stage requires a label column");
                 const label = source(comp.label);
-                if (!label) throw new DocumentValidationError(`${path}.label: unknown chart label column '${comp.label}'`);
+                if (!label) throw new DocumentValidationError(`${path}.label`, `unknown chart label column '${comp.label}'`);
                 if (label.type === "other")
-                    throw new DocumentValidationError(`${path}.label: other column '${label.name}' cannot label a chart (text, number, date, or bool required)`);
+                    throw new DocumentValidationError(`${path}.label`, `other column '${label.name}' cannot label a chart (text, number, date, or bool required)`);
                 const series = source(comp.series);
                 if (comp.series != null && !series)
-                    throw new DocumentValidationError(`${path}.series: unknown chart series column '${comp.series}'`);
+                    throw new DocumentValidationError(`${path}.series`, `unknown chart series column '${comp.series}'`);
                 if (series === label)
-                    throw new DocumentValidationError(`${path}.series: series must differ from the label`);
+                    throw new DocumentValidationError(`${path}.series`, "series must differ from the label");
                 if (series?.type === "other")
-                    throw new DocumentValidationError(`${path}.series: series requires a text, number, date or bool column`);
+                    throw new DocumentValidationError(`${path}.series`, "series requires a text, number, date or bool column");
                 const metrics = comp.values.map(({ id, col, fn }, i) => {
                     const metricPath = `${path}.values[${i}]`;
-                    if (source(id)) throw new DocumentValidationError(`${metricPath}.id: metric id '${id}' shadows a schema column`);
+                    if (source(id)) throw new DocumentValidationError(`${metricPath}.id`, `metric id '${id}' shadows a schema column`);
                     const input = source(col);
-                    if (col != null && !input) throw new DocumentValidationError(`${metricPath}.col: unknown chart value column '${col}'`);
+                    if (col != null && !input) throw new DocumentValidationError(`${metricPath}.col`, `unknown chart value column '${col}'`);
                     if (input && fn != null && !CHART_AGGREGATE_FUNCTIONS[input.type]?.some(f => f.toLowerCase() === fn.toLowerCase()))
-                        throw new DocumentValidationError(`${metricPath}.col: chart values must be numeric: '${fn}' of ${input.type} column '${input.name}' does not produce a number`);
+                        throw new DocumentValidationError(`${metricPath}.col`, `chart values must be numeric: '${fn}' of ${input.type} column '${input.name}' does not produce a number`);
                     if (input && fn == null && input.type !== "number")
-                        throw new DocumentValidationError(`${metricPath}.col: charting one point per row requires a number value column; '${input.name}' is ${input.type}`);
+                        throw new DocumentValidationError(`${metricPath}.col`, `charting one point per row requires a number value column; '${input.name}' is ${input.type}`);
                     return { id, input, fn };
                 });
 
                 if (comp.bucket != null && !["day", "week", "month", "quarter", "year"].includes(comp.bucket))
-                    throw new DocumentValidationError(`${path}.bucket: bucket must be day, week, month, quarter or year`);
+                    throw new DocumentValidationError(`${path}.bucket`, "bucket must be day, week, month, quarter or year");
                 if (comp.bucket != null && label.type !== "date")
-                    throw new DocumentValidationError(`${path}.bucket: bucket requires a date label`);
+                    throw new DocumentValidationError(`${path}.bucket`, "bucket requires a date label");
                 if (comp.weekStart != null && comp.bucket !== "week")
-                    throw new DocumentValidationError(`${path}.weekStart: weekStart requires a week bucket`);
+                    throw new DocumentValidationError(`${path}.weekStart`, "weekStart requires a week bucket");
                 if (comp.weekStart != null && !["monday", "sunday"].includes(comp.weekStart))
-                    throw new DocumentValidationError(`${path}.weekStart: weekStart must be monday or sunday`);
+                    throw new DocumentValidationError(`${path}.weekStart`, "weekStart must be monday or sunday");
 
                 const physical = col => `"${rel.physicalColumns[col.name.toUpperCase()]}"`;
                 let labelSql = physical(label);
@@ -828,7 +833,7 @@ export class ComposableCompiler {
                 const dir = sortDirection(comp.sort?.dir, `${path}.sort.dir`);
                 const by = String(comp.sort?.by ?? "label").toLowerCase();
                 if (by !== "value" && by !== "label")
-                    throw new DocumentValidationError(`${path}.sort.by: chart sort must be by 'label' or 'value', got '${comp.sort.by}'`);
+                    throw new DocumentValidationError(`${path}.sort.by`, `chart sort must be by 'label' or 'value', got '${comp.sort.by}'`);
                 rel.chartSorts = by === "value"
                     ? [{ col: metrics[0].id, dir }, { col: label.name, dir: "asc" }]
                     : [{ col: label.name, dir }, ...(series ? [{ col: series.name, dir: "asc" }] : [])];

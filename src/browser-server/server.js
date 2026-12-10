@@ -23,12 +23,13 @@ function jsonResponse(data, status = 200) {
     });
 }
 
-function errorResponse(status, code, title, description, details = null) {
+function errorResponse(status, code, title, description, details = null, validation) {
     return jsonResponse({
         code,
         title,
         description,
         details,
+        validation,
         traceId: `trace-${Date.now()}`,
     }, status);
 }
@@ -466,7 +467,7 @@ export class InteractiveReportServer {
             // Error documents carry the protocol's codes and a sanitized description, as the C#
             // server's do; a stack trace belongs in the console, not in the report banner.
             if (err instanceof DocumentValidationError)
-                return errorResponse(400, "IR-1201", "Report state failed validation", "One or more report settings are invalid.", err.message);
+                return errorResponse(400, "IR-1201", "Report state failed validation", "One or more report settings are invalid.", err.message, err.validation);
             if (err instanceof HtmlExportLimitError)
                 return errorResponse(422, "IR-1102", "Export limit exceeded", "Narrow the report filters and try again.", err.message);
             if (err instanceof SavedReportTitleConflictError)

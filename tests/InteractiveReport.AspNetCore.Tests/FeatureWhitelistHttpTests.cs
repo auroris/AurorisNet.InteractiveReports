@@ -136,6 +136,20 @@ public sealed class FeatureWhitelistHttpTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Query_returns_the_invalid_metric_field_and_message()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var shape = new { kind = "chart", type = "bar", label = "LABEL", values = new[] { new { id = "ir1", col = "MISSING" } } };
+        var state = new { activeTable = "points", tables = new { points = new { from = "definition", composables = new[] { shape } } } };
+        using var response = await _client.PostAsJsonAsync("/api/reports/open/query", state, ct);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+        Assert.Equal("IR-1201", body.RootElement.GetProperty("code").GetString());
+        var messages = body.RootElement.GetProperty("validation").GetProperty("tables.points.composables[0].values[0].col");
+        Assert.Equal("unknown chart value column 'MISSING'", Assert.Single(messages.EnumerateArray()).GetString());
+    }
+
+    [Fact]
     public async Task Calendar_downloads_use_the_unpaged_limit_and_lists_of_values_ignore_the_range()
     {
         var ct = TestContext.Current.CancellationToken;

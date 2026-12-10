@@ -26,7 +26,11 @@ public sealed record InteractiveReportError(
     string Description,
     string? Title = null,
     string? Details = null,
-    string? TraceId = null);
+    string? TraceId = null)
+{
+    /// <summary>Maps invalid document paths to the messages for those fields.</summary>
+    public IReadOnlyDictionary<string, string[]>? Validation { get; init; }
+}
 
 /// <summary>Defines the stable message identities used by <see cref="InteractiveReportError"/>.</summary>
 public static class InteractiveReportErrorCodes

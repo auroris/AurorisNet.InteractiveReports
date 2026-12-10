@@ -39,10 +39,15 @@ public static class InteractiveReportHttpResult
         int statusCode,
         string? details = null,
         string? traceId = null)
+        => Error(code, statusCode, details, traceId, null);
+
+    private static IResult Error(
+        string code, int statusCode, string? details, string? traceId,
+        IReadOnlyDictionary<string, string[]>? validation)
     {
         var (title, description) = InteractiveReportErrorCatalog.Find(code);
         return Results.Json(
-            new InteractiveReportError(code, description, title, details, traceId),
+            new InteractiveReportError(code, description, title, details, traceId) { Validation = validation },
             IrJson.Options,
             statusCode: statusCode);
     }
@@ -69,6 +74,6 @@ public static class InteractiveReportHttpResult
             http.Response.Headers.WWWAuthenticate = "InteractiveReport";
         return status == StatusCodes.Status404NotFound
             ? Error(failure.Code, status)
-            : Error(failure.Code, status, failure.Details, failure.TraceIdentifier);
+            : Error(failure.Code, status, failure.Details, failure.TraceIdentifier, failure.Validation);
     }
 }

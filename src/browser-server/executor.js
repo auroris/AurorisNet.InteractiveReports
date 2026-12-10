@@ -40,13 +40,13 @@ export async function executeReport(db, definition, requestedState, discoveredSc
                     ? new Date(`${value}T00:00:00Z`) : null;
                 if (!date || !Number.isFinite(date.valueOf()) || value.startsWith("0000")
                     || date.toISOString().slice(0, 10) !== value)
-                    throw new DocumentValidationError(`range.${key}: ${key} must be a date in YYYY-MM-DD form`);
+                    throw new DocumentValidationError(`range.${key}`, `${key} must be a date in YYYY-MM-DD form`);
                 return date;
             };
             const from = civilDate("from");
             const to = civilDate("to");
-            if (to <= from) throw new DocumentValidationError("range.to: to must be later than from");
-            if ((to - from) / 86400000 > 400) throw new DocumentValidationError("range.to: range cannot exceed 400 days");
+            if (to <= from) throw new DocumentValidationError("range.to", "to must be later than from");
+            if ((to - from) / 86400000 > 400) throw new DocumentValidationError("range.to", "range cannot exceed 400 days");
             let last = start;
             if (relation.calendar.end) {
                 const end = field(relation.calendar.end);
@@ -197,7 +197,7 @@ export async function executeReport(db, definition, requestedState, discoveredSc
             const message = chart.series
                 ? `chart would draw ${observedRows.toLocaleString("en-US")} points (label × series), more than the limit of ${maxChartPoints.toLocaleString("en-US")}; filter further or choose fewer labels or series`
                 : `chart would draw more than ${maxChartPoints} points — filter further or aggregate to fewer categories`;
-            throw new DocumentValidationError(`${chart.path}: ${message}`);
+            throw new DocumentValidationError(chart.path, message);
         }
         if (chart.series) {
             if (numericSeries) {
@@ -208,12 +208,12 @@ export async function executeReport(db, definition, requestedState, discoveredSc
             }
             const count = new Set(rows.map(row => row[chart.series])).size;
             const max = discoveredSchema.limits.maxChartSeries;
-            if (count > max) throw new DocumentValidationError(`${chart.path}.series: chart would draw ${count} series, more than the limit of ${max}; filter further or choose fewer series`);
+            if (count > max) throw new DocumentValidationError(`${chart.path}.series`, `chart would draw ${count} series, more than the limit of ${max}; filter further or choose fewer series`);
         }
         if (chart.type === "pie" || chart.stacked) {
             const message = chart.stacked ? "stacked charts require non-negative values" : "pie charts require non-negative values";
             for (const [i, id] of chart.metrics.entries())
-                if (rows.some(row => Number(row[id]) < 0)) throw new DocumentValidationError(`${chart.path}.values[${i}]: ${message}`);
+                if (rows.some(row => Number(row[id]) < 0)) throw new DocumentValidationError(`${chart.path}.values[${i}]`, message);
         }
     }
 
