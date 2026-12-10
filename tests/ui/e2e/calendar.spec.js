@@ -14,6 +14,10 @@ test("configure a calendar, change periods by keyboard and open an overflow entr
         await import("/api/reports/ui/ir.js");
     });
     await expect(page.getByRole("table")).toBeVisible();
+    const actions = page.getByRole("button", { name: "Actions", exact: true });
+    await actions.click();
+    await expect(page.getByRole("menuitem", { name: /^Sort/ })).toBeVisible();
+    await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Calendar", exact: true }).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel("Start date").selectOption("ir1");
@@ -21,6 +25,10 @@ test("configure a calendar, change periods by keyboard and open an overflow entr
     await dialog.getByLabel("Category").selectOption("STATUS");
     const response = await waitForQuery(page, () => dialog.getByRole("button", { name: "Apply" }).click());
     expect(response.request().postDataJSON().range).toEqual({ from: "2026-02-01", to: "2026-03-01" });
+    await actions.click();
+    await expect(page.getByRole("menuitem", { name: /^Sort/ })).toHaveCount(0);
+    await expect(page.getByRole("menuitem", { name: /^Filter/ })).toBeVisible();
+    await page.keyboard.press("Escape");
     const day = page.locator('[data-day="2026-02-17"]');
     await day.focus();
     await waitForQuery(page, () => day.press("PageDown"));

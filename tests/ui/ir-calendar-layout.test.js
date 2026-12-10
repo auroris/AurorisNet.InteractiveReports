@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { addDays, civil, eventDates, firstWeekday, hourLayout, localDay, movePeriod,
+import { addDays, civil, eventDates, firstWeekday, hourLayout, localDay, monthLanes, movePeriod,
     visibleRange, weekOf, weeksOf, weekSegments } from "../../src/client/report/calendar/layout.js";
 
 test("civil arithmetic handles leap centuries, month clamps, and local clock changes", () => {
@@ -63,4 +63,19 @@ test("timed groups split width only while they overlap and reuse freed columns",
     assert.deepEqual(result.map(p => [p.column, p.columns, p.until]), [
         [0, 2, 600], [1, 2, 660], [0, 2, 720], [0, 1, 750],
     ]);
+});
+
+test("month bars start at their first visible day and retain the same lane across that run", () => {
+    const week = weeksOf({ from: "2026-02-01", to: "2026-02-08" })[0];
+    const entries = [0, 1, 2, 3].map(id => ({ id, start: week[0], end: week[0] }));
+    entries[0].end = week[1];
+    entries[3].end = week[3];
+    const days = monthLanes(weekSegments(entries, week), week);
+    assert.deepEqual(days[0].overflow, [entries[3]]);
+    assert.equal(days[0].lanes[0].span, 2);
+    assert.equal(days[1].lanes[0].first, days[0].lanes[0]);
+    const bar = days[1].lanes[1];
+    assert.equal(bar.entry, entries[3]);
+    assert.equal(bar.span, 3);
+    assert.equal(days[3].lanes[1].first, bar);
 });

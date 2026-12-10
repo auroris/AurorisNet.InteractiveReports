@@ -32,9 +32,10 @@ export function addDays(date, delta) {
 }
 
 /** Moves a week or a calendar month, clamping the day number to the destination month. */
-export function movePeriod(date, layout, step) {
-    if (layout === "week") return addDays(date, 7 * step);
-    const [year, month, day] = date.split("-").map(Number);
+export function movePeriod(date, layout, step, focused = date) {
+    if (layout === "week") return addDays(focused, 7 * step);
+    const [year, month] = date.split("-").map(Number);
+    const day = Number(focused.slice(-2));
     const index = year * 12 + month - 1 + step;
     const y = Math.floor(index / 12), m = index % 12 + 1;
     return civil(y, m, Math.min(day, monthLength(y, m)));
@@ -94,22 +95,40 @@ export function eventDates(startValue, endValue) {
     const until = end && end.text + end.timeSeconds >= start.text + start.timeSeconds ? end : start;
     const time = minutes(start.time);
     return {
-        start: start.text, end: until.text, time, until: minutes(until.time),
+        start: start.text, end: until.text, startTime: start.time, time, until: minutes(until.time),
         timed: start.text === until.text && (time !== 0 || minutes(until.time) !== 0
             || start.timeSeconds !== "00:00:00" || until.timeSeconds !== "00:00:00"),
     };
 }
 
-/** Clips multi-day events at week boundaries and assigns each to a non-overlapping row. */
+/** Clips entries to a single visible week. */
 export function weekSegments(entries, week) {
-    const lanes = [];
-    return entries.filter(e => e.start <= week.at(-1) && e.end >= week[0]).map(entry => {
-        const from = entry.start < week[0] ? week[0] : entry.start;
-        const to = entry.end > week.at(-1) ? week.at(-1) : entry.end;
-        let lane = lanes.findIndex(last => last < from);
-        if (lane < 0) lane = lanes.length;
-        lanes[lane] = to;
-        return { entry, from, to, lane };
+    return entries.filter(e => e.start <= week.at(-1) && e.end >= week[0]).map(entry => ({
+        entry,
+        from: entry.start < week[0] ? week[0] : entry.start,
+        to: entry.end > week.at(-1) ? week.at(-1) : entry.end,
+    }));
+}
+
+/** Keeps a multi-day bar in the same visible lane until the week ends or the entry is hidden. */
+export function monthLanes(segments, week) {
+    let previous = [];
+    return week.map(day => {
+        const active = segments.filter(s => s.from <= day && s.to >= day).map(s => s.entry);
+        const visible = active.slice(0, 3);
+        const lanes = [null, null, null];
+        for (const [lane, prior] of previous.entries()) {
+            if (prior && visible.includes(prior.entry)) {
+                const first = prior.first ?? prior;
+                first.span++;
+                lanes[lane] = { entry: prior.entry, first };
+            }
+        }
+        for (const entry of visible) {
+            if (!lanes.some(cell => cell?.entry === entry)) lanes[lanes.indexOf(null)] = { entry, span: 1 };
+        }
+        previous = lanes;
+        return { lanes, overflow: active.slice(3) };
     });
 }
 

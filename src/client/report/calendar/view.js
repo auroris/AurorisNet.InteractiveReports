@@ -5,9 +5,9 @@ import { mount } from "../../core/preact-mount.js";
 import { hidePopover, showPopover } from "../../core/popover.js";
 import { activeEditLink, substituteEditUrl } from "../render/edit-link.js";
 import { anchorClickHandler, dispatchLinkEvent, eventMode } from "../link-events.js";
-import { formatValue } from "../render/format.js";
+import { formatValue, parseReportNumber } from "../render/format.js";
 import { composedFormats, lookupValue, shapeLocations, terminalComposableLocation } from "../state.js";
-import { addDays, eventDates, firstWeekday, hourLayout, localDay, movePeriod, visibleRange, weekOf, weeksOf, weekSegments } from "./layout.js";
+import { addDays, eventDates, firstWeekday, hourLayout, localDay, monthLanes, movePeriod, visibleRange, weekOf, weeksOf, weekSegments } from "./layout.js";
 
 /** Keeps the host region when resolving the first weekday, independently of the translation catalog. */
 function regionalWeekStart(w, spec) {
@@ -32,10 +32,10 @@ function dayLabel(locale, day, options) {
 }
 
 /** Returns a localized entry link, event-mode button, or focusable text. */
-function Entry({ w, entry, edit, styles, continuation, tabIndex = -1 }) {
+function Entry({ w, entry, edit, styles, continuation, time, tabIndex = -1 }) {
     const href = edit && substituteEditUrl(edit.urlTemplate, entry.row);
     const detail = () => ({ url: href, row: { ...entry.row } });
-    const props = { class: "ir-cal-entry", tabIndex, "data-entry": "", title: entry.description,
+    const props = { class: continuation ? "ir-cal-entry ir-cal-continuation" : "ir-cal-entry", tabIndex, "data-entry": "", title: entry.description,
         "aria-label": entry.description, style: { color: `var(--ir-chart-${entry.color})`, ...styles } };
     let tag = "span";
     if (href && eventMode(edit)) {
@@ -46,7 +46,7 @@ function Entry({ w, entry, edit, styles, continuation, tabIndex = -1 }) {
         Object.assign(props, { href, target: edit.target, rel: edit.target?.toLowerCase() === "_blank" ? "noopener" : undefined,
             onClick: anchorClickHandler(w, "ir-edit", detail) });
     }
-    return h(tag, props, h("span", { class: continuation ? "ir-cal-continuation" : undefined }, entry.label));
+    return h(tag, props, h("span", {}, time && time + " ", entry.label));
 }
 
 /** Shows overflow entries in the same shadow root as their day. */
@@ -80,18 +80,11 @@ function More({ w, entries, edit }) {
 }
 
 /** Displays month segments in three lanes shared by neighboring cells. */
-function MonthEntries({ w, segments, day, edit }) {
-    const visible = segments.slice(0, 3);
-    const lanes = [];
-    for (const segment of visible) {
-        let lane = segment.lane;
-        if (lane >= 3 || lanes[lane]) lane = [0, 1, 2].find(index => !lanes[index]);
-        lanes[lane] = segment;
-    }
-    return h("div", { class: "ir-cal-lanes" }, lanes.map(({ entry, from }, lane) =>
-        h(Entry, { w, entry, edit, key: entry.id, styles: { gridRow: lane + 1,
-            borderInlineStartStyle: from === day ? "solid" : "none" }, continuation: from < day })),
-    segments.length > 3 && h(More, { w, edit, entries: segments.slice(3).map(s => s.entry) }));
+function MonthEntries({ w, monthDay, edit }) {
+    return h("div", { class: "ir-cal-lanes" }, monthDay.lanes.map((cell, lane) =>
+        cell && h(Entry, { w, entry: cell.entry, edit, key: cell.entry.id, continuation: !!cell.first,
+            styles: { gridRow: lane + 1, width: cell.span > 1 ? `calc(${cell.span * 100}% + ${cell.span - 1}px)` : undefined } })),
+    monthDay.overflow.length > 0 && h(More, { w, edit, entries: monthDay.overflow }));
 }
 
 /** Places timed events next to overlapping events in a 24-hour column. */
@@ -104,7 +97,7 @@ function WeekEntries({ w, segments, edit, allDayRows }) {
             Array.from({ length: 24 }, (_, hour) => h("span", { class: "ir-cal-hour", "aria-hidden": "true", key: hour },
                 String(hour).padStart(2, "0") + ":00")),
             hourLayout(entries.filter(e => e.timed)).map(({ entry, column, until, columns }) =>
-                h(Entry, { key: entry.id, w, entry, edit, styles: { position: "absolute",
+                h(Entry, { key: entry.id, w, entry, edit, time: entry.startTime, styles: { position: "absolute",
                     top: (entry.time / 14.4) + "%", height: ((until - entry.time) / 14.4) + "%",
                     insetInlineStart: (column * 100 / columns) + "%", width: (100 / columns) + "%" } }))));
 }
@@ -140,14 +133,15 @@ function Calendar({ w, result }) {
     const edit = shapeLocations(result.document).length ? null : activeEditLink(w, "grid");
     const formatted = (row, col) => formatValue(row[col.name], col.type, false, lookupValue(formats, col.name)?.mask, w);
     const groups = category ? [...new Set(result.rows.map(row => row[category.name]))]
-        .sort((a, b) => a === b ? 0 : a == null ? -1 : b == null ? 1 : a < b ? -1 : 1) : [];
+        .sort((a, b) => a === b ? 0 : a == null ? -1 : b == null ? 1
+            : category.type === "number" ? parseReportNumber(a).cmp(parseReportNumber(b)) : a < b ? -1 : 1) : [];
     const colors = new Map(groups.map((value, i) => [value, i % 8 + 1]));
     const entries = result.rows.flatMap((row, id) => {
         const dates = eventDates(row[start.name], end && row[end.name]);
         if (!dates) return [];
         const group = category && formatted(row, category);
-        const label = [formatted(row, title), group].filter(Boolean).join(" · ");
-        const description = [label, row[start.name], end && row[end.name]].filter(Boolean).join(" · ");
+        const label = formatted(row, title);
+        const description = [label, group, row[start.name], end && row[end.name]].filter(Boolean).join(" · ");
         return [{ ...dates, id, row, label, description, color: category ? colors.get(row[category.name]) : 1 }];
     });
     const partial = Number(result.totalRows) > result.rows.length;
@@ -156,6 +150,7 @@ function Calendar({ w, result }) {
         if (loading) return;
         const previous = w.calendarAnchor;
         w.calendarAnchor = day;
+        const priorResult = w.lastResult;
         focusAfter.current = day;
         setLoading(true);
         try {
@@ -164,6 +159,7 @@ function Calendar({ w, result }) {
                 if (!accepted && w.calendarAnchor === day) w.calendarAnchor = previous;
             } else {
                 await w.apply(doc => { terminalComposableLocation(doc, "calendar").composable.layout = nextLayout; });
+                if (w.lastResult === priorResult && w.calendarAnchor === day) w.calendarAnchor = previous;
             }
         } catch (error) {
             w.calendarAnchor = previous;
@@ -195,7 +191,7 @@ function Calendar({ w, result }) {
         if (event.key in offsets) focusDate(addDays(day, offsets[event.key]));
         else if (event.key === "Home") focusDate(weekOf(day, first));
         else if (event.key === "End") focusDate(addDays(weekOf(day, first), 6));
-        else if (event.key === "PageDown" || event.key === "PageUp") void navigate(movePeriod(day, layout, event.key === "PageDown" ? 1 : -1));
+        else if (event.key === "PageDown" || event.key === "PageUp") void navigate(movePeriod(anchor, layout, event.key === "PageDown" ? 1 : -1, day));
         else if (event.key === "Enter") controls[0]?.focus();
         else return;
         event.preventDefault();
@@ -211,8 +207,8 @@ function Calendar({ w, result }) {
             if (cell) setFocusDay(cell.dataset.day);
         } },
     h("header", {}, h("div", { class: "ir-cal-buttons" },
-        button("previous", () => navigate(movePeriod(anchor, layout, -1))), button("today", () => navigate(today)),
-        button("next", () => navigate(movePeriod(anchor, layout, 1)))),
+        button("previous", () => navigate(movePeriod(anchor, layout, -1, active))), button("today", () => navigate(today)),
+        button("next", () => navigate(movePeriod(anchor, layout, 1, active)))),
         h("h3", { "aria-live": "polite", "aria-atomic": "true" }, loading ? w.t("calendar.loading") : period),
         h("div", { class: "ir-cal-buttons" }, ["month", "week", "list"].map(value => button(value, () => navigate(active, value), layout === value)))),
     partial && h("p", { class: "ir-banner ir-banner-warn" }, w.t("calendar.truncated", { count: entries.length, total: Number(result.totalRows) })),
@@ -225,14 +221,15 @@ function Calendar({ w, result }) {
             dayLabel(w.locale, day, { weekday: "short" }))))),
         h("tbody", {}, weeks.map(week => {
             const segments = weekSegments(entries, week);
+            const monthDays = layout === "month" && monthLanes(segments, week);
             const allDayRows = layout === "week" ? Math.max(...week.map(day =>
                 segments.filter(s => !s.entry.timed && s.from <= day && s.to >= day).length)) : 0;
-            return h("tr", { key: week[0] }, week.map(day => {
-                const selected = segments.filter(s => s.from <= day && s.to >= day);
+            return h("tr", { key: week[0] }, week.map((day, index) => {
                 return h("td", { ...dayProps(day), role: "gridcell" },
-                    h("time", { dateTime: day }, Number(day.slice(-2))), notLoaded(day),
-                    layout === "month" ? h(MonthEntries, { w, segments: selected, day, edit })
-                        : h(WeekEntries, { w, segments: selected, edit, allDayRows }));
+                    h("time", { dateTime: day }, Number(day.slice(-2))),
+                    monthDays ? h(MonthEntries, { w, monthDay: monthDays[index], edit })
+                        : h(WeekEntries, { w, segments: segments.filter(s => s.from <= day && s.to >= day), edit, allDayRows }),
+                    notLoaded(day));
             }));
         }))),
     groups.length > 0 && h("ul", { class: "ir-cal-legend", "aria-label": w.t("calendar.category") },

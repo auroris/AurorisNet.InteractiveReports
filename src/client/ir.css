@@ -934,6 +934,7 @@ dialog.ir-dialog::backdrop {
 .ir-cal-buttons [aria-pressed=true] { background:var(--ir-accent-soft); border-color:var(--ir-accent) }
 .ir-cal-grid { width:100%; table-layout:fixed; border-collapse:collapse; text-align:start }
 .ir-cal-grid th,.ir-cal-grid td { border:1px solid var(--ir-border-light); vertical-align:top; text-align:start }
+.ir-cal-grid td { padding:0 }
 .ir-cal-grid th,.ir-cal-grid time,.ir-calendar small { padding:.2rem .35rem }
 .ir-cal-grid th { background:var(--ir-bg-header); font-weight:600 }
 .ir-cal-grid time,.ir-calendar small { display:block }
@@ -944,8 +945,9 @@ dialog.ir-dialog::backdrop {
 .ir-cal-entry { display:block; box-sizing:border-box; width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:start; font:inherit;
     border:0; border-inline-start:.22rem solid currentColor; background:color-mix(in srgb,currentColor 15%,var(--ir-bg)); padding:0 .23rem }
 .ir-cal-entry > span { color:var(--ir-text) }
-.ir-cal-entry .ir-cal-continuation { opacity:0 }
-.ir-cal-entry:focus .ir-cal-continuation { opacity:1 }
+.ir-cal-lanes > .ir-cal-entry { position:relative; z-index:1 }
+.ir-cal-entry.ir-cal-continuation { opacity:0; z-index:0; pointer-events:none }
+.ir-cal-entry.ir-cal-continuation:focus { opacity:1; z-index:2 }
 .ir-cal-more { border:0; background:transparent; color:var(--ir-accent); cursor:pointer; font:inherit }
 .ir-cal-pop { max-width:min(26rem,90vw); max-height:65vh; overflow:auto; background:var(--ir-bg); color:var(--ir-text); border:1px solid var(--ir-border); padding:.6rem }
 .ir-cal-pop [data-entry],.ir-cal-all [data-entry] { margin-bottom:.12rem }

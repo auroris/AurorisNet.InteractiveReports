@@ -686,7 +686,10 @@ class ReportController {
         this._mount.inert = disabled;
         this._mount.toggleAttribute("inert", disabled);
         this._mount.setAttribute("aria-disabled", String(disabled));
-        if (disabled) this.disposeTransients();
+        if (disabled) {
+            this.disposeTransients();
+            if (this.lastResult && modeOf(this.doc) === "calendar") this.renderView();
+        }
     }
 
     /**

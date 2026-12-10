@@ -7,7 +7,7 @@
 import { popupMenu } from "../core/menu.js";
 import { anyMutableFeature, columnFilterable, columnHelp, columnSortable, featureEnabled } from "./schema.js";
 import { tableContext, visibleTableColumnNames } from "./table.js";
-import { sameColumn } from "./state.js";
+import { modeOf, sameColumn } from "./state.js";
 import { columnSettingsDialog, columnsDialog, renameDialog } from "./dialogs/columns.js";
 import { filterDialog, computeDialog, highlightDialog } from "./dialogs/rules.js";
 import { sortDialog, breakDialog, aggregateDialog } from "./dialogs/grid.js";
@@ -75,7 +75,10 @@ function paginationEntry(w, enabled) {
  */
 export function actionsMenuItems(w) {
     const ready = !!w.doc;
-    const feature = (name, ...entries) => featureEnabled(w, name) ? entries : [];
+    const calendar = ready && modeOf(w.doc) === "calendar";
+    const feature = (name, ...entries) => featureEnabled(w, name)
+        && !(calendar && ["columns", "sort", "controlBreak", "aggregate", "highlight", "pagination"].includes(name))
+        ? entries : [];
     const canSave = canManageCurrentSaved(w);
     const items = joinSections([
         [
