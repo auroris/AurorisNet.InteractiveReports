@@ -28,7 +28,7 @@ public sealed class ReportParameterHttpTests : IAsyncLifetime
 
     private sealed class TestClock : TimeProvider
     {
-        internal DateTimeOffset Now = DateTimeOffset.Parse("2026-12-01T06:55:00Z");
+        internal DateTimeOffset Now = DateTimeOffset.Parse("2026-12-01T05:55:00Z");
         public override DateTimeOffset GetUtcNow() => Now;
     }
 
@@ -40,7 +40,7 @@ public sealed class ReportParameterHttpTests : IAsyncLifetime
                 "orders": {
                   "connection": "db", "dialect": "Sqlite", "authorization": { "allowAnonymous": true },
                   "sql": "SELECT ID,LABEL FROM ITEMS WHERE ID >= @min AND LABEL = @region",
-                  "timeZone": "America/Edmonton", "documentFiles": ["orders.json"],
+                  "timeZone": "America/Regina", "documentFiles": ["orders.json"],
                   "parameters": {
                     "region": { "type": "text", "label": "Area", "default": "A",
                                 "choices": [{ "value": "A", "label": "First" }, { "value": "B", "label": "Second" }] },
@@ -111,7 +111,7 @@ public sealed class ReportParameterHttpTests : IAsyncLifetime
         Assert.Equal(1.5m, parameters[2].GetProperty("default").GetDecimal());
         Assert.Equal(1.5m, first.GetProperty("defaultState").GetProperty("parameters").GetProperty("min").GetDecimal());
         Assert.Equal("2026-11-30", parameters[3].GetProperty("default").GetString());
-        Assert.Equal("America/Edmonton", first.GetProperty("timeZone").GetString());
+        Assert.Equal("America/Regina", first.GetProperty("timeZone").GetString());
         Assert.Equal("2026-11-30", first.GetProperty("today").GetString());
         _clock.Now = _clock.Now.AddMinutes(10);
         var next = await _client.GetFromJsonAsync<JsonElement>("/reports/orders/schema", Ct);
