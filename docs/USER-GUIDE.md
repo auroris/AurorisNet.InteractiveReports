@@ -396,19 +396,20 @@ sorted, hidden, or formatted like an ordinary column.
 
 ### Chart
 
-Choose **Chart** on the toolbar to open **Visualize**. Select a type from the gallery and choose a label and the values to plot. The preview updates after you pause, or when you select **Preview** on reports configured for manual previews. **Apply** opens the resulting view. In **More options** you can change sorting, orientation and axis titles.
+Choose **Chart** on the toolbar to open **Visualize**. Select a type from the gallery and choose the fields to plot. The preview updates after you pause, or when you select **Preview** on reports configured for manual previews. **Apply** opens the resulting view. In **More options** you can change sorting, orientation and axis titles.
 
 ![A bar chart of the sum of Amount by Region, with the chart-data disclosure beneath it](images/chart-view.png)
 
 | Field | Meaning |
 |---|---|
-| **Visualization type** | Bar (horizontal), Column (vertical), Line, Area, Pie or Donut. |
+| **Visualization type** | Bar (horizontal), Column (vertical), Line, Area, Pie, Donut, Scatter, Bubble or KPI tiles. |
 | **Label** | The column whose values appear along the label axis (or as pie slices). |
 | **Group dates by** | For a date label, choose None, Day, Week, Month, Quarter, or Year. In label order, missing periods appear as zero for counts and sums or as gaps for other values. If filling the gaps would exceed the point limit, the chart shows the returned dates and a note. |
 | **Week starts on** | For weekly groups, choose Monday (default) or Sunday. |
-| **Values** | Choose a function and column for each metric. **— Row Count —** counts rows per label. Use **Add value** to compare up to eight metrics on Bar, Column, Line and Area charts. A single numeric metric also offers **— Each Row —** when the chart has no series. |
+| **Values** | Choose a function and column for each metric. **— Row Count —** counts rows per label. Use **Add value** to compare up to eight metrics on Bar, Column, Line and Area charts. KPI tiles show up to eight aggregated values. A single numeric metric on a bar, line, area or pie chart also offers **— Each Row —** when the chart has no series. |
 | **Series** | Split one metric by another column. For example, choose Status as the label, Region as the series and Row Count as the value to compare the number of orders in each region. |
 | **Stacking** | On Bar, Column or Area charts, choose **Stacked** to stack non-negative values to show how each contributes to the total. |
+| **X / Y / Size** | Scatter and Bubble use numeric X and Y coordinates. Bubble also uses a non-negative Size. Leave Label empty for a point per row, or select a label and aggregate each coordinate to group the points. |
 | **Orientation** | For a Bar chart, choose Vertical or Horizontal. |
 | **Sort** | Order labels ascending or descending. A single metric without a series can also be sorted by value. |
 | **Label Axis Title / Value Axis Title** | Optional captions for charts with axes. |
@@ -418,6 +419,8 @@ point limit. The pager shows how many points the report returned. Hover over a b
 its value. When several datasets appear, the legend identifies each one. On a line chart,
 dash patterns also distinguish series. Open **View chart data** for the underlying table. Aggregated charts show one row per
 label and a column for each metric or series value. **Each Row** keeps each returned row, including repeated labels.
+Scatter and Bubble tables show the coordinates and, for Bubble, the size. **KPI tiles**
+show each metric’s label above its formatted value.
 
 ### Calendar
 
