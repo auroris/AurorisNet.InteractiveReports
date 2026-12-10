@@ -29,10 +29,11 @@ test("a hydrated KPI element renders its named metric roles and formats without 
         rows: [{ ir3: "123.4", ir7: 0, ir8: null }],
     });
     const json = value => new Response(JSON.stringify(value), { headers: { "Content-Type": "application/json" } });
-    globalThis.fetch = async url => {
+    globalThis.fetch = async (url, options = {}) => {
         if (String(url).endsWith("/schema")) return json({ columns: definitionColumns, defaultState: state,
             features: [...reportControlNames], limits: { defaultPageSize: 25 }, visualizationPreview: "manual" });
         if (String(url).endsWith("/default")) return json({ reportName: "orders", summary: null, state, result });
+        if (String(url).endsWith("/query")) return json({ ...result, document: JSON.parse(options.body), rows: [], totalRows: 0 });
         if (String(url).endsWith("/whoami")) return json({});
         return json([]);
     };
@@ -49,5 +50,10 @@ test("a hydrated KPI element renders its named metric roles and formats without 
     assert.equal(tiles[0].querySelector("dt").textContent, "Revenue");
     assert.equal(tiles[1].querySelector("dt").textContent, "Count");
     assert.equal(root.querySelector("canvas"), null);
+    const filtered = report.getReportDocument();
+    filtered.tables.chart.composables.push({ kind: "filter", filters: [{ expr: "ir7 > 10" }] });
+    await report.submitReportDocument(filtered);
+    assert.equal(root.querySelector("dl"), null);
+    assert.match(root.textContent, /No data found/);
     assert.deepEqual(chartImports, []);
 });

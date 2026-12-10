@@ -8,13 +8,14 @@ import { formatValue, hasFraction } from "./format.js";
 
 /** Displays the validated aggregate row using the edited view's metric order, labels and masks. */
 export function KpiView({ w, result }) {
+    if (!result.rows.length) return h("div", { class: "ir-chart-empty" }, w.t("grid.noData"));
     const display = Object.assign(Object.create(w), { doc: result.document, lastResult: result });
     const shape = activeShapeLocation(result.document, "chart").composable;
     const row = result.rows[0];
     return h("dl", { class: styles.tiles }, shape.values.map(metric => {
         const column = result.columns.find(c => sameColumn(c.name, metric.id));
         if (!column) return null;
-        const value = row?.[column.name];
+        const value = row[column.name];
         const mask = formatForColumn(display, column)?.mask;
         return h("div", { key: metric.id },
             h("dt", {}, metricLabel(display, metric)),
