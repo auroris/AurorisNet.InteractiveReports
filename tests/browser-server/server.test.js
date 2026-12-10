@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createSqliteDb, InteractiveReportServer, installFetchInterceptor } from "../../src/browser-server/index.js";
+import { createSqliteDb, discoverSchema, InteractiveReportServer, installFetchInterceptor } from "../../src/browser-server/index.js";
 import { seedSampleOrders } from "../../src/demo/sample-data.js";
 import { reportState } from "../ui/report-state-fixture.js";
 
@@ -28,11 +28,14 @@ test("the schema accepts automatic and manual visualization previews", async t =
     t.after(() => db.close());
     assert.equal(server.getSchema("orders").visualizationPreview, "auto");
     const definition = { name: "orders", sql: "SELECT ORDER_ID FROM ORDERS" };
+    assert.equal(discoverSchema(db, definition).visualizationPreview, "auto");
     for (const mode of ["manual", "auto"]) {
         server.registerReport({ ...definition, visualizationPreview: mode });
         assert.equal(server.getSchema("orders").visualizationPreview, mode);
     }
     for (const invalid of ["off", "1", 1, "auto,manual", null]) {
+        assert.throws(() => discoverSchema(db, { ...definition, visualizationPreview: invalid }),
+            /visualizationPreview must be auto or manual/);
         assert.throws(() => server.registerReport({ ...definition, visualizationPreview: invalid }),
             /visualizationPreview must be auto or manual/);
         assert.equal(server.getSchema("orders").visualizationPreview, "auto");

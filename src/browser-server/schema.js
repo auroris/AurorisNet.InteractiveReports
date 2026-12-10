@@ -95,6 +95,13 @@ export const ALL_FEATURES = [
     "groupBy", "pivot", "chart", "calendar", "savedReports", "download",
 ];
 
+/** Resolves the preview setting both for registered reports and direct schema discovery. */
+export function visualizationPreviewMode({ name, visualizationPreview = "auto" }) {
+    if (visualizationPreview !== "auto" && visualizationPreview !== "manual")
+        throw new Error(`Report '${name}': visualizationPreview must be auto or manual.`);
+    return visualizationPreview;
+}
+
 /**
  * Discovers the report schema by probing the definition SQL against SQLite.
  *
@@ -182,7 +189,7 @@ export function discoverSchema(db, definition) {
             chartAggregateFunctions: CHART_AGGREGATE_FUNCTIONS,
         },
         features: definition.features || ALL_FEATURES,
-        visualizationPreview: definition.visualizationPreview,
+        visualizationPreview: visualizationPreviewMode(definition),
         limits: {
             defaultPageSize: definition.defaultPageSize || 50,
             maxPageSize: definition.maxPageSize || 1000,

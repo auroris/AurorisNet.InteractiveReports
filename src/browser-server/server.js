@@ -3,7 +3,7 @@
 // query execution, ephemeral saved-report storage, and Web API / Fetch request handling.
 
 import { CalendarValidationError } from "./compiler.js";
-import { discoverSchema } from "./schema.js";
+import { discoverSchema, visualizationPreviewMode } from "./schema.js";
 import { executeReport, executeLov, exportCsv } from "./executor.js";
 import { renderCsvTable } from "./presentation.js";
 import { renderHtmlReport, HtmlExportLimitError } from "./html.js";
@@ -99,11 +99,9 @@ export class InteractiveReportServer {
         if (!def || !def.name) {
             throw new Error("Report definition requires a 'name' property.");
         }
-        const { visualizationPreview = "auto" } = def;
-        if (visualizationPreview !== "auto" && visualizationPreview !== "manual")
-            throw new Error(`Report '${def.name}': visualizationPreview must be auto or manual.`);
+        visualizationPreviewMode(def);
         const key = def.name.toLowerCase();
-        this.definitions.set(key, { ...def, visualizationPreview });
+        this.definitions.set(key, { ...def });
         this.schemaCache.delete(key);
     }
 

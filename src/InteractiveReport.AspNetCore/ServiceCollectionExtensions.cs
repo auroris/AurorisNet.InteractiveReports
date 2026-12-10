@@ -37,7 +37,19 @@ public static class ServiceCollectionExtensions
         IConfiguration configuration,
         string sectionName = "InteractiveReport")
     {
-        services.Configure<InteractiveReportOptions>(configuration.GetSection(sectionName));
+        var section = configuration.GetSection(sectionName);
+        // The dictionary binder can silently discard a report when conversion of its setting fails.
+        services.Configure<InteractiveReportOptions>(_ =>
+        {
+            foreach (var report in section.GetSection("Reports").GetChildren())
+            {
+                var setting = report.GetChildren().FirstOrDefault(child =>
+                    child.Key.Equals(nameof(ReportDefinition.VisualizationPreview), StringComparison.OrdinalIgnoreCase));
+                if (setting is not null && (setting.Value is not ("auto" or "manual") || setting.GetChildren().Any()))
+                    throw new InvalidOperationException($"Report '{report.Key}': visualizationPreview must be auto or manual.");
+            }
+        });
+        services.Configure<InteractiveReportOptions>(section);
 
         var logging = new InteractiveReportLogging();
         services.AddSingleton(logging);

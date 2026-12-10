@@ -4,6 +4,8 @@ using InteractiveReport.Core.SavedReports;
 using InteractiveReport.Core.Schema;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 
 namespace InteractiveReport.AspNetCore.Tests;
@@ -789,16 +791,24 @@ public sealed class ConfigurationReportDefinitionStoreTests
     }
 
     [Theory]
-    [InlineData("off")]
-    [InlineData("1")]
-    [InlineData("auto,manual")]
-    public void Visualization_preview_rejects_invalid_configuration_values(string value)
+    [InlineData("visualizationPreview", "off")]
+    [InlineData("visualizationPreview", "1")]
+    [InlineData("visualizationPreview", "auto,manual")]
+    [InlineData("visualizationPreview", null)]
+    [InlineData("visualizationPreview:child", "manual")]
+    public async Task Startup_rejects_invalid_visualization_preview(string setting, string? value)
     {
-        var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { ["visualizationPreview"] = value })
-            .Build();
-        var error = Assert.Throws<InvalidOperationException>(() => configuration.Get<ReportDefinition>());
-        Assert.Contains("visualizationPreview must be auto or manual", error.ToString());
+        var builder = Host.CreateApplicationBuilder();
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["ReportsConfig:Reports:orders:Sql"] = "SELECT 1",
+            ["ReportsConfig:Reports:other:Sql"] = "SELECT 2",
+            [$"ReportsConfig:Reports:orders:{setting}"] = value,
+        });
+        builder.Services.AddInteractiveReports(builder.Configuration, "ReportsConfig");
+        using var host = builder.Build();
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => host.StartAsync(TestContext.Current.CancellationToken));
+        Assert.Contains("Report 'orders': visualizationPreview must be auto or manual", error.Message);
     }
 
     [Fact]

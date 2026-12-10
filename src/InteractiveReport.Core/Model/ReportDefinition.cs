@@ -1,23 +1,7 @@
-using System.ComponentModel;
-using System.Globalization;
-
 namespace InteractiveReport.Core.Model;
 
 /// <summary>Controls whether visualization drafts are previewed automatically or on request.</summary>
-[TypeConverter(typeof(VisualizationPreviewModeConverter))]
 public enum VisualizationPreviewMode { Auto, Manual }
-
-// Configuration's default enum binder also accepts numeric values and comma-separated names.
-internal sealed class VisualizationPreviewModeConverter() : EnumConverter(typeof(VisualizationPreviewMode))
-{
-    public override object? ConvertFrom(ITypeDescriptorContext? context, CultureInfo? culture, object value) => value switch
-    {
-        "auto" => VisualizationPreviewMode.Auto,
-        "manual" => VisualizationPreviewMode.Manual,
-        string => throw new FormatException("visualizationPreview must be auto or manual."),
-        _ => base.ConvertFrom(context, culture, value),
-    };
-}
 
 /// <summary>
 /// Defines a developer-owned report that lives server-side and is referenced by friendly name.
