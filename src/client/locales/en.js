@@ -37,6 +37,17 @@ export const errors = {
 };
 
 export const messages = {
+    "parameters.label": "Report parameters",
+    "parameters.from": "From",
+    "parameters.to": "To",
+    "parameters.thisMonth": "This month",
+    "parameters.lastMonth": "Last month",
+    "parameters.lastQuarter": "Last quarter",
+    "parameters.changed": "Parameters changed. Select Apply to update the report.",
+    "parameters.cutoff": "Data through {asOf} ({timeZone})",
+    "parameters.required": "{label} requires a value.",
+    "parameters.invalid": "Enter a valid value for {label}.",
+    "parameters.periodOrder": "For {label}, To must be on or after From.",
     "calendar.label": "Calendar",
     "calendar.start": "Start date",
     "calendar.end": "End date",

@@ -37,6 +37,17 @@ export const errors = {
 };
 
 export const messages = {
+    "parameters.label": "Paramètres du rapport",
+    "parameters.from": "Du",
+    "parameters.to": "Au",
+    "parameters.thisMonth": "Ce mois-ci",
+    "parameters.lastMonth": "Le mois dernier",
+    "parameters.lastQuarter": "Le trimestre dernier",
+    "parameters.changed": "Les paramètres ont changé. Sélectionnez Appliquer pour mettre à jour le rapport.",
+    "parameters.cutoff": "Données en date du {asOf} ({timeZone})",
+    "parameters.required": "Une valeur est requise pour {label}.",
+    "parameters.invalid": "Saisissez une valeur valide pour {label}.",
+    "parameters.periodOrder": "Pour {label}, la date de fin doit être égale ou postérieure à la date de début.",
     "calendar.label": "Calendrier",
     "calendar.start": "Date de début",
     "calendar.end": "Date de fin",

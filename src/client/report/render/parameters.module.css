@@ -1,0 +1,9 @@
+.bar { padding: 10px 12px; border-bottom: 1px solid var(--ir-border); }
+.fields, .periodFields, .actions { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 6px 10px; }
+.field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.field input, .field select { max-width: 100%; }
+.period { margin: 0; padding: 0; border: 0; min-width: 0; }
+.period legend { padding: 0 0 4px; font-weight: 600; }
+.status, .cutoff { color: var(--ir-text-muted); }
+.status:not(:empty), .cutoff, .error { margin: 6px 0 0; }
+.error { color: var(--ir-danger); }
