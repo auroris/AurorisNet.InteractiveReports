@@ -425,19 +425,15 @@ test("column renderer fields follow Display As through CSS", async ({ page }) =>
 
 test("configures an aggregate chart and returns to the data grid", async ({ page }) => {
     await openWorkbench(page);
-    await runAndWaitForQuery(page, () =>
-        page.getByRole("button", { name: "Chart", exact: true }).click());
-    await expect(page.getByRole("dialog")).toHaveCount(0,
-        "the toolbar switches to the uniquely configured Chart table");
-    await clickAction(page, "Chart…");
-
-    const dialog = page.getByRole("dialog");
-    await expect(dialog).toContainText("Chart");
-    const chartType = dialog.getByRole("combobox", { name: "Chart Type", exact: true });
+    await page.getByRole("button", { name: "Chart", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Visualize" });
+    await expect(dialog.getByRole("radio", { name: "Column", exact: true })).toBeChecked();
+    await expect(dialog.getByLabel("Label", { exact: true })).toHaveValue("STATUS");
+    await dialog.getByText("More options", { exact: true }).click();
     const orientation = dialog.getByRole("combobox", { name: "Orientation", exact: true });
-    await chartType.selectOption("pie");
+    await dialog.getByRole("radio", { name: "Pie", exact: true }).click();
     await expect(orientation).toBeHidden();
-    await chartType.selectOption("bar");
+    await dialog.getByRole("radio", { name: "Column", exact: true }).click();
     await expect(orientation).toBeVisible();
 
     const label = dialog.getByRole("combobox", { name: "Label", exact: true });
@@ -564,15 +560,20 @@ test("adds correctly aggregated total rows to a pivot without a right-side total
     await expect(page.getByRole("columnheader", { name: "Total", exact: true })).toHaveCount(0);
 });
 
-test("a saved report retains its configured tables and switches them without reopening editors", async ({ page, request }) => {
+test("a saved report retains its configured tables and reopens the same chart", async ({ page, request }) => {
     const title = `views-${randomUUID()}`;
     let savedId;
+    const applyConfiguredChart = async () => {
+        await page.getByRole("button", { name: "Chart", exact: true }).click();
+        const editor = page.getByRole("dialog", { name: "Visualize" });
+        await expect(editor.getByLabel("Label", { exact: true })).toHaveValue("STATUS");
+        return runAndWaitForQuery(page, () => editor.getByRole("button", { name: "Apply", exact: true }).click());
+    };
 
     try {
         await openWorkbench(page);
 
-        await runAndWaitForQuery(page, () =>
-            page.getByRole("button", { name: "Chart", exact: true }).click());
+        await applyConfiguredChart();
         await expect(page.getByRole("dialog")).toHaveCount(0);
         const pivotResponse = await runAndWaitForQuery(page, () =>
             page.getByRole("button", { name: "Pivot", exact: true }).click());
@@ -600,8 +601,7 @@ test("a saved report retains its configured tables and switches them without reo
 
         await runAndWaitForQuery(page, () =>
             page.getByRole("button", { name: "Grid", exact: true }).click());
-        const chartResponse = await runAndWaitForQuery(page, () =>
-            page.getByRole("button", { name: "Chart", exact: true }).click());
+        const chartResponse = await applyConfiguredChart();
         expect(modeOf(chartResponse.request().postDataJSON())).toBe("chart");
         await expect(page.getByRole("dialog")).toHaveCount(0);
 
@@ -612,8 +612,7 @@ test("a saved report retains its configured tables and switches them without reo
         expect(modeOf((await loadResponse.json()).result.document)).toBe("pivot");
         await expect(page.getByRole("button", { name: "Pivot", exact: true })).toHaveAttribute("aria-pressed", "true");
 
-        const reloadedChart = await runAndWaitForQuery(page, () =>
-            page.getByRole("button", { name: "Chart", exact: true }).click());
+        const reloadedChart = await applyConfiguredChart();
         expect(modeOf(reloadedChart.request().postDataJSON())).toBe("chart");
         await expect(page.getByRole("dialog")).toHaveCount(0);
     } finally {

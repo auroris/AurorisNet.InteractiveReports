@@ -123,9 +123,26 @@ for (const hostFirst of [true, false]) {
         // Both load orders scheduled 176 tasks in six Chromium runs on 2026-12-09.
         expect(scheduled).toBeLessThanOrEqual(192);
 
+        const builderWatch = await watchHost(page);
+        const builderTasks = await meter.evaluate(el => el.tasks);
+        await page.getByRole("button", { name: "Calendar", exact: true }).click();
+        const builder = page.getByRole("dialog", { name: "Visualize" });
+        const gallery = builder.getByRole("radiogroup", { name: "Visualization type" });
+        await expect(gallery.getByRole("radio", { name: "Calendar" })).toBeChecked();
+        await gallery.getByRole("radio", { name: "Line" }).click();
+        await expect(gallery.getByRole("radio", { name: "Line" })).toBeChecked();
+        await gallery.getByRole("radio", { name: "Calendar" }).click();
+        await expect(builder.getByLabel("Start date")).toHaveValue("ir1");
+        const preview = builder.getByRole("region", { name: "Preview" });
+        await expect(preview.getByRole("status")).toContainText(/\d+ entr/i);
+        // The existing dialog frame installs one Escape handler while open.
+        expect(await finishWatch(builderWatch)).toEqual(["document.keydown"]);
+        expect(await meter.evaluate(el => el.tasks) - builderTasks).toBeLessThanOrEqual(192);
+
         const calendarWatch = await watchHost(page);
         const calendarTasks = await meter.evaluate(el => el.tasks);
-        await page.getByRole("button", { name: "Calendar", exact: true }).click();
+        await builder.getByRole("button", { name: "Apply" }).click();
+        await expect(builder).toHaveCount(0);
         const grid = page.getByRole("grid");
         await expect(grid).toBeVisible();
         await expect(grid).toHaveCSS("table-layout", "fixed");
@@ -159,6 +176,9 @@ test("an application column class styles its cells independently of private cale
     const cell = page.locator("td.a").first();
     await expect(cell).toHaveCSS("letter-spacing", "7px");
     await page.getByRole("button", { name: "Calendar", exact: true }).click();
+    const builder = page.getByRole("dialog", { name: "Visualize" });
+    await builder.getByRole("button", { name: "Apply" }).click();
+    await expect(builder).toHaveCount(0);
     const grid = page.getByRole("grid");
     await expect(grid).toHaveCSS("table-layout", "fixed");
     await expect(grid).toHaveClass(/\bir-/);
