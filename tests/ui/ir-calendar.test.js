@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Window } from "happy-dom";
+import { calendar as classes } from "../../src/client/.generated/styles.js";
 import { modeOf, resolveView, serializeReportState } from "../../src/client/report/state.js";
 import { reportControlNames } from "../../src/client/report/schema.js";
 import { addDays, localDay, movePeriod } from "../../src/client/report/calendar/layout.js";
@@ -129,16 +130,16 @@ test("month bars reveal an overflowed entry on its first visible day and timed w
         assert.equal(cells[0].querySelector("[data-more]").textContent, "+2 more");
         const firstVisible = cells[1].querySelector("[data-entry]");
         assert.equal(firstVisible.textContent, "Trip");
-        assert.equal(firstVisible.classList.contains("ir-cal-continuation"), false);
+        assert.equal(firstVisible.classList.contains(classes.continuation), false);
         assert.match(firstVisible.style.width, /200%/);
         assert.match(firstVisible.getAttribute("aria-label"), /Visits/);
-        assert.ok(cells[2].querySelector(".ir-cal-continuation"));
-        const week = [...root.querySelectorAll(".ir-cal-buttons button")].find(button => button.textContent === "Week");
+        assert.ok(cells[2].querySelector(`.${classes.continuation}`));
+        const week = [...root.querySelectorAll(`.${classes.buttons} button`)].find(button => button.textContent === "Week");
         week.click();
-        await until(() => root.querySelector(".ir-cal-hours [data-entry]"));
-        const timed = root.querySelector(".ir-cal-hours [data-entry]");
+        await until(() => root.querySelector(`.${classes.hours} [data-entry]`));
+        const timed = root.querySelector(`.${classes.hours} [data-entry]`);
         assert.equal(timed.textContent, "14:35 Review");
         assert.match(timed.getAttribute("aria-label"), /Appointments/);
-        assert.ok(root.querySelector(".ir-cal-legend").textContent.includes("Appointments"));
+        assert.ok(root.querySelector(`.${classes.legend}`).textContent.includes("Appointments"));
     } finally { report.remove(); }
 });

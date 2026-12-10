@@ -1,16 +1,18 @@
 import assert from "node:assert/strict";
-import { readdir, readFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { gzipSync } from "node:zlib";
 import { build } from "esbuild";
-import { clientBuildOptions } from "../../scripts/client-build-options.mjs";
+import { bundleStyles, clientBuildOptions } from "../../scripts/client-build-options.mjs";
 
 test("browser bundles keep Preact private to widget entries", async t => {
     const { metafile, outputFiles } = await build({
         ...clientBuildOptions,
         write: false, metafile: true,
     });
+    assert.ok(outputFiles.every(file => !file.path.endsWith(".css")), "each widget ships its own shadow stylesheet inside JS");
     for (const name of Object.keys(metafile.inputs))
         assert.doesNotMatch(name, /node_modules\/preact\/(debug|devtools)\//);
     const chart = Object.values(metafile.outputs).find(out => out.entryPoint === "src/client/ir-chart.js");
@@ -18,6 +20,24 @@ test("browser bundles keep Preact private to widget entries", async t => {
         assert.doesNotMatch(name, /node_modules\/preact\//);
     const viewer = outputFiles.find(file => path.basename(file.path) === "ir.js");
     t.diagnostic(`ir.js uses ${gzipSync(viewer.contents).length} gzip bytes`);
+});
+
+test("private classes with the same source name stay distinct across modules and shared CSS", async t => {
+    const directory = await mkdtemp(path.join(tmpdir(), "ir-css-"));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const entry = path.join(directory, "styles.js");
+    await Promise.all([
+        writeFile(entry, 'import "./shared.css"; export { default as first } from "./first.module.css"; export { default as second } from "./second.module.css";'),
+        writeFile(path.join(directory, "shared.css"), ".a, .entry { display: block }"),
+        writeFile(path.join(directory, "first.module.css"), ".entry { display: flex }"),
+        writeFile(path.join(directory, "second.module.css"), ".entry { display: grid }"),
+    ]);
+    const { contents } = await bundleStyles(entry);
+    const { first, second, cssText } = await import("data:text/javascript;base64," + Buffer.from(contents).toString("base64"));
+    assert.equal(new Set(["a", "entry", first.entry, second.entry]).size, 4);
+    assert.ok(cssText.includes(`.${first.entry}{display:flex}`));
+    assert.ok(cssText.includes(`.${second.entry}{display:grid}`));
+    assert.ok(cssText.includes(".a,.entry{display:block}"));
 });
 
 test("Preact components cannot insert HTML strings", async () => {

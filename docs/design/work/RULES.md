@@ -39,6 +39,7 @@ When in doubt, write the smaller, more literal version.
 - Mount only with `mount(w, container, vnode)` from `src/client/core/preact-mount.js`, which WP-01 adds. Never call `render` from `preact` anywhere else.
 - Text fields use `onInput`. `onChange` in Preact is the native commit event.
 - Dynamic styles use object `style` props. Never build style strings. Never use `dangerouslySetInnerHTML` or `innerHTML`; for icons use the `Icon` component from `core/preact-mount.js`.
+- Keep new and migrated private Preact styles in a co-located `*.module.css`. Export the map in `src/client/styles.js` and import it from `src/client/.generated/styles.js`. Each component owns its module and registry export. Keep shared controls, theme tokens and public parts in their existing locations.
 - Put date arithmetic, layout calculation and other logic in plain functions, apart from components, so tests can call them directly.
 - Render only into a container you created inside the shadow root, or the body element `openDialog` gives you. Never render into light DOM, never into a node that `el()` code also changes.
 - Pass the report controller `w` as a prop. Read state from `w`; change state only through `w.apply(...)`, as the current code does.

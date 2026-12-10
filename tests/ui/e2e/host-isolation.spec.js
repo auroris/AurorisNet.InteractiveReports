@@ -128,6 +128,7 @@ for (const hostFirst of [true, false]) {
         await page.getByRole("button", { name: "Calendar", exact: true }).click();
         const grid = page.getByRole("grid");
         await expect(grid).toBeVisible();
+        await expect(grid).toHaveCSS("table-layout", "fixed");
         const current = grid.locator('[tabindex="0"][data-day]');
         await current.focus();
         await current.press("PageDown");

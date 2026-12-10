@@ -1,4 +1,5 @@
 import { h } from "preact";
+import { calendar as classes } from "../../.generated/styles.js";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { nearestLanguage } from "../../core/localization.js";
 import { mount } from "../../core/preact-mount.js";
@@ -35,7 +36,7 @@ function dayLabel(locale, day, options) {
 function Entry({ w, entry, edit, styles, continuation, time, tabIndex = -1 }) {
     const href = edit && substituteEditUrl(edit.urlTemplate, entry.row);
     const detail = () => ({ url: href, row: { ...entry.row } });
-    const props = { class: continuation ? "ir-cal-entry ir-cal-continuation" : "ir-cal-entry", tabIndex, "data-entry": "", title: entry.description,
+    const props = { class: continuation ? `${classes.entry} ${classes.continuation}` : classes.entry, tabIndex, "data-entry": "", title: entry.description,
         "aria-label": entry.description, style: { color: `var(--ir-chart-${entry.color})`, ...styles } };
     let tag = "span";
     if (href && eventMode(edit)) {
@@ -66,8 +67,8 @@ function More({ w, entries, edit }) {
     };
     const label = w.t("calendar.more", { count: entries.length });
     return h("div", {}, h("button", { type: "button", ref: trigger, tabIndex: -1, "data-more": "",
-        class: "ir-cal-more", "aria-haspopup": "dialog", "aria-expanded": open, onClick: () => setOpen(true) }, label),
-    open && h("div", { ref: popup, popover: "auto", role: "dialog", "aria-label": label, class: "ir-cal-pop",
+        class: classes.more, "aria-haspopup": "dialog", "aria-expanded": open, onClick: () => setOpen(true) }, label),
+    open && h("div", { ref: popup, popover: "auto", role: "dialog", "aria-label": label, class: classes.popup,
         onToggle: event => { if (event.newState === "closed") setOpen(false); },
         onKeyDown: event => {
             if (event.key === "Escape") {
@@ -81,7 +82,7 @@ function More({ w, entries, edit }) {
 
 /** Displays month segments in three lanes shared by neighboring cells. */
 function MonthEntries({ w, monthDay, edit }) {
-    return h("div", { class: "ir-cal-lanes" }, monthDay.lanes.map((cell, lane) =>
+    return h("div", { class: classes.lanes }, monthDay.lanes.map((cell, lane) =>
         cell && h(Entry, { w, entry: cell.entry, edit, key: cell.entry.id, continuation: !!cell.first,
             styles: { gridRow: lane + 1, width: cell.span > 1 ? `calc(${cell.span * 100}% + ${cell.span - 1}px)` : undefined } })),
     monthDay.overflow.length > 0 && h(More, { w, edit, entries: monthDay.overflow }));
@@ -90,11 +91,11 @@ function MonthEntries({ w, monthDay, edit }) {
 /** Places timed events next to overlapping events in a 24-hour column. */
 function WeekEntries({ w, segments, edit, allDayRows }) {
     const entries = segments.map(s => s.entry);
-    return h("div", { class: "ir-cal-week" },
-        h("div", { class: "ir-cal-all", style: { minHeight: (1.6 * (1 + allDayRows)) + "em" } },
+    return h("div", {},
+        h("div", { class: classes.allDay, style: { minHeight: (1.6 * (1 + allDayRows)) + "em" } },
             h("small", {}, w.t("calendar.allDay")), entries.filter(e => !e.timed).map(entry => h(Entry, { key: entry.id, w, entry, edit }))),
-        h("div", { class: "ir-cal-hours" },
-            Array.from({ length: 24 }, (_, hour) => h("span", { class: "ir-cal-hour", "aria-hidden": "true", key: hour },
+        h("div", { class: classes.hours },
+            Array.from({ length: 24 }, (_, hour) => h("span", { class: classes.hour, "aria-hidden": "true", key: hour },
                 String(hour).padStart(2, "0") + ":00")),
             hourLayout(entries.filter(e => e.timed)).map(({ entry, column, until, columns }) =>
                 h(Entry, { key: entry.id, w, entry, edit, time: entry.startTime, styles: { position: "absolute",
@@ -201,22 +202,22 @@ function Calendar({ w, result }) {
     const notLoaded = day => unknown(day) && h("small", {}, w.t("calendar.notLoaded"));
     const button = (label, action, pressed) => h("button", { type: "button", class: "ir-btn", disabled: loading,
         onClick: action, "aria-pressed": pressed }, w.t("calendar." + label));
-    return h("section", { ref: root, class: "ir-calendar", "aria-label": w.t("calendar.label"),
+    return h("section", { ref: root, class: classes.calendar, "aria-label": w.t("calendar.label"),
         onKeyDown: keyboard, onFocusIn: event => {
             const cell = event.target.closest("[data-day]");
             if (cell) setFocusDay(cell.dataset.day);
         } },
-    h("header", {}, h("div", { class: "ir-cal-buttons" },
+    h("header", {}, h("div", { class: classes.buttons },
         button("previous", () => navigate(movePeriod(anchor, layout, -1, active))), button("today", () => navigate(today)),
         button("next", () => navigate(movePeriod(anchor, layout, 1, active)))),
         h("h3", { "aria-live": "polite", "aria-atomic": "true" }, loading ? w.t("calendar.loading") : period),
-        h("div", { class: "ir-cal-buttons" }, ["month", "week", "list"].map(value => button(value, () => navigate(active, value), layout === value)))),
+        h("div", { class: classes.buttons }, ["month", "week", "list"].map(value => button(value, () => navigate(active, value), layout === value)))),
     partial && h("p", { class: "ir-banner ir-banner-warn" }, w.t("calendar.truncated", { count: entries.length, total: Number(result.totalRows) })),
-    layout === "list" ? h("div", { class: "ir-cal-list" }, weeks.flat().map(day => {
+    layout === "list" ? h("div", { class: classes.list }, weeks.flat().map(day => {
         const matches = entries.filter(e => e.start <= day && e.end >= day);
         return h("section", dayProps(day), h("h4", {}, fullDay(day)), notLoaded(day),
             matches.map(entry => h(Entry, { key: entry.id, w, edit, entry, tabIndex: 0 })));
-    })) : h("table", { role: "grid", "aria-label": period, class: "ir-cal-grid" },
+    })) : h("table", { role: "grid", "aria-label": period, class: classes.grid },
         h("thead", {}, h("tr", {}, weeks[0].map(day => h("th", { key: day, scope: "col" },
             dayLabel(w.locale, day, { weekday: "short" }))))),
         h("tbody", {}, weeks.map(week => {
@@ -232,7 +233,7 @@ function Calendar({ w, result }) {
                     notLoaded(day));
             }));
         }))),
-    groups.length > 0 && h("ul", { class: "ir-cal-legend", "aria-label": w.t("calendar.category") },
+    groups.length > 0 && h("ul", { class: classes.legend, "aria-label": w.t("calendar.category") },
         groups.map((value, i) => h("li", { key: i, style: { borderInlineStartColor: `var(--ir-chart-${colors.get(value)})` } },
             formatted({ [category.name]: value }, category) || w.t("calendar.none")))),
     h("footer", {}, w.t("calendar.entries", { count: entries.length })));

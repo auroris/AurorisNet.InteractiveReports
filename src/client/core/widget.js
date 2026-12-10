@@ -2,7 +2,7 @@
 // boundary; disposal releases whatever transient overlay UI (menus, dialogs) the widget still
 // owns when a host framework removes it.
 
-import cssText from "../ir.css";
+import { cssText } from "../.generated/styles.js";
 import { apiUrl, defaultApiBase, errorText } from "./api.js";
 import { banner, el, transientBanner } from "./dom.js";
 import { unmountAll } from "./preact-mount.js";

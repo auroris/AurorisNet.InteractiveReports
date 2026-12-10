@@ -26,6 +26,8 @@ On Linux, install Chromium with `npx playwright install --with-deps chromium` so
 
 `Ui/dist` is not committed. The `Client.Json` project embeds its files, so a fresh checkout must run the client build before it runs the packaged UI. A Release build and `dotnet pack` fail with instructions when the bundles are missing.
 
+Put private Preact styles in a co-located `*.module.css` file and export its class map from `src/client/styles.js`. Components import that map from `src/client/.generated/styles.js`. The client build combines the module rules and shared `ir.css` into the stylesheet installed in each widget’s shadow root. Run `npm run build:client` before running source tests that import component styles directly. `npm test` includes this build, and watch mode picks up CSS-only edits.
+
 ## Workbench
 
 `samples/Workbench` hosts every package over a seeded SQLite database at `http://localhost:5042`. Its start page shows a report and links the packaged viewer and administration pages, a French page (`fr.html`) and a page with an application-owned editor (`crud.html`). `embedding.html` shows two configured elements over one report. In Development, Workbench also serves Swagger UI at `/swagger` and GraphiQL at `/graphiql`.
