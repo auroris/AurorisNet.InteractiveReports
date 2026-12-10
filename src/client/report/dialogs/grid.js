@@ -1,17 +1,15 @@
 // Table-shaping dialogs: sort order, control breaks, and aggregate rows. Every operation follows
 // the same active terminal-table context. (Page size is a submenu, not a dialog; see page-size.js.)
 
-import { el, sel } from "../../core/dom.js";
+import { Fragment, h } from "preact";
+import { mount } from "../../core/preact-mount.js";
 import { openDialog } from "../../core/dialog.js";
 import { tableContext } from "../table.js";
-import {
-    aggregateRowList,
-    colOptions,
-    dirOptions,
-    nullsOptions,
-    rowField,
-    rowList,
-} from "./parts.js";
+import { AggregateRows, ColumnSelect, DirectionSelect, Field, NullsSelect, RowList } from "../components/fields.js";
+import { colOptions } from "./parts.js";
+
+/** Builds the choices shared by sort and break, including the computed-column marker. */
+const sortChoices = (w, ctx) => colOptions(w, { columns: ctx.sortColumns }).map(({ value: name, label }) => ({ name, label }));
 
 /**
  * Opens the active table's ordered multi-column sort editor.
@@ -23,29 +21,26 @@ import {
  */
 export function sortDialog(w) {
     const ctx = tableContext(w);
-    const container = el("div", {});
-    const list = rowList(container, ctx.node(w.doc, "sort")?.sorts ?? [], (row, item) => {
-        const colSel = sel(colOptions(w, { none: w.t("common.select"), columns: ctx.sortColumns }), item?.col ?? "");
-        const dirSel = sel(dirOptions(w), item?.dir ?? "asc");
-        const nullsSel = sel(nullsOptions(w), item?.nulls ?? "");
-        row.append(
-            rowField(w.t("common.column"), colSel),
-            rowField(w.t("common.direction"), dirSel),
-            rowField(w.t("sort.nullSorting"), nullsSel));
-        row._read = () => colSel.value ? {
-            col: colSel.value,
-            dir: dirSel.value,
-            ...(nullsSel.value ? { nulls: nullsSel.value } : {}),
-        } : null;
-    }, { addLabel: w.t("sort.add"), max: 6, context: w });
-
+    const columns = sortChoices(w, ctx);
+    let sorts;
     openDialog({
         owner: w,
         title: w.t("sort.title"),
         width: "38rem",
-        build: body => body.append(container, list.addButton,
-            el("p", { class: "ir-dialog-note" }, w.t("sort.breakFirst"))),
-        onApply: () => w.apply(d => ctx.edit(d, "sort", node => { node.sorts = list.read(); })),
+        build: body => mount(w, body, h(Fragment, {},
+            h(RowList, { w, initial: ctx.node(w.doc, "sort")?.sorts ?? [], addLabel: w.t("sort.add"), max: 6,
+                onChange: next => { sorts = next; },
+                readRow: item => columns.some(c => c.name === item?.col)
+                    ? { col: item.col, dir: item.dir ?? "asc", ...(item.nulls ? { nulls: item.nulls } : {}) } : null,
+                renderRow: (item, change) => [
+                    h(Field, { row: true, label: w.t("common.column") },
+                        h(ColumnSelect, { columns, value: item?.col ?? "", placeholder: w.t("common.select"),
+                            onChange: col => change({ ...item, col }) })),
+                    h(DirectionSelect, { w, value: item?.dir, onChange: dir => change({ ...item, dir }) }),
+                    h(NullsSelect, { w, value: item?.nulls, onChange: nulls => change({ ...item, nulls }) }),
+                ] }),
+            h("p", { class: "ir-dialog-note" }, w.t("sort.breakFirst")))),
+        onApply: () => w.apply(d => ctx.edit(d, "sort", node => { node.sorts = sorts; })),
     });
 }
 
@@ -59,23 +54,19 @@ export function sortDialog(w) {
  */
 export function breakDialog(w) {
     const ctx = tableContext(w);
-    const container = el("div", {});
-    const list = rowList(container, (ctx.node(w.doc, "break")?.breaks ?? []).map(b => ({ col: b })), (row, item) => {
-        // Breaks force sorting, so a definition sort restriction removes the column here too.
-        const colSel = sel(colOptions(w, { none: w.t("common.select"), columns: ctx.sortColumns }), item?.col ?? "");
-        row.append(rowField(w.t("common.column"), colSel));
-        row._read = () => colSel.value || null;
-    }, { addLabel: w.t("break.addColumn"), max: 3, context: w });
-
+    const columns = sortChoices(w, ctx);
+    let breaks;
     openDialog({
         owner: w,
         title: w.t("break.title"),
         width: "24rem",
-        build: body => body.append(container, list.addButton,
-            el("p", { class: "ir-dialog-note" }, w.t("break.note"))),
-        onApply: () => w.apply(d => ctx.edit(d, "break", node => {
-            node.breaks = [...new Set(list.read())];
-        })),
+        build: body => mount(w, body, h(Fragment, {},
+            h(RowList, { w, initial: ctx.node(w.doc, "break")?.breaks ?? [], addLabel: w.t("break.addColumn"), max: 3,
+                onChange: next => { breaks = next; }, readRow: col => columns.some(c => c.name === col) ? col : null,
+                renderRow: (col, change) => h(Field, { row: true, label: w.t("common.column") },
+                    h(ColumnSelect, { columns, value: col ?? "", placeholder: w.t("common.select"), onChange: change })) }),
+            h("p", { class: "ir-dialog-note" }, w.t("break.note")))),
+        onApply: () => w.apply(d => ctx.edit(d, "break", node => { node.breaks = [...new Set(breaks)]; })),
     });
 }
 
@@ -89,17 +80,15 @@ export function breakDialog(w) {
  */
 export function aggregateDialog(w) {
     const ctx = tableContext(w);
-    const { container, list } = aggregateRowList(
-        w,
-        ctx.node(w.doc, "aggregate")?.aggregates ?? [],
-        { addLabel: w.t("aggregate.title"), columns: ctx.columns });
-
+    let aggregates;
     openDialog({
         owner: w,
         title: w.t("aggregate.title"),
         width: "28rem",
-        build: body => body.append(container, list.addButton,
-            el("p", { class: "ir-dialog-note" }, w.t("aggregate.note"))),
-        onApply: () => w.apply(d => ctx.edit(d, "aggregate", node => { node.aggregates = list.read(); })),
+        build: body => mount(w, body, h(Fragment, {},
+            h(AggregateRows, { w, initial: ctx.node(w.doc, "aggregate")?.aggregates, columns: ctx.columns,
+                addLabel: w.t("aggregate.title"), onChange: next => { aggregates = next; } }),
+            h("p", { class: "ir-dialog-note" }, w.t("aggregate.note")))),
+        onApply: () => w.apply(d => ctx.edit(d, "aggregate", node => { node.aggregates = aggregates; })),
     });
 }

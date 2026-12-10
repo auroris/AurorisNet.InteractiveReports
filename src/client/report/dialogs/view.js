@@ -4,7 +4,8 @@
 // computed, sorts, highlights); metrics keep their stable ids across edits when their column
 // and function survive, so per-metric state never silently re-attaches elsewhere.
 
-import { el, labeled, sel } from "../../core/dom.js";
+import { createRef, Fragment, h } from "preact";
+import { mount } from "../../core/preact-mount.js";
 import { visualizationBuilder } from "../builder/builder.js";
 import { openDialog } from "../../core/dialog.js";
 import {
@@ -20,13 +21,8 @@ import {
     sameColumn,
 } from "../state.js";
 import { shapeEditable, shapeInputColumns } from "../table.js";
-import {
-    aggregateRowList,
-    colOptions,
-    fieldGroup,
-    rowField,
-    rowList,
-} from "./parts.js";
+import { AggregateRows, ColumnSelect, Field, FieldGroup, RowList } from "../components/fields.js";
+import { colOptions } from "./parts.js";
 
 /**
  * Open the configuration dialog for a non-grid view mode. Toolbar switches and the view chip both land
@@ -106,36 +102,14 @@ function shapeTarget(w, mode) {
     };
 }
 
-/**
- * Builds an editable list of dimension-column selectors.
- *
- * @param {object} w - The report controller providing localization.
- * @param {Array<string>|null|undefined} initial - Existing ordered dimension names.
- * @param {{addLabel: string, max: number, columns: Array<object>}} options - Row label, maximum dimension count, and input columns.
- * @returns {{container: HTMLDivElement, list: object}} The row container and add/read controller.
- *
- * Side effects: creates detached repeatable-row controls and their handlers.
- */
-function dimList(w, initial, { addLabel, max, columns }) {
-    const container = el("div", {});
-    const list = rowList(container, (initial ?? []).map(c => ({ col: c })), (row, item) => {
-        const colSel = sel(colOptions(w, { none: w.t("common.select"), columns }), item?.col ?? "");
-        row.append(rowField(addLabel, colSel));
-        row._read = () => colSel.value || null;
-    }, { addLabel, max, context: w });
-    return { container, list };
-}
-
-/**
- * Builds an editable list of aggregate value selectors.
- *
- * @param {object} w - The report controller providing aggregate capabilities and localization.
- * @param {Array<object>|null|undefined} initial - Existing metric rules.
- * @param {Array<object>} columns - Columns available before the shape.
- * @returns {{container: HTMLDivElement, list: object}} The aggregate row container and add/read controller.
- */
-function valueList(w, initial, columns) {
-    return aggregateRowList(w, initial, { addLabel: w.t("common.value"), columns });
+/** Edits the ordered grouping or pivot dimensions using the shape's input columns. */
+function DimensionRows({ w, legend, columns, initial, addLabel, max, onChange }) {
+    const options = colOptions(w, { columns }).map(({ value: name, label }) => ({ name, label }));
+    return h(FieldGroup, { label: legend },
+        h(RowList, { w, initial: initial ?? [], addLabel, max, onChange,
+            readRow: col => options.some(option => option.name === col) ? col : null,
+            renderRow: (col, change) => h(Field, { row: true, label: addLabel },
+                h(ColumnSelect, { columns: options, value: col ?? "", placeholder: w.t("common.select"), onChange: change })) }));
 }
 
 /**
@@ -168,23 +142,24 @@ export function groupByDialog(w) {
     if (!target) return;
     const shape = target.location?.composable ?? {};
     const inputColumns = shapeInputColumns(w, target.location, target.baseTableId);
-    const dims = dimList(w, shape.by, { addLabel: w.t("group.addColumn"), max: 3, columns: inputColumns });
-    const values = valueList(w, shape.values, inputColumns);
+    let dimensions, values;
 
     openDialog({
         owner: w,
         title: w.t("group.title"),
         width: "30rem",
-        build: body => body.append(
-            fieldGroup(w.t("group.by"), dims.container, dims.list.addButton),
-            fieldGroup(w.t("aggregate.values"), values.container, values.list.addButton),
-            el("p", { class: "ir-dialog-note" }, w.t("group.countNote"))),
+        build: body => mount(w, body, h(Fragment, {},
+            h(DimensionRows, { w, legend: w.t("group.by"), columns: inputColumns, initial: shape.by,
+                addLabel: w.t("group.addColumn"), max: 3, onChange: next => { dimensions = next; } }),
+            h(FieldGroup, { label: w.t("aggregate.values") },
+                h(AggregateRows, { w, initial: shape.values, columns: inputColumns, onChange: next => { values = next; } })),
+            h("p", { class: "ir-dialog-note" }, w.t("group.countNote")))),
         onApply: () => {
-            const by = [...new Set(dims.list.read())];
+            const by = [...new Set(dimensions)];
             if (!by.length) throw new Error(w.t("group.pickColumn"));
             const { values: withIds, retired } = assignShapeMetricIds(
                 w.doc,
-                values.list.read(),
+                values,
                 shape.values,
                 inputColumns);
             const retiredDims = (shape.by ?? []).filter(old => !by.some(n => sameColumn(n, old)));
@@ -214,34 +189,36 @@ export function pivotDialog(w) {
     const shape = target.location?.composable ?? {};
     const inputColumns = shapeInputColumns(w, target.location, target.baseTableId);
 
-    const rows = dimList(w, shape.rows, { addLabel: w.t("pivot.rowColumn"), max: 2, columns: inputColumns });
-    const cols = dimList(w, shape.cols, { addLabel: w.t("common.column"), max: 2, columns: inputColumns });
-    const values = valueList(w, shape.values, inputColumns);
-    const totalsInp = el("input", { type: "checkbox", checked: shape.totals === true });
+    let rows, cols, values;
+    const totals = createRef();
 
     openDialog({
         owner: w,
         title: w.t("pivot.title"),
         width: "30rem",
-        build: body => body.append(
-            fieldGroup(w.t("pivot.rows"), rows.container, rows.list.addButton),
-            fieldGroup(w.t("pivot.columns"), cols.container, cols.list.addButton),
-            fieldGroup(w.t("pivot.values"), values.container, values.list.addButton),
-            el("label", { class: "ir-checkline ir-gap-above" }, totalsInp, w.t("pivot.showTotals")),
-            el("p", { class: "ir-dialog-note" }, w.t("pivot.countNote"))),
+        build: body => mount(w, body, h(Fragment, {},
+            h(DimensionRows, { w, legend: w.t("pivot.rows"), columns: inputColumns, initial: shape.rows,
+                addLabel: w.t("pivot.rowColumn"), max: 2, onChange: next => { rows = next; } }),
+            h(DimensionRows, { w, legend: w.t("pivot.columns"), columns: inputColumns, initial: shape.cols,
+                addLabel: w.t("common.column"), max: 2, onChange: next => { cols = next; } }),
+            h(FieldGroup, { label: w.t("pivot.values") },
+                h(AggregateRows, { w, initial: shape.values, columns: inputColumns, onChange: next => { values = next; } })),
+            h("label", { class: "ir-checkline ir-gap-above" },
+                h("input", { type: "checkbox", ref: totals, defaultChecked: shape.totals === true }), w.t("pivot.showTotals")),
+            h("p", { class: "ir-dialog-note" }, w.t("pivot.countNote")))),
         onApply: () => {
-            const rowNames = [...new Set(rows.list.read())];
-            const colNames = [...new Set(cols.list.read())].filter(c => !rowNames.some(n => sameColumn(n, c)));
+            const rowNames = [...new Set(rows)];
+            const colNames = [...new Set(cols)].filter(c => !rowNames.some(n => sameColumn(n, c)));
             if (!rowNames.length || !colNames.length)
                 throw new Error(w.t("pivot.pickDimensions"));
             const { values: withIds, retired } = assignShapeMetricIds(
                 w.doc,
-                values.list.read(),
+                values,
                 shape.values,
                 inputColumns);
             return w.apply(d => {
                 const replacement = { kind: "pivot", rows: rowNames, cols: colNames, values: withIds };
-                if (totalsInp.checked) replacement.totals = true;
+                if (totals.current.checked) replacement.totals = true;
                 const location = target.location
                     ? replaceComposable(d, target.location, replacement)
                     : createView(d, "pivot", replacement, target.baseTableId);

@@ -3,7 +3,7 @@ import test from "node:test";
 import { Window } from "happy-dom";
 import { translate } from "../../src/client/core/localization.js";
 import { computeDialog, filterDialog, highlightDialog } from "../../src/client/report/dialogs/rules.js";
-import { groupByDialog } from "../../src/client/report/dialogs/view.js";
+import { groupByDialog, pivotDialog } from "../../src/client/report/dialogs/view.js";
 import { terminalComposableLocation } from "../../src/client/report/state.js";
 import { reportControlNames } from "../../src/client/report/schema.js";
 
@@ -103,11 +103,14 @@ test("computed and metric dialogs author from the shared ir namespace", async ()
     const metricFieldset = [...dialog.querySelectorAll("fieldset")]
         .find(fieldset => fieldset.querySelector("legend")?.textContent === "Aggregate values");
     metricFieldset.querySelector(".ir-add-row").click();
+    await settle(() => metricFieldset.querySelectorAll(".ir-dlgrow").length === 2);
     const newMetric = metricFieldset.querySelectorAll(".ir-dlgrow")[1];
     const [fn, column] = newMetric.querySelectorAll("select");
     column.value = "AMOUNT";
     column.dispatchEvent(new window.Event("change", { bubbles: true }));
+    await settle(() => [...fn.options].some(option => option.value === "avg"));
     fn.value = "avg";
+    fn.dispatchEvent(new window.Event("change", { bubbles: true }));
     dialog.querySelector(".ir-btn-primary").click();
     await settle(() => !w.shadowRoot.querySelector(".ir-dialog"));
 
@@ -118,6 +121,45 @@ test("computed and metric dialogs author from the shared ir namespace", async ()
             { id: "ir3", col: "AMOUNT", fn: "avg" },
         ]);
 
+    w.host.remove();
+});
+
+test("pivot validation keeps the draft and surviving metric IDs on retry", async () => {
+    const w = widget();
+    const shape = { kind: "pivot", rows: ["STATUS"], cols: ["AMOUNT"],
+        values: [{ id: "ir8", col: "AMOUNT", fn: "sum" }], totals: true };
+    w.doc.tables.pivot1 = { from: "base", composables: [structuredClone(shape)] };
+    w.doc.activeTable = "pivot1";
+    pivotDialog(w);
+    const dialog = w.shadowRoot.querySelector(".ir-dialog");
+    const [, cols, values] = dialog.querySelectorAll("fieldset");
+    const column = cols.querySelector("select");
+    column.value = "STATUS";
+    column.dispatchEvent(new window.Event("change", { bubbles: true }));
+    dialog.querySelector(".ir-btn-primary").click();
+    await settle(() => dialog.textContent.includes(w.t("pivot.pickDimensions")));
+    assert.ok(dialog.isConnected);
+    assert.deepEqual(w.doc.tables.pivot1.composables[0], shape);
+    assert.equal(column.value, "STATUS");
+
+    column.value = "AMOUNT";
+    column.dispatchEvent(new window.Event("change", { bubbles: true }));
+    const totals = dialog.querySelector('input[type="checkbox"]');
+    assert.equal(totals.checked, true);
+    totals.click();
+    values.querySelector(".ir-add-row").click();
+    await settle(() => values.querySelectorAll(".ir-dlgrow").length === 2);
+    const [fn, metricCol] = values.querySelectorAll(".ir-dlgrow")[1].querySelectorAll("select");
+    metricCol.value = "AMOUNT";
+    metricCol.dispatchEvent(new window.Event("change", { bubbles: true }));
+    await settle(() => [...fn.options].some(option => option.value === "avg"));
+    fn.value = "avg";
+    fn.dispatchEvent(new window.Event("change", { bubbles: true }));
+
+    dialog.querySelector(".ir-btn-primary").click();
+    await settle(() => !dialog.isConnected);
+    assert.deepEqual(w.doc.tables.pivot1.composables, [{ kind: "pivot", rows: ["STATUS"], cols: ["AMOUNT"],
+        values: [{ id: "ir8", col: "AMOUNT", fn: "sum" }, { id: "ir2", col: "AMOUNT", fn: "avg" }] }]);
     w.host.remove();
 });
 
