@@ -166,9 +166,9 @@ export async function executeReport(db, definition, requestedState, discoveredSc
     const selectColPieces = projected.map(c => {
         const phys = relation.physicalColumns[c.name.toUpperCase()] || c.name;
         let expression = `"${phys}"`;
-        // SQLite WASM converts integer results to doubles. Preserve exact Int64 series
-        // identities and point or KPI measures when the JavaScript number would round.
-        if ((numericSeries && c.name === chart.series)
+        // SQLite WASM converts integer results to doubles. Preserve exact Int64 chart dimensions
+        // and point or KPI measures when the JavaScript number would round.
+        if ((chart && c.type === "number" && (c.name === chart.label || c.name === chart.series))
             || (chart && ["scatter", "bubble", "kpi"].includes(chart.type) && chart.metrics.includes(c.name)))
             expression = `CASE WHEN typeof("${phys}") = 'integer' AND "${phys}" NOT BETWEEN -9007199254740991 AND 9007199254740991 THEN CAST("${phys}" AS TEXT) ELSE "${phys}" END`;
         return `${expression} AS "${c.name.replace(/"/g, '""')}"`;

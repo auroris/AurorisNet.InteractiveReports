@@ -129,9 +129,12 @@ export function validateChartDeclarations(tables) {
                     throw new DocumentValidationError(`${path}.stack`, "stack must be none or stacked");
                 if (comp.orientation != null && type !== "bar")
                     throw new DocumentValidationError(`${path}.orientation`, "orientation requires a bar chart");
-                for (const field of ["labelAxisTitle", "valueAxisTitle"])
+                for (const field of ["labelAxisTitle", "valueAxisTitle"]) {
                     if ((type === "pie" || type === "kpi") && comp[field] != null)
                         throw new DocumentValidationError(`${path}.${field}`, `a ${type} chart cannot have an axis title`);
+                    if (comp[field] != null && typeof comp[field] !== "string")
+                        throw new DocumentValidationError(`${path}.${field}`, "axis titles must be text");
+                }
                 if (comp.orientation != null && !["", "vertical", "horizontal"].includes(String(comp.orientation).toLowerCase()))
                     throw new DocumentValidationError(`${path}.orientation`, `chart orientation must be 'vertical' or 'horizontal', got '${comp.orientation}'`);
                 if (comp.hole != null && type !== "pie")

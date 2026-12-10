@@ -52,6 +52,20 @@ test("grouped points aggregate each role by label and optional series, and expor
     assert.match(await server.createHtmlExport("points", doc), />Size<\/th>/);
 });
 
+test("adjacent wide numeric point labels stay distinct in queries and exports", async t => {
+    const { db, server } = await pointData(t);
+    db.exec("INSERT INTO points VALUES ('C', NULL, 9007199254740992, 6, NULL)");
+    for (const [type, values] of [["scatter", sums.slice(0, 2)], ["bubble", sums]]) {
+        const doc = state(type, values, { label: "X" });
+        const result = await server.query("points", doc);
+        const labels = result.rows.map(row => row.X).filter(value => typeof value === "string");
+        assert.deepEqual(labels.sort(), ["9007199254740992", "9007199254740993"]);
+        const csv = (await server.createCsvExport("points", doc)).content;
+        assert.match(csv, /^9007199254740992,/m);
+        assert.match(csv, /^9007199254740993,/m);
+    }
+});
+
 test("KPI has one aggregate row on populated, all-null and empty inputs, with stable exported headings and masks", async t => {
     const { db, server } = await pointData(t);
     const doc = state("kpi", [{ ...coords[0], fn: "max" }, { ...coords[2], fn: "median" }, { id: "ir8", fn: "count" }],
@@ -92,7 +106,7 @@ test("field, role, numeric and aggregation errors retain their authored paths", 
     }
 });
 
-test("query and saved report boundaries validate point labels, series and types before binding", async t => {
+test("query and saved report boundaries validate point roles and axis titles before binding", async t => {
     const { server } = await pointData(t);
     const request = (route, method, payload) => server.handleRequest("/api/reports/" + route, { method, body: JSON.stringify(payload) });
     const valid = state("scatter", coords.slice(0, 2));
@@ -100,9 +114,9 @@ test("query and saved report boundaries validate point labels, series and types 
     assert.equal(created.status, 201);
     const { id } = await created.json();
     const original = structuredClone(server.savedReports.reports.get(id));
-    for (const field of ["label", "series", "type"]) {
+    for (const [field, invalid] of [["label", 42], ["series", 42], ["type", 42], ["labelAxisTitle", {}], ["valueAxisTitle", []]]) {
         const doc = structuredClone(valid);
-        doc.tables.view.composables[0][field] = 42;
+        doc.tables.view.composables[0][field] = invalid;
         for (const result of [await request("points/query", "POST", doc),
             await request("points/saved", "POST", { title: "Invalid", state: doc }),
             await request(String(id), "PUT", { title: "Invalid", isDefault: true, state: doc })]) {
