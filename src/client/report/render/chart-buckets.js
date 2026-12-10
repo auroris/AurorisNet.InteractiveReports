@@ -29,13 +29,16 @@ function adjacent(date, unit, weekStart, direction) {
     return movePeriod(date, "month", direction * months);
 }
 
+/** Empty buckets contain zero for additive metrics and a gap for other aggregates. */
+export const emptyBucketValue = fn => ["count", "countdistinct", "count_distinct", "sum"].includes(fn?.toLowerCase()) ? 0 : null;
+
 /**
  * Inserts missing civil buckets between returned label/value pairs, retaining blank and duplicate
  * labels. An explicit non-label sort or an over-limit sequence keeps the original points intact.
  */
 export function fillBuckets(points, unit, weekStart, fn, maxPoints, sortBy = "label") {
     if (sortBy !== "label") return { points, reason: "sort" };
-    const value = ["count", "countdistinct", "count_distinct", "sum"].includes(fn?.toLowerCase()) ? 0 : null;
+    const value = emptyBucketValue(fn);
     const filled = [];
     let previous, direction, inserted = 0;
     for (const point of points) {

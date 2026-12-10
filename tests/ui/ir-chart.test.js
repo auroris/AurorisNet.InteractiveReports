@@ -19,6 +19,7 @@ function Option(text = "", value = "", defaultSelected = false, selected = false
 Object.assign(globalThis, {
     window,
     document: window.document,
+    getComputedStyle: window.getComputedStyle.bind(window),
     HTMLElement: window.HTMLElement,
     ShadowRoot: window.ShadowRoot,
     customElements: window.customElements,
@@ -321,13 +322,13 @@ test("the chart canvas and data table share bucket labels, scalar masks and boun
     const render = () => {
         const data = renderChartView(w, container, { renderChart: (_, dataset) => dataset });
         const cells = [...container.querySelectorAll("tbody tr")].map(r => [...r.children].map(td => td.textContent));
-        assert.deepEqual(cells, data.labels.map((label, i) => [label, data.displayValues[i] ?? ""]));
+        assert.deepEqual(cells, data.labels.map((label, i) => [label, data.datasets[0].displayValues[i] ?? ""]));
         return data;
     };
     let data = render();
     assert.deepEqual(data.labels, ["Dec 2025", "Jan 2026", "Feb 2026"]);
-    assert.deepEqual(data.displayValues, ["9007199254740993.25", "0.00", "9.00"]);
-    assert.equal(data.values[1], 0);
+    assert.deepEqual(data.datasets[0].displayValues, ["9007199254740993.25", "0.00", "9.00"]);
+    assert.equal(data.datasets[0].values[1], 0);
     assert.match(container.querySelector("canvas").getAttribute("aria-label"), /3 data points/);
     const nodes = w.doc.tables.chart.composables;
     nodes.find(n => n.kind === "formats").formats.START = { mask: "yyyy-mm-dd" };
@@ -339,8 +340,8 @@ test("the chart canvas and data table share bucket labels, scalar masks and boun
     w.lastResult.rows.reverse();
     data = render();
     assert.deepEqual(data.labels, ["2026-02-01", "2026-01-01", "2025-12-01"]);
-    assert.equal(data.values[1], null);
-    assert.equal(data.displayValues[1], null);
+    assert.equal(data.datasets[0].values[1], null);
+    assert.equal(data.datasets[0].displayValues[1], null);
     w.schema.limits.maxChartPoints = 2;
     assert.equal(render().labels.length, 2);
     assert.match(container.querySelector("p").textContent, /limit of 2 points/);
@@ -373,4 +374,203 @@ test("masked buckets retain early years, skipped civil days and the report's wal
     assert.deepEqual(labels(["2011-12-29T15:43:17-10:00", "2011-12-31"]), [
         "2011-12-29 15:43:17 Thursday", "2011-12-30 00:00:00 Friday", "2011-12-31 00:00:00 Saturday",
     ]);
+});
+
+test("series matrices retain typed label and series identity, input label order, and palette slots across subset filters", t => {
+    const canvas = window.HTMLCanvasElement.prototype;
+    t.mock.method(canvas, "getContext", () => ({}));
+    const container = document.createElement("div");
+    const chart = { kind: "chart", type: "line", label: "L", series: "S", values: [{ id: "ir4", fn: "sum", col: "N" }] };
+    const w = { doc: reportState({}, chart, { formats: { S: { mask: "0" }, L: { mask: "0" }, ir4: { mask: "0.00" } },
+        sorts: [{ col: "ir4", dir: "desc" }] }), schema: { limits: { maxChartSeries: 3 } },
+        lastResult: { columns: [{ name: "ir4", type: "number" }, { name: "s", type: "number" }, { name: "l", type: "number" }],
+            rows: [{ l: 2.2, s: 10.2, ir4: "9007199254740993.25" }, { l: 2.1, s: -1, ir4: 7 },
+                { l: "2.100", s: "10.10", ir4: 6 }, { l: "2.20", s: 10.1, ir4: 5 }, { l: 2.1, s: "10.20", ir4: null }] } };
+    const render = () => renderChartView(w, container, { renderChart: (_, spec) => spec });
+    let data = render();
+    const cells = selector => [...container.querySelectorAll(selector)].map(tr => [...tr.children].map(td => td.textContent));
+    assert.deepEqual(cells("thead tr"), [["l", "-1", "10", "10"]]);
+    assert.deepEqual(cells("tbody tr"), [["2", "", "5.00", "9007199254740993.25"], ["2", "7.00", "6.00", ""]]);
+    assert.deepEqual(data.datasets.map(d => d.slot), [0, 1, 2]);
+    assert.match(container.querySelector("canvas").getAttribute("aria-label"), /L and S.*5 data points/);
+    w.lastResult.rows = w.lastResult.rows.filter(row => row.s > 0).reverse();
+    data = render();
+    assert.deepEqual(data.datasets.map(d => [d.label, d.slot]), [["10", 1], ["10", 2]]);
+    assert.deepEqual(data.datasets.map(d => d.displayValues), [["6.00", "5.00"], [null, "9007199254740993.25"]]);
+    w.lastResult.rows.push({ l: 2.1, s: 25, ir4: 3 });
+    assert.deepEqual(render().datasets.map(d => d.slot), [1, 2, 0]);
+    w.lastResult.rows = [
+        { l: "9007199254740992", s: "9007199254740992", ir4: 1 },
+        { l: "9007199254740993", s: "9007199254740993", ir4: 2 },
+        { l: "9007199254740992.00", s: "9007199254740993.0", ir4: 3 },
+    ];
+    data = render();
+    assert.deepEqual(data.labels, ["9007199254740992", "9007199254740993"]);
+    assert.deepEqual(data.datasets.map(d => [d.label, d.values]), [
+        ["9007199254740992", [1, null]], ["9007199254740993", [3, 2]],
+    ]);
+});
+
+test("a label × metric table uses each metric id's exact presentation and fills date gaps per aggregation", t => {
+    t.mock.method(window.HTMLCanvasElement.prototype, "getContext", () => ({}));
+    const chart = { kind: "chart", type: "area", stack: "stacked", label: "D", bucket: "month",
+        values: [{ id: "ir9", col: "N", fn: "avg" }, { id: "ir2", col: "N", fn: "sum" }] };
+    const w = { doc: reportState({}, chart, { labels: { ir2: "Total", ir9: "Average" },
+        formats: { ir9: { mask: "0.00" }, ir2: { mask: "0" } } }), lastResult: {
+            columns: [{ name: "ir2", type: "number" }, { name: "D", type: "date" }, { name: "ir9", type: "number" }],
+            rows: [{ D: "2026-01-01", ir2: 100, ir9: "9.125" }, { D: "2026-03-01", ir2: 50, ir9: "4.50" }] } };
+    const container = document.createElement("div");
+    const spec = renderChartView(w, container, { renderChart: (_, data) => data });
+    assert.equal(spec.stacked, true);
+    assert.deepEqual([...container.querySelectorAll("th")].map(th => th.textContent), ["D", "Average", "Total"]);
+    assert.deepEqual([...container.querySelectorAll("tbody tr")].map(tr => [...tr.children].map(td => td.textContent)), [
+        ["Jan 2026", "9.13", "100"], ["Feb 2026", "", "0"], ["Mar 2026", "4.50", "50"],
+    ]);
+    assert.deepEqual(spec.datasets.map(d => d.values), [[9.125, null, 4.5], [100, 0, 50]]);
+    let preview;
+    renderChartView(w, container, { renderChart: () => null }, count => { preview = count; });
+    assert.equal(preview, 6);
+    assert.equal(container.querySelector("table"), null);
+});
+
+test("series date gaps respect the total result-row cap", t => {
+    t.mock.method(window.HTMLCanvasElement.prototype, "getContext", () => ({}));
+    const chart = { kind: "chart", type: "line", label: "D", bucket: "month", series: "S", values: [{ id: "ir1", fn: "count" }] };
+    const w = { doc: reportState({}, chart), schema: { limits: { maxChartPoints: 6 } },
+        lastResult: { columns: [{ name: "D", type: "date" }, { name: "S", type: "text" }, { name: "ir1", type: "number" }],
+            rows: ["2026-01-01", "2026-03-01"].flatMap(D => ["A", "B"].map(S => ({ D, S, ir1: 1 }))) } };
+    const container = document.createElement("div");
+    const render = () => renderChartView(w, container, { renderChart: (_, spec) => spec });
+    assert.deepEqual(render().datasets.map(d => d.values), [[1, 0, 1], [1, 0, 1]]);
+    w.schema.limits.maxChartPoints = 5;
+    assert.deepEqual(render().datasets.map(d => d.values), [[1, 1], [1, 1]]);
+    assert.match(container.querySelector("p").textContent, /limit of 5/);
+});
+
+test("metric controls keep keyboard focus on a surviving row and on the eighth added row", async t => {
+    const w = document.body.appendChild(document.createElement("div"));
+    w.attachShadow({ mode: "open" });
+    t.after(() => w.remove());
+    const columns = [{ name: "N", type: "number" }, { name: "L", type: "text" }];
+    w.schema = { columns, features: ["chart"], visualizationPreview: "manual",
+        capabilities: { chartAggregateFunctions: { number: ["count", "sum"], text: ["count"] } } };
+    w.doc = reportState({}, { kind: "chart", type: "line", label: "L", values: [{ id: "ir1", col: "N", fn: "sum" }] });
+    w.doc.tables.base.schema = columns;
+    w.t = (key, values) => translate("en", key, values);
+    openViewDialog(w, "chart");
+    const dialog = w.shadowRoot.querySelector('[role="dialog"]');
+    const button = label => [...dialog.querySelectorAll("button")].find(b => b.textContent === label);
+    await chooseField(dialog, "Series", "N");
+    assert.equal(button("Add value"), undefined);
+    assert.ok(![...field(dialog, "Function").querySelectorAll("option")].some(o => o.value === ""));
+    await chooseType(dialog, "Pie");
+    await chooseField(dialog, "Label", "N");
+    await chooseField(dialog, "Label", "L");
+    await chooseType(dialog, "Line");
+    assert.equal(field(dialog, "Series").querySelector("select").value, "N");
+    await chooseField(dialog, "Series", "");
+    button("Add value").click(); await tick();
+    assert.equal(field(dialog, "Series"), undefined);
+    button("Remove value 2").focus();
+    button("Remove value 2").click(); await tick();
+    assert.equal(w.shadowRoot.activeElement, dialog.querySelector("fieldset select"));
+    for (let n = 2; n <= 8; n++) {
+        button("Add value").focus();
+        button("Add value").click(); await tick();
+    }
+    assert.equal(button("Add value"), undefined);
+    assert.equal(w.shadowRoot.activeElement, dialog.querySelectorAll("fieldset")[7].querySelector("select"));
+    assert.equal(field(dialog, "Stacking"), undefined);
+    await chooseType(dialog, "Area");
+    assert.ok(field(dialog, "Stacking"));
+    await chooseType(dialog, "Donut");
+    assert.equal(dialog.querySelectorAll("fieldset").length, 1);
+    assert.equal(field(dialog, "Stacking"), undefined);
+    dialog.querySelector(".ir-dialog-x").click();
+});
+
+test("mixed numeric and SQLite text keys retain raw text, exact unsafe integers and distinct nulls", t => {
+    t.mock.method(window.HTMLCanvasElement.prototype, "getContext", () => ({}));
+    const chart = { kind: "chart", type: "line", label: "L", series: "S", values: [{ id: "ir1", fn: "count" }] };
+    const w = { doc: reportState({}, chart), lastResult: { columns: [
+        { name: "L", type: "number" }, { name: "S", type: "number" }, { name: "ir1", type: "number" }], rows: [
+        { L: "1000000000000000128", S: null, ir1: 1 },
+        { L: Number("1000000000000000128"), S: "Pending", ir1: 2 },
+        { L: "Pending", S: Number("1000000000000000128"), ir1: 3 },
+        { L: null, S: "1000000000000000128", ir1: 4 },
+        { L: 1e21, S: "1000000000000000000000", ir1: 5 },
+        { L: "1000000000000000000000", S: "Pending", ir1: 6 },
+        { L: null, S: 1e21, ir1: 7 },
+    ] } };
+    const spec = renderChartView(w, document.createElement("div"), { renderChart: (_, data) => data });
+    assert.deepEqual(spec.labels, ["1000000000000000128", "Pending", "(blank)", "1000000000000000000000"]);
+    assert.deepEqual(spec.datasets.map(d => [d.label, d.values]), [
+        ["(blank)", [1, null, null, null]], ["1000000000000000128", [null, 3, 4, null]],
+        ["1000000000000000000000", [null, null, 7, 5]], ["Pending", [2, null, null, 6]],
+    ]);
+});
+
+test("sparse date series fill interior pairs only and roll back all virtual points when the limit is reached", t => {
+    t.mock.method(window.HTMLCanvasElement.prototype, "getContext", () => ({}));
+    const chart = { kind: "chart", type: "line", label: "D", bucket: "month", series: "S", values: [{ id: "ir1", col: "N", fn: "sum" }] };
+    const w = { doc: reportState({}, chart), schema: { limits: { maxChartPoints: 6 } }, lastResult: {
+        columns: [{ name: "D", type: "date" }, { name: "S", type: "text" }, { name: "ir1", type: "number" }],
+        rows: [{ D: "2026-01-01T00:00:00", S: "A", ir1: 1 }, { D: "2026-02-01T00:00:00", S: "B", ir1: 2 },
+            { D: "2026-04-01T00:00:00", S: "A", ir1: null }] } };
+    const container = document.createElement("div");
+    const render = () => renderChartView(w, container, { renderChart: (_, spec) => spec });
+    assert.deepEqual(render().datasets.map(d => d.values), [[1, 0, 0, null], [null, 2, null, null]]);
+    assert.match(container.querySelector("canvas").getAttribute("aria-label"), /5 data points/);
+    w.lastResult.rows.reverse();
+    chart.values[0].fn = "avg";
+    assert.deepEqual(render().datasets.map(d => d.values), [[null, null, null, 1], [null, null, 2, null]]);
+    w.schema.limits.maxChartPoints = 4;
+    chart.values[0].fn = "sum";
+    assert.deepEqual(render().datasets.map(d => d.values), [[null, null, 1], [null, 2, null]]);
+    assert.match(container.querySelector("p").textContent, /limit of 4/);
+});
+
+test("Chart.js draws stable colors and dashes, an informational legend, stacked axes and a donut cutout", async t => {
+    const { renderChart } = await import("../../src/client/chart/render.js");
+    t.mock.method(window.HTMLCanvasElement.prototype, "getContext", function () {
+        return new Proxy({ canvas: this, measureText: () => ({ width: 10 }) }, {
+            get: (target, key) => key in target ? target[key] : () => {},
+        });
+    });
+    const view = { kind: "chart", type: "Line", label: "L", series: "S", values: [{ id: "ir1", fn: "count" }] };
+    const w = { doc: reportState({}, view), lastResult: { columns: [{ name: "L", type: "text" }, { name: "S", type: "text" },
+        { name: "ir1", type: "number" }], rows: ["B", "A"].map(S => ({ L: "x", S, ir1: 2 })) } };
+    const container = document.createElement("div");
+    const charts = [];
+    t.after(() => charts.forEach(chart => chart.destroy()));
+    const draw = () => {
+        const chart = renderChartView(w, container, { renderChart }, () => {});
+        charts.push(chart);
+        return chart;
+    };
+    let chart = draw();
+    const styles = chart.legend.legendItems.map(item => [item.text, item.strokeStyle, item.lineDash]);
+    assert.equal(chart.options.plugins.legend.display, true);
+    assert.equal(chart.options.plugins.legend.onClick, null);
+    assert.notDeepEqual(styles[0].slice(1), styles[1].slice(1));
+    assert.notDeepEqual(styles[0][2], styles[1][2]);
+    w.lastResult.rows.pop();
+    chart = draw();
+    assert.equal(chart.options.plugins.legend.display, false);
+    assert.deepEqual([chart.data.datasets[0].label, chart.data.datasets[0].borderColor, chart.data.datasets[0].borderDash], styles[1]);
+    w.lastResult.rows.push({ L: "x", S: "A", ir1: 2 });
+    view.type = "Area"; view.stack = "Stacked";
+    chart = draw();
+    assert.equal(chart.options.scales.x.stacked, true);
+    assert.equal(chart.options.scales.y.stacked, true);
+    assert.equal(chart.data.datasets[1].fill, "stack");
+    view.type = "Bar"; view.orientation = "Horizontal";
+    assert.equal(draw().options.indexAxis, "y");
+    delete view.series; delete view.stack; delete view.orientation;
+    view.type = "Pie"; view.hole = true;
+    chart = draw();
+    assert.equal(chart.config.type, "pie");
+    assert.equal(chart.options.cutout, "50%");
+    assert.match(container.querySelector("canvas").getAttribute("aria-label"), /Donut chart/);
+    assert.equal(typeof chart.options.plugins.legend.onClick, "function");
 });

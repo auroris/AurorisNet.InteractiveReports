@@ -13,16 +13,17 @@ test("all gallery type switches retain applicable roles and restore hidden draft
     const doc = reportState({}, original);
     const draft = { ...draftFrom("chart", original, columns), start: "DATE", title: "TITLE" };
     assert.equal(draft.type, "column");
-    for (const from of ["bar", "column", "line", "area", "pie", "calendar"]) {
-        for (const to of ["bar", "column", "line", "area", "pie", "calendar"]) {
+    for (const from of ["bar", "column", "line", "area", "pie", "donut", "calendar"]) {
+        for (const to of ["bar", "column", "line", "area", "pie", "donut", "calendar"]) {
             const before = switchType(draft, from);
             const after = switchType(before, to);
             const shape = shapeFrom(doc, after, original, columns);
             if (to === "calendar") assert.deepEqual(shape, { kind: "calendar", start: "DATE", title: "TITLE", layout: "month", weekStart: "sunday" });
             else {
-                assert.equal(shape.type, to === "column" ? "bar" : to);
+                assert.equal(shape.type, to === "column" ? "bar" : to === "donut" ? "pie" : to);
                 assert.equal(shape.orientation, to === "bar" ? "horizontal" : to === "column" ? "vertical" : undefined);
-                assert.equal(shape.labelAxisTitle, to === "pie" ? undefined : "Period");
+                assert.equal(shape.labelAxisTitle, ["pie", "donut"].includes(to) ? undefined : "Period");
+                assert.equal(shape.hole, to === "donut" ? true : undefined);
                 assert.equal(shape.label, "DATE");
                 assert.equal(shape.weekStart, "sunday");
                 assert.deepEqual(shape.values, [{ id: "ir7", col: "AMOUNT", fn: "sum" }]);
@@ -41,8 +42,8 @@ test("required roles and validation messages use the edited composable's exact d
     const path = "tables.chart2.composables[3]";
     const errors = { [path + ".values[0].col"]: ["column"], [path + ".values[0]"]: ["metric"],
         [path + ".sort.by"]: ["sort"], "tables.chart.composables[3].label": ["other table"], [path + ".values[1].fn"]: ["other metric"] };
-    assert.deepEqual(fieldMessages(errors, path, "col"), ["column", "metric"]);
-    assert.deepEqual(fieldMessages(errors, path, "fn"), ["metric"]);
+    assert.deepEqual(fieldMessages(errors, path, "values[0].col"), ["column", "metric"]);
+    assert.deepEqual(fieldMessages(errors, path, "values[0].fn"), ["metric"]);
     assert.deepEqual(fieldMessages(errors, path, "sort.by"), ["sort"]);
     assert.deepEqual(fieldMessages(errors, path, "label"), []);
 });
@@ -72,7 +73,9 @@ test("editing the first metric cannot claim an unchanged trailing metric's id or
     const doc = reportState({}, shape, { labels: { ir7: "Revenue", ir9: "Average" },
         formats: { ir7: { mask: "000" }, ir9: { mask: "0.00" } } });
     const target = { location: { tableId: "chart", composableIndex: 0, composable: shape } };
-    writeView(doc, { ...draftFrom("chart", shape, columns), fn: "avg" }, target, columns);
+    const draft = draftFrom("chart", shape, columns);
+    draft.values[0].fn = "avg";
+    writeView(doc, draft, target, columns);
     const [edited, labels, formats] = doc.tables.chart.composables;
     assert.equal(edited.values[0].fn, "avg");
     assert.ok(!["ir7", "ir9"].includes(edited.values[0].id));
@@ -80,4 +83,52 @@ test("editing the first metric cannot claim an unchanged trailing metric's id or
     assert.notEqual(edited.values[1], shape.values[1]);
     assert.deepEqual(labels.labels, { ir9: "Average" });
     assert.deepEqual(formats.formats, { ir9: { mask: "0.00" } });
+});
+
+test("adding a metric preserves the first id and presentation; removing an earlier duplicate preserves the survivor", () => {
+    const doc = reportState({}, original, { labels: { ir7: "Revenue" }, formats: { ir7: { mask: "$0.00" } },
+        sorts: [{ col: "ir7", dir: "desc" }] });
+    const write = draft => writeView(doc, draft, { location: { tableId: "chart", composableIndex: 0,
+        composable: doc.tables.chart.composables[0] } }, columns);
+    const nodes = doc.tables.chart.composables;
+    const draft = draftFrom("chart", original, columns);
+    draft.values.push({ col: "AMOUNT", fn: "sum" });
+    write(draft);
+    const [first, second] = nodes[0].values;
+    assert.equal(first.id, "ir7");
+    assert.notEqual(second.id, first.id);
+    assert.equal(nodes.find(n => n.kind === "labels").labels.ir7, "Revenue");
+    assert.equal(nodes.find(n => n.kind === "formats").formats.ir7.mask, "$0.00");
+    assert.equal(nodes.find(n => n.kind === "sort").sorts[0].col, "ir7");
+    nodes.find(n => n.kind === "labels").labels[second.id] = "Other revenue";
+    const edit = draftFrom("chart", nodes[0], columns);
+    edit.values.shift();
+    write(edit);
+    assert.deepEqual(nodes[0].values, [second]);
+    assert.deepEqual(nodes.find(n => n.kind === "labels").labels, { [second.id]: "Other revenue" });
+});
+
+test("chart drafts keep hidden series, stacking, metrics and sorting and serialize only compatible fields", () => {
+    const doc = reportState({}, original);
+    const draft = { ...draftFrom("chart", original, columns), series: "TITLE", stack: "stacked", sortBy: "value" };
+    draft.values[0].fn = "";
+    const build = type => shapeFrom(doc, switchType(draft, type), original, columns);
+    assert.equal(build("area").stack, "stacked");
+    assert.equal(build("line").stack, undefined);
+    assert.equal(build("line").series, "TITLE");
+    assert.equal(build("line").values[0].fn, "count");
+    assert.equal(build("line").sort.by, "label");
+    assert.equal(build("donut").series, undefined);
+    assert.equal(build("donut").sort.by, "value");
+    assert.equal(build("donut").values[0].fn, undefined);
+    assert.equal(build("donut").hole, true);
+    assert.equal(draftFrom("chart", build("donut"), columns).type, "donut");
+    draft.series = "";
+    draft.values.push({ col: "AMOUNT", fn: "avg" });
+    assert.equal(build("pie").values.length, 1);
+    assert.equal(build("area").values.length, 2);
+    const path = "tables.chart.composables[0]";
+    const errors = { [path + ".values[1].fn"]: ["second function"], [path + ".values[1]"]: ["second metric"] };
+    assert.deepEqual(fieldMessages(errors, path, "values[1].fn"), ["second function", "second metric"]);
+    assert.deepEqual(fieldMessages(errors, path, "values[0].fn"), []);
 });

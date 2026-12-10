@@ -10,6 +10,7 @@ export const entries = [
     { id: "line", labelKey: "builder.line", icon: "m1 12 5-6 3 2 5-6 1 1-6 7-3-2-4 5z", available: chart },
     { id: "area", labelKey: "builder.area", icon: "m1 12 5-6 3 2 6-6v12H1z", available: chart },
     { id: "pie", labelKey: "builder.pie", icon: "M8 1v7h7a7 7 0 1 1-7-7z M10 1a6 6 0 0 1 5 5h-5z", available: chart },
+    { id: "donut", labelKey: "builder.donut", icon: "M8 1a7 7 0 1 1 0 14A7 7 0 0 1 8 1zm0 4a3 3 0 1 0 0 6 3 3 0 0 0 0-6z", available: chart },
     { id: "calendar", labelKey: "calendar.label", icon: "M1 3h14v12H1z M3 6v7h10V6z M4 1h2v3H4z M10 1h2v3h-2z",
         available: (w, columns) => featureEnabled(w, "calendar") && columns.some(c => c.type === "date") },
 ];
