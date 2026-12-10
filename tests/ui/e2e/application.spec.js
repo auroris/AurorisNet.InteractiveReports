@@ -428,7 +428,7 @@ test("configures an aggregate chart and returns to the data grid", async ({ page
     await page.getByRole("button", { name: "Chart", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Visualize" });
     await expect(dialog.getByRole("radio", { name: "Column", exact: true })).toBeChecked();
-    await expect(dialog.getByLabel("Label", { exact: true })).toHaveValue("STATUS");
+    await expect(dialog.getByRole("combobox", { name: "Label", exact: true })).toHaveValue("STATUS");
     await dialog.getByText("More options", { exact: true }).click();
     const orientation = dialog.getByRole("combobox", { name: "Orientation", exact: true });
     await dialog.getByRole("radio", { name: "Pie", exact: true }).click();
@@ -566,7 +566,7 @@ test("a saved report retains its configured tables and reopens the same chart", 
     const applyConfiguredChart = async () => {
         await page.getByRole("button", { name: "Chart", exact: true }).click();
         const editor = page.getByRole("dialog", { name: "Visualize" });
-        await expect(editor.getByLabel("Label", { exact: true })).toHaveValue("STATUS");
+        await expect(editor.getByRole("combobox", { name: "Label", exact: true })).toHaveValue("STATUS");
         return runAndWaitForQuery(page, () => editor.getByRole("button", { name: "Apply", exact: true }).click());
     };
 
