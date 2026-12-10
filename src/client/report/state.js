@@ -96,13 +96,22 @@ const semanticTableSignature = table => {
 };
 
 /** Compares parameter maps and periods without depending on field order or a decimal's spelling. */
-function sameParameterValues(left, right) {
+export function sameParameterValues(left, right) {
     if (left === right) return true;
     if (parameterNumberText(left) || parameterNumberText(right)) return equalParameterNumbers(left, right);
     if (!left || !right || typeof left !== "object" || typeof right !== "object") return false;
     const keys = Object.keys(left);
     return keys.length === Object.keys(right).length
         && keys.every(key => Object.hasOwn(right, key) && sameParameterValues(left[key], right[key]));
+}
+
+/** Projects the source's values onto this report's declarations, restoring defaults for absent names. */
+export function projectParameters(specs, source) {
+    const supplied = new Map(Object.entries(source ?? {}).map(([name, value]) => [name.toLowerCase(), value]));
+    return Object.fromEntries((specs ?? []).map(spec => {
+        const key = spec.name.toLowerCase();
+        return [spec.name, cloneReportJson(supplied.has(key) ? supplied.get(key) : spec.default ?? null)];
+    }));
 }
 
 // Protocol contract: null cached schemas for changed table definitions and every table

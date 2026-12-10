@@ -12,7 +12,7 @@ import { loadWhoami } from "../core/identity.js";
 import { resolveLocale, translate } from "../core/localization.js";
 import { unmountWithin } from "../core/preact-mount.js";
 import { closeWidgetOverlays, createWidgetRoot, disposeWidget, setHostStyleSheet } from "../core/widget.js";
-import { applyFeatureChrome, buildSkeleton } from "./skeleton.js";
+import { applyFeatureChrome, buildSkeleton, refreshDownloadButton } from "./skeleton.js";
 import { canonicalControlName, featureEnabled } from "./schema.js";
 import {
     activeShapeLocation,
@@ -21,6 +21,8 @@ import {
     normalizeReportState,
     resolveView,
     selectView,
+    projectParameters,
+    sameParameterValues,
     serializeReportState,
 } from "./state.js";
 import { loadSavedList, refreshSavedSelect } from "./saved.js";
@@ -131,6 +133,8 @@ class ReportController {
         const suffix = suffixIndex < 0 ? "" : base.slice(suffixIndex);
         return (/\/reports$/i.test(path) ? path.replace(/reports$/i, "download") : "/api/download") + suffix;
     }
+    get downloadOnly() { return this.hasAttribute("download-only"); }
+    get parameterSource() { return this.getAttribute("parameter-source")?.trim() ?? null; }
     get locale() { return resolveLocale(this.host); }
     getAttribute(name) { return this.host.getAttribute(name); }
     hasAttribute(name) { return this.host.hasAttribute(name); }
@@ -203,10 +207,9 @@ class ReportController {
      */
     disconnectedCallback() {
         ++this._seq;
+        this._detachParameterSource?.();
+        this.beginStateTransition();
         this.disposeSurface();
-        this.cancelCoalescedQueries();
-        this._abort?.abort();
-        this._abort = null;
         this.destroyChart();
     }
     /**
@@ -316,6 +319,9 @@ class ReportController {
      * Side effects: invalidates state transitions and clears report data and saved/search selections.
      */
     resetReportContext() {
+        this._detachParameterSource?.();
+        this._detachParameterSource = null;
+        this._sharedParameters = null;
         this.cancelCoalescedQueries();
         this._stateRevision++;
         this.calendarAnchor = null;
@@ -384,13 +390,15 @@ class ReportController {
         try {
             this._declarativeControls = controlList(this.host.getAttribute("controls"));
             pageSize(this.host.getAttribute("initial-page-size"));
-            const identity = await loadWhoami(this.base);
-            if (seq !== this._seq) return;
-            this.whoami = identity.whoami;
-            if (identity.error)
-                this.notify(this.t("report.identityUnknown", {
-                    message: errorText(identity.error, null, this),
-                }), "warn");
+            if (!this.downloadOnly) {
+                const identity = await loadWhoami(this.base);
+                if (seq !== this._seq) return;
+                this.whoami = identity.whoami;
+                if (identity.error)
+                    this.notify(this.t("report.identityUnknown", {
+                        message: errorText(identity.error, null, this),
+                    }), "warn");
+            }
             await this.activateReport(requested, seq);
         } catch (err) {
             if (err.name !== "AbortError" && seq === this._seq) this.showError(err);
@@ -415,8 +423,10 @@ class ReportController {
         this._abort = null;
         this.resetReportContext();
         this._activeDefinitionName = name;
-        this.clearReportView();
-        refreshSavedSelect(this);
+        if (!this.downloadOnly) {
+            this.clearReportView();
+            refreshSavedSelect(this);
+        }
         const finishBusy = this.beginBusy();
         const requestId = ++this._requestId;
         const revision = this._stateRevision;
@@ -444,6 +454,8 @@ class ReportController {
                     return api(this.definitionUrl("default"));
                 }
             };
+            if (this.downloadOnly || this.parameterSource !== null)
+                return await this.activateParameterMode(seq, initial, size, requestedSaved ? loadRequested : null);
             const loadSchema = async () => {
                 const schema = await api(this.definitionUrl("schema"));
                 if (seq !== this._seq || !this.isCurrentStateTransition(revision)) return;
@@ -483,6 +495,85 @@ class ReportController {
         } finally {
             finishBusy();
         }
+    }
+
+    /** Loads the schema without hydrating a report that is waiting for shared inputs or is export-only. */
+    async activateParameterMode(seq, initial, size, loadSaved) {
+        const sourceId = this.parameterSource;
+        let firstSaved = this.downloadOnly ? null : loadSaved;
+        const synchronize = async () => {
+            if (!this.schema || !this._sharedParameters) return;
+            if (firstSaved) {
+                const read = firstSaved;
+                firstSaved = null;
+                const revision = this.beginStateTransition();
+                try {
+                    const loaded = await read();
+                    if (!this.isCurrentStateTransition(revision)) return;
+                    this.currentSaved = loaded.summary;
+                    refreshSavedSelect(this);
+                    await this.acceptLoadedResult(loaded.result, { source: "saved-report", requestId: ++this._requestId, revision });
+                } catch (error) {
+                    if (!this.isCurrentStateTransition(revision)) return;
+                    this.doc ??= this.normalize(initial);
+                    this.showError(error);
+                }
+                return;
+            }
+            // A newer source snapshot will be used when the named saved document arrives.
+            if (!this.doc) return;
+            if (this.downloadOnly) {
+                const next = copyReportDocument(this.doc);
+                this.setSharedParameters(next);
+                invalidateChangedSchemas(this.doc, next);
+                this.doc = next;
+                refreshDownloadButton(this);
+            } else {
+                await this.applyOrBanner(doc => this.setSharedParameters(doc), { source: this.lastResult ? "refresh" : "initial" });
+            }
+        };
+        if (sourceId !== null) {
+            const source = this.ownerDocument.getElementById(sourceId);
+            if (!source || source === this.host || source.localName !== "interactive-report") {
+                this.showError(new Error(this.t("parameters.sourceMissing", { id: sourceId })));
+            } else {
+                const receive = event => {
+                    if (seq !== this._seq || this._initQueued || event.composedPath()[0] !== source) return;
+                    this._sharedParameters = cloneReportJson(event.detail);
+                    void synchronize();
+                };
+                source.addEventListener("ir-parameters", receive);
+                this._detachParameterSource = () => source.removeEventListener("ir-parameters", receive);
+                const controller = controllers.get(source);
+                const accepted = controller?.lastResult?.document;
+                if (accepted && !controller._initQueued && controller.schema?.parameters?.length)
+                    this._sharedParameters = cloneReportJson({ parameters: accepted.parameters, asOf: accepted.asOf });
+            }
+        }
+        const [schema] = await Promise.all([api(this.definitionUrl("schema")), this.downloadOnly ? null : loadSavedList(this)]);
+        if (seq !== this._seq) return false;
+        this.schema = schema;
+        validateEditProjection(this);
+        if (!firstSaved) {
+            this.doc = this.normalize(initial);
+            if (size != null) this.doc.page.size = size;
+            if (this.downloadOnly && sourceId === null && schema.parameters?.length) {
+                this.doc.parameters ??= {};
+                const names = new Set(Object.keys(this.doc.parameters).map(name => name.toLowerCase()));
+                for (const spec of schema.parameters)
+                    if (!names.has(spec.name.toLowerCase())) this.doc.parameters[spec.name] = cloneReportJson(spec.default ?? null);
+            }
+        }
+        if (sourceId === null && schema.parameters?.length) renderParameters(this, this.els.parameters);
+        this.refreshEmbedding();
+        if (sourceId !== null) await synchronize();
+        return seq === this._seq;
+    }
+
+    /** Applies the latest source values using the follower's declared names and defaults. */
+    setSharedParameters(doc) {
+        doc.parameters = projectParameters(this.schema.parameters, this._sharedParameters.parameters);
+        doc.asOf = this._sharedParameters.asOf;
     }
 
     // State-document plumbing keeps the server protocol boundary explicit: normalize data on
@@ -580,6 +671,7 @@ class ReportController {
 
         const prev = this.doc;
         const next = this.normalize(copyReportDocument(document), { resetPageIndex: false });
+        if (this.parameterSource !== null && this._sharedParameters) this.setSharedParameters(next);
         invalidateChangedSchemas(prev, next);
         const transition = this.beginStateTransition();
         this.doc = next;
@@ -677,6 +769,7 @@ class ReportController {
     /** Repaint host-owned presentation without replacing the query document. */
     refreshEmbedding() {
         if (!this.els) return;
+        if (this.els.downloadWrap) { refreshDownloadButton(this); return; }
         const title = this.host.getAttribute("report-title");
         this.els.heading.hidden = title === null;
         this.els.heading.textContent = title || this.schema?.title || this.definitionName || "";
@@ -739,7 +832,7 @@ class ReportController {
      * Side effects: closes stale menus/dialogs and refreshes chrome and result controls.
      */
     refreshControlSurface() {
-        if (!this.els) return;
+        if (!this.els || this.els.downloadWrap) return;
         this.closeTransients();
         if (this.schema) applyFeatureChrome(this);
         if (this.doc) renderChips(this, this.els.chips);
@@ -813,7 +906,7 @@ class ReportController {
             const response = await this.submitQuery(this.serialize(), source, ctrl.signal, requestId);
             if (!response) return;
             const { result, submitted } = response;
-            if (ctrl !== this._abort) return;
+            if (ctrl !== this._abort || this._initQueued) return;
             // Edits that arrived during the flight live in the working document. Render this
             // validated result so the user sees progress, but do not adopt its document; the
             // follow-up query will replace the result.
@@ -834,7 +927,9 @@ class ReportController {
 
     /** Sends a detached document through the cancelable host hook and the ordinary query endpoint. */
     async submitQuery(document, source, signal, requestId) {
+        if (this.downloadOnly || (this.parameterSource !== null && !this._sharedParameters)) return;
         const detail = { document: copyReportDocument(document), source, requestId, signal };
+        if (this.parameterSource !== null && this._sharedParameters) this.setSharedParameters(detail.document);
         if (modeOf(document) === "calendar") detail.document.range = calendarRange(this, document);
         const EventType = this.ownerDocument?.defaultView?.CustomEvent ?? globalThis.CustomEvent;
         if (!this.dispatchEvent(new EventType("ir-before-query", {
@@ -863,12 +958,17 @@ class ReportController {
 
     /** Loads the current visible period when a saved calendar arrives with an unbounded hydration result. */
     async acceptLoadedResult(result, options) {
-        if (modeOf(result.document) !== "calendar" || result.document.range) {
+        const shared = this.parameterSource !== null && this._sharedParameters;
+        if (!shared && (modeOf(result.document) !== "calendar" || result.document.range)) {
             this.acceptResult(result, options);
             return;
         }
         const previous = this.doc;
         this.doc = cloneReportJson(result.document);
+        if (shared) {
+            this.setSharedParameters(this.doc);
+            invalidateChangedSchemas(result.document, this.doc);
+        }
         const priorAnchor = this.calendarAnchor;
         this.calendarAnchor = null;
         let accepted;
@@ -892,6 +992,7 @@ class ReportController {
      */
     acceptResult(result, { submitted = null, source, requestId, revision, coalesced = false }) {
         const accepted = result.document;
+        const previous = this.lastResult?.document;
         if (!coalesced) {
             this.doc = cloneReportJson(accepted);
             this.els.search.value = this.doc.search ?? "";
@@ -899,13 +1000,18 @@ class ReportController {
         this.lastResult = result;
         this.commitLastGood(accepted, revision);
         this.clearError();
-        if (this.schema.parameters?.length) renderParameters(this, this.els.parameters);
+        if (this.parameterSource === null && this.schema.parameters?.length) renderParameters(this, this.els.parameters);
         renderChips(this, this.els.chips);
         this.renderView();
         renderPager(this, this.els.pager);
         this.renderIgnored(result.ignored);
         this.refreshViewButtons();
         const EventType = this.ownerDocument?.defaultView?.CustomEvent ?? globalThis.CustomEvent;
+        if (this.schema.parameters?.length && (!previous || previous.asOf !== accepted.asOf
+            || !sameParameterValues(previous.parameters, accepted.parameters))) {
+            this.dispatchEvent(new EventType("ir-parameters", { bubbles: true, composed: true,
+                detail: cloneReportJson({ parameters: accepted.parameters, asOf: accepted.asOf }) }));
+        }
         const detached = copyReportResult(result);
         this.dispatchEvent(new EventType("ir-query-complete", {
             bubbles: true,
@@ -1007,6 +1113,7 @@ class ReportController {
      * Side effects: installs the edited state, invalidates affected schema caches, performs a query, and restores validated state if the current transition fails. A user edit joins any in-flight query instead of aborting it.
      */
     async apply(mutate, { resetPage = true, source = "user" } = {}) {
+        if (this.parameterSource !== null && (!this._sharedParameters || !this.doc)) return;
         const prev = this.doc;
         const next = cloneReportJson(this.doc);
         mutate(next);
@@ -1025,6 +1132,14 @@ class ReportController {
 
     /** Applies the bar's validated values and requests a fresh cutoff for the report. */
     applyParameters(values) {
+        if (this.downloadOnly) {
+            const next = { ...this.doc, parameters: cloneReportJson(values) };
+            delete next.asOf;
+            this.doc = invalidateChangedSchemas(this.doc, copyReportDocument(next));
+            this.clearError();
+            renderParameters(this, this.els.parameters);
+            return;
+        }
         return this.applyOrBanner(doc => {
             doc.parameters = values;
             delete doc.asOf;
@@ -1256,6 +1371,7 @@ class ReportController {
  * The custom element deliberately exposes only host configuration and supported integration APIs.
  *
  * @fires ir-before-query Cancelable query-transform event with a detached document.
+ * @fires ir-parameters Resolved parameters and cutoff from a successful query when either changed.
  * @fires ir-query-complete Observational event after a current result is adopted and rendered.
  * @fires ir-action Application action event emitted by an action-format cell.
  * @fires ir-edit Cancelable event emitted by the definition's edit pencil with `{ url, row }`; preventing it cancels navigation.
@@ -1264,7 +1380,7 @@ class ReportController {
 export class InteractiveReportElement extends HTMLElement {
     static observedAttributes = [
         "report", "saved-report", "api-base", "lang", "disabled", "stylesheet", "theme",
-        "report-title", "empty-message", "controls", "initial-page-size",
+        "report-title", "empty-message", "controls", "initial-page-size", "parameter-source", "download-only",
     ];
 
     constructor() {

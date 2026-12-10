@@ -126,6 +126,6 @@ function ParameterBar({ w }) {
 
 /** Mounts or updates the parameter group above the toolbar when the schema declares reader inputs. */
 export function renderParameters(w, container) {
-    container.hidden = !!w.parameterSource || !w.schema?.parameters?.length;
+    container.hidden = w.parameterSource != null || !w.schema?.parameters?.length;
     mount(w, container, container.hidden ? null : h(ParameterBar, { w }));
 }

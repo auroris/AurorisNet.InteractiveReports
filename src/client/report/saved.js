@@ -142,6 +142,7 @@ function removeSavedSummary(w, id) {
  * Side effects: retrieves one hydrated result, changes saved selection and working state, and may restore state or display an error.
  */
 export async function loadSavedById(w, id) {
+    if (w.downloadOnly || (w.parameterSource != null && !w._sharedParameters)) return;
     const transition = w.beginStateTransition();
     const requestId = ++w._requestId;
     const finishBusy = w.beginBusy();

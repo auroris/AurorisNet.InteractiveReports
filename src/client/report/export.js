@@ -10,7 +10,7 @@ import { downloadButton as styles } from "../.generated/styles.js";
 /** A download-only follower also needs its source's first accepted parameter snapshot. */
 function canExport(w) {
     return w.definitionName && w.schema && w.doc
-        && (w.lastResult || w.downloadOnly && (!w.parameterSource || w._sharedParameters));
+        && (w.lastResult || w.downloadOnly && (w.parameterSource == null || w._sharedParameters));
 }
 
 /** Requests a CSV from the current document and saves it only when it contains the full result. */
@@ -70,6 +70,7 @@ function invalidState(message) {
 export async function retrieveExport(w, format = "csv", { signal } = {}) {
     format = String(format ?? "").trim().toLowerCase();
     if (!format) throw new TypeError("Export format must not be empty.");
+    if (w.downloadOnly && format !== "csv") throw new TypeError("Download-only reports export CSV.");
     if (!canExport(w))
         throw invalidState("The report must finish loading before it can be exported.");
 

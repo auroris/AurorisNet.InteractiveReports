@@ -464,6 +464,25 @@ test("a missing parameter source shows a localized error and never executes the 
     assert.ok(!requests.some(url => /\/(query|default)$/.test(url)));
 });
 
+test("empty and whitespace source ids leave a schema-loaded CSV follower unavailable", async t => {
+    await import("../../src/InteractiveReport.Client.Json/Ui/dist/ir.js");
+    const schema = { ...schemaFor(reportState(), [{ name: "region", type: "text", label: "Region" }]), title: "Orders CSV" };
+    const requests = [];
+    t.mock.method(globalThis, "fetch", async url => { requests.push(String(url)); return json(schema); });
+    for (const id of ["", "   "]) {
+        const report = newParameterReport(t, "missing", { "parameter-source": id, "download-only": "" });
+        document.body.append(report);
+        const button = () => report.shadowRoot?.querySelector("button");
+        await until(() => button()?.textContent === schema.title);
+        assert.equal(button().disabled, true);
+        assert.match(report.shadowRoot.querySelector("[role=alert]").textContent, /source.*was not found/i);
+        assert.equal(report.shadowRoot.querySelector('[part~="parameters"]'), null);
+        await assert.rejects(report.getExport("csv"), { name: "InvalidStateError" });
+    }
+    assert.equal(requests.length, 2);
+    assert.ok(requests.every(url => url.endsWith("/schema")));
+});
+
 test("a standalone CSV element applies its own defaults, edits and presets without a report query", async t => {
     await import("../../src/InteractiveReport.Client.Json/Ui/dist/ir.js");
     const period = { from: "2026-02-01", to: "2026-02-28" };
@@ -493,6 +512,8 @@ test("a standalone CSV element applies its own defaults, edits and presets witho
     assert.equal(root.querySelector("table,[role=toolbar]"), null);
     assert.deepEqual(requests, ["/api/reports/export/schema"]);
     await assert.rejects(report.submitReportDocument(reportState()), { name: "InvalidStateError" });
+    await assert.rejects(report.getExport("html"), { name: "TypeError" });
+    assert.deepEqual(requests, ["/api/reports/export/schema"]);
     await report.getExport("csv");
     assert.deepEqual(exports.at(-1).parameters, { period, region: "NORTH" });
     const region = bar.querySelector('input[type="text"]');
