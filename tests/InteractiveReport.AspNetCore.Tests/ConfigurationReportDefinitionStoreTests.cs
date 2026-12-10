@@ -1026,7 +1026,27 @@ public sealed class ConfigurationReportDefinitionStoreTests
     [InlineData("SELECT ID FROM T ORDER BY ID;", true)]
     public void Top_level_order_by_detection_is_comment_and_string_aware(string sql, bool detected)
     {
-        Assert.Equal(detected, SqlTopLevelScanner.HasTopLevelOrderBy(sql));
+        Assert.Equal(detected, SqlTopLevelScanner.HasTopLevelOrderBy(sql, ReportDialect.SqlServer));
+    }
+
+    [Fact]
+    public async Task Order_by_lint_uses_the_resolved_postgres_dialect_for_arrays()
+    {
+        var definition = new ReportDefinition
+        {
+            DataSource = "Host=localhost",
+            Provider = "postgres",
+            Dialect = ReportDialect.SqlServer,
+            Sql = "SELECT ARRAY[']', 'order by'] AS items",
+        };
+        using var store = StoreWith(definition);
+        var snapshot = await store.Find("orders", TestContext.Current.CancellationToken);
+        Assert.Equal(ReportDialect.Postgres, snapshot!.Dialect);
+
+        definition.Sql += " ORDER BY items";
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(
+            async () => await store.Find("orders", TestContext.Current.CancellationToken));
+        Assert.Contains("must not end with ORDER BY", error.Message);
     }
 
     [Fact]

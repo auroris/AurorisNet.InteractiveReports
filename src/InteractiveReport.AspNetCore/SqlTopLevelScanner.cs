@@ -1,4 +1,5 @@
 using InteractiveReport.Core.Execution;
+using InteractiveReport.Core.Model;
 
 namespace InteractiveReport.AspNetCore;
 
@@ -16,13 +17,14 @@ internal static class SqlTopLevelScanner
     /// subqueries never matches, and a comment between ORDER and BY does not split the clause.
     /// </summary>
     /// <param name="sql">The configured SQL statement to inspect.</param>
+    /// <param name="dialect">The dialect resolved from the report's connection.</param>
     /// <returns><see langword="true"/> when the SQL contains a top-level ORDER BY clause; otherwise, <see langword="false"/>.</returns>
-    public static bool HasTopLevelOrderBy(string sql)
+    public static bool HasTopLevelOrderBy(string sql, ReportDialect dialect)
     {
         var depth = 0;
         var pendingOrder = false;
         var previousEnd = 0;
-        foreach (var (start, length) in SqlCodeScanner.CodeSpans(sql))
+        foreach (var (start, length) in SqlCodeScanner.CodeSpans(sql, dialect))
         {
             // The text skipped between two code spans is a comment, a string, or a quoted
             // identifier. A comment between ORDER and BY does not split the clause; anything

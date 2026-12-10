@@ -1874,7 +1874,7 @@ internal sealed class InteractiveReportServer(
     {
         ct.ThrowIfCancellationRequested();
         RowRestriction? restriction = null;
-        if (ReportSqlTemplate.RequiresRowRestriction(definition.Sql))
+        if (ReportSqlTemplate.RequiresRowRestriction(definition.Sql, definition.Dialect))
         {
             logging.Logger?.LogDebug("Resolving row access for report {Report} (traceId {TraceId})",
                 definition.Name, context.TraceIdentifier);

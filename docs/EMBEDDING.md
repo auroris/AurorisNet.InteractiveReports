@@ -23,7 +23,7 @@ The chart renderer, `ir-chart.js`, loads when a report or its **Visualize** prev
 | `report` | | Required. The report name. Changing it loads the other report. |
 | `parameter-source` | | The `id` of another report element in the same document. The follower uses that element's applied parameters and cutoff. |
 | `download-only` | | Boolean. Shows a CSV download button labelled by `report-title`, or by the report title when the attribute is empty or absent. |
-| `saved-report` | | Id of the saved report to open. A missing or hidden id opens the default with a warning. |
+| `saved-report` | | Id of the saved report to open in an interactive view. A missing or hidden id opens the default with a warning. |
 | `api-base` | `apiBase` | Prefix of the JSON routes, relative or absolute. Default: the folder above the module URL, so `/api/reports/ui/ir.js` gives `/api/reports`. |
 | `download-base` | `downloadBase` | Prefix of the download route. Default: `api-base` with a final `reports` segment replaced by `download`, otherwise `/api/download`. |
 | `report-title` | `reportTitle` | Shows a heading. An empty value uses the report's title. Without the attribute there is no heading. |
@@ -63,7 +63,7 @@ report.columnPresentation = { CUSTOMER: { label: "Customer name" } };
 document.querySelector("main").append(report);
 ```
 
-The first load uses `saved-report` when set, then `initialDocument`, then the report's default. An `initialDocument` is posted to the query route, and an invalid one shows an error. `initialPageSize` overrides the document's page size and is limited by the report's `maxPageSize`.
+An interactive view opens `saved-report` when set, then `initialDocument`, then the report's default. An `initialDocument` is posted to the query route, and an invalid one shows an error. `initialPageSize` overrides the document's page size and is limited by the report's `maxPageSize`.
 
 Changing the title, controls, empty message, column presentation or links updates the display without a query. A changed `initialDocument` or `initialPageSize` applies the next time the element loads a report. To replace the view of a running element, call `submitReportDocument`.
 
@@ -80,7 +80,7 @@ Give the summary report an `id` and reference it from each follower. The source 
                     download-only report-title="Download orders CSV"></interactive-report>
 ```
 
-A download-only report loads its schema and prepares its document for export. On its own it shows a parameter bar when the report has parameters. Apply records the choices for the download. As a follower it waits for the source's first choices and cutoff before enabling export. Its JavaScript export format is CSV. Selecting the button requests CSV and disables the button until the request finishes. A complete file is saved under the server's filename. If the row limit cuts the file, the status line explains why the download stopped.
+A download-only report loads just the schema. It builds the export from `initialDocument` when supplied, or from the definition defaults. To export a particular saved view in this mode, supply its document through `initialDocument`. On its own it shows a parameter bar when the report has parameters. Apply records the choices for the download. As a follower it waits for the source's first choices and cutoff before enabling export. Its JavaScript export format is CSV. Selecting the button requests CSV and disables the button until the request finishes. A complete file is saved under the server's filename. If the row limit cuts the file, the status line explains why the download stopped.
 
 The Workbench example groups the summary by status and shows matching individual orders in the second report. [Open the example source](../samples/Workbench/wwwroot/embedding.html).
 

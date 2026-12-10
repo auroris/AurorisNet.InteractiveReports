@@ -175,9 +175,16 @@ public sealed partial class ConfigurationReportDefinitionStore :
                 $"Report '{def.Name}'", def.DataSource, def.Provider);
             def.Connection = connectionName;
             def.Dialect = dialect;
-            return;
         }
-        def.Dialect = registry.ResolveDialect(def.Connection);
+        else
+        {
+            def.Dialect = registry.ResolveDialect(def.Connection);
+        }
+
+        // The base SELECT becomes a derived table. Scan it using the connection's SQL syntax.
+        if (SqlTopLevelScanner.HasTopLevelOrderBy(def.Sql, def.GetEffectiveDialect()))
+            throw new InvalidOperationException(
+                $"Report '{def.Name}': base query must not end with ORDER BY — sorting belongs to report state.");
     }
 
     /// <summary>
@@ -270,14 +277,6 @@ public sealed partial class ConfigurationReportDefinitionStore :
         if (!Enum.IsDefined(def.Consistency))
             throw new InvalidOperationException(
                 $"Report '{def.Name}': unknown consistency strategy '{def.Consistency}' (known: none, snapshot).");
-        // The base SELECT becomes a derived table; a trailing ORDER BY
-        // breaks that on SQL Server (APEX imposes the same rule). The scanner is comment-,
-        // string-, and quoted-identifier-aware, so 'order by' as data or documentation never
-        // trips this — only the real clause at parenthesis depth 0 does.
-        if (SqlTopLevelScanner.HasTopLevelOrderBy(def.Sql))
-            throw new InvalidOperationException(
-                $"Report '{def.Name}': base query must not end with ORDER BY — sorting belongs to report state.");
-
         if (def.ContextParams is not null)
         {
             foreach (var name in def.ContextParams.Keys)
