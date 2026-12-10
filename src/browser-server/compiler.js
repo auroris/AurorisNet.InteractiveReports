@@ -3,7 +3,7 @@
 // toolbar search, sorts, and terminal queries (page rows, count, aggregates, break totals, highlights).
 
 import { parseExpression } from "./expressions/parser.js";
-import { emitSqlite, escapeLikePattern } from "./expressions/emitter.js";
+import { emitSqlite, escapeLikePattern, expressionType } from "./expressions/emitter.js";
 import { prettify } from "./schema.js";
 
 /**
@@ -52,37 +52,59 @@ export function resolveReportState(defaults, requested, defaultPageSize = 50) {
     return state;
 }
 
+/** A path-specific calendar diagnostic safe to display alongside localized validation text. */
+export class CalendarValidationError extends Error {}
+
 /**
- * Finds a computed calendar column's result kind from its expression and input schema.
- * @param {object} node Parsed expression node.
- * @param {Array<object>} schema Available columns, including preceding computations.
- * @returns {string|null} The expression's result kind, or null for a null literal.
+ * Orders the contributing table's shape, computed dependencies and filters before calendar projection.
+ * @param {Array<object>} composables Authored operations in document order.
+ * @param {string[]} kinds Canonical kind for each composable.
+ * @param {string} tableId Owning table id for computed-column diagnostics.
+ * @returns {Array<object>} Operations over the relation feeding the calendar.
  */
-function expressionType(node, schema) {
-    switch (node.type) {
-        case "col": return schema.find(c => c.name.toUpperCase() === node.name.toUpperCase())?.type;
-        case "string": return "text";
-        case "null": return null;
-        case "case": return node.whens.map(w => expressionType(w.then, schema)).find(Boolean)
-            ?? (node.else ? expressionType(node.else, schema) : null);
-        case "null_test": case "between": return "bool";
-        case "unary": return node.op === "NOT" ? "bool" : "number";
-        case "binary":
-            if (node.op === "||") return "text";
-            if (["=", "<>", "<", ">", "<=", ">=", "AND", "OR"].includes(node.op)) return "bool";
-            if (node.op === "+" || node.op === "-") {
-                const left = expressionType(node.left, schema);
-                const right = expressionType(node.right, schema);
-                if ((left === "date") !== (right === "date")) return "date";
-            }
-            return "number";
-        case "call":
-            if (["NOW", "TO_DATE", "DATE_TRUNC"].includes(node.name)) return "date";
-            if (["LOWER", "UPPER", "TRIM", "CONCAT", "SUBSTR", "TO_STRING"].includes(node.name)) return "text";
-            if (["CONTAINS", "STARTS_WITH", "ENDS_WITH", "WILDCARD_MATCH", "IN_LIST"].includes(node.name)) return "bool";
-            if (node.name === "COALESCE") return node.args.map(a => expressionType(a, schema)).find(Boolean);
+function calendarOperations(composables, kinds, tableId) {
+    const pending = new Map();
+    for (const [i, comp] of composables.entries()) {
+        if (kinds[i] !== "compute") continue;
+        for (const [j, rule] of (comp.computed || []).entries()) {
+            if (rule.enabled === false) continue;
+            const id = rule.id.toUpperCase();
+            const path = `tables.${tableId}.composables[${i}].computed[${j}]`;
+            if (pending.has(id))
+                throw new CalendarValidationError(`${path}.id: duplicate computed column id '${rule.id}'`);
+            const references = new Set();
+            collectReferences(parseExpression(rule.expr), references);
+            pending.set(id, { rule, path, references });
+        }
     }
-    return "number";
+    const ordered = [];
+    const names = [...pending.keys()].sort();
+    while (pending.size) {
+        const next = names.find(id => pending.has(id)
+            && ![...pending.get(id).references].some(reference => pending.has(reference)));
+        if (next === undefined) {
+            const unresolved = names.filter(id => pending.has(id)).map(id => pending.get(id));
+            const ids = unresolved.map(entry => `'${entry.rule.id}'`).join(", ");
+            throw new CalendarValidationError(`${unresolved[0].path}.expr: computed column dependency cycle involves ${ids}`);
+        }
+        ordered.push(pending.get(next).rule);
+        pending.delete(next);
+    }
+    const shapes = ["group", "pivot", "chart"];
+    return [
+        ...composables.filter((_, i) => shapes.includes(kinds[i])),
+        { kind: "compute", computed: ordered },
+        ...composables.filter((_, i) => kinds[i] === "filter"),
+        ...composables.filter((_, i) => !shapes.includes(kinds[i]) && !["compute", "filter", "calendar"].includes(kinds[i])),
+    ];
+}
+
+/** Collects column references from a parsed expression, including CASE branches and function arguments. */
+function collectReferences(node, references) {
+    if (node.type === "col") references.add(node.name.toUpperCase());
+    for (const value of Object.values(node)) {
+        if (value !== null && typeof value === "object") collectReferences(value, references);
+    }
 }
 
 /**
@@ -204,23 +226,21 @@ export class ComposableCompiler {
         if (calendarIndex >= 0) {
             const path = `tables.${tableId}.composables`;
             const duplicate = kinds.indexOf("calendar", calendarIndex + 1);
-            if (duplicate >= 0) throw new Error(`${path}[${duplicate}]: a table may contain at most one calendar`);
-            if (hasShape) throw new Error(`${path}[${calendarIndex}]: a calendar cannot share a table with a shape`);
+            if (duplicate >= 0) throw new CalendarValidationError(`${path}[${duplicate}]: a table may contain at most one calendar`);
+            if (hasShape) throw new CalendarValidationError(`${path}[${calendarIndex}]: a calendar cannot share a table with a shape`);
             for (const [i, kind] of kinds.entries()) {
                 if (["select", "sort", "break", "aggregate", "highlight"].includes(kind))
-                    throw new Error(`${path}[${i}]: a calendar table cannot contain '${kind}'`);
+                    throw new CalendarValidationError(`${path}[${i}]: a calendar table cannot contain '${kind}'`);
             }
         }
-        // Calendar roles and filters can refer to computed columns regardless of declaration order.
-        const operations = calendarIndex < 0 ? composables : [
-            ...composables.filter((_, i) => kinds[i] === "compute"),
-            ...composables.filter((_, i) => kinds[i] !== "compute" && kinds[i] !== "calendar"),
-        ];
+        const activeCalendar = document.tables[document.activeTable]?.composables?.some(
+            c => String(c.kind).trim().toLowerCase() === "calendar");
+        const operations = activeCalendar ? calendarOperations(composables, kinds, tableId) : composables;
         for (const composable of operations) await this.applyComposable(relation, composable);
         if (calendarIndex >= 0 && tableId === document.activeTable) {
             const spec = composables[calendarIndex];
             const path = `tables.${tableId}.composables[${calendarIndex}]`;
-            const invalid = (field, message) => { throw new Error(`${path}.${field}: ${message}`); };
+            const invalid = (field, message) => { throw new CalendarValidationError(`${path}.${field}: ${message}`); };
             const column = (field, required) => {
                 const name = spec[field];
                 if (name == null && !required) return null;
@@ -291,7 +311,7 @@ export class ComposableCompiler {
                 for (const rule of rules) {
                     if (rule.enabled === false) continue;
                     const ast = parseExpression(rule.expr);
-                    const { sql: exprSql, bindings: exprBindings } = emitSqlite(ast, rel.physicalColumns);
+                    const { sql: exprSql, bindings: exprBindings } = emitSqlite(ast, rel.physicalColumns, rel.schema);
                     const compAlias = this.nextCol("__irc_comp_");
                     const relAlias = this.nextRel();
 
@@ -315,7 +335,7 @@ export class ComposableCompiler {
                 for (const filter of filters) {
                     if (filter.enabled === false) continue;
                     const ast = parseExpression(filter.expr);
-                    const { sql: filterSql, bindings: filterBindings } = emitSqlite(ast, rel.physicalColumns);
+                    const { sql: filterSql, bindings: filterBindings } = emitSqlite(ast, rel.physicalColumns, rel.schema);
                     const relAlias = this.nextRel();
 
                     rel.querySql = `SELECT * FROM (${rel.querySql}) AS ${relAlias} WHERE (${filterSql})`;

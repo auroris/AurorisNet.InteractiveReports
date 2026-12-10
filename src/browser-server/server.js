@@ -2,6 +2,7 @@
 // Coordinates report definitions, schema discovery, relational compilation,
 // query execution, ephemeral saved-report storage, and Web API / Fetch request handling.
 
+import { CalendarValidationError } from "./compiler.js";
 import { discoverSchema } from "./schema.js";
 import { executeReport, executeLov, exportCsv } from "./executor.js";
 import { renderCsvTable } from "./presentation.js";
@@ -439,6 +440,8 @@ export class InteractiveReportServer {
         } catch (err) {
             // Error documents carry the protocol's codes and a sanitized description, as the C#
             // server's do; a stack trace belongs in the console, not in the report banner.
+            if (err instanceof CalendarValidationError)
+                return errorResponse(400, "IR-1201", "Report state failed validation", "One or more report settings are invalid.", err.message);
             if (err instanceof HtmlExportLimitError)
                 return errorResponse(422, "IR-1102", "Export limit exceeded", "Narrow the report filters and try again.", err.message);
             if (err instanceof SavedReportTitleConflictError)

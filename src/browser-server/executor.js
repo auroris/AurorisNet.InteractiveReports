@@ -1,7 +1,7 @@
 // Executes compiled report queries on SQLite WASM, evaluates highlights,
 // computes subtotals and aggregates, shapes ReportResult, and handles LOV / CSV export.
 
-import { ComposableCompiler, resolveReportState, buildAggregateSql } from "./compiler.js";
+import { CalendarValidationError, ComposableCompiler, resolveReportState, buildAggregateSql } from "./compiler.js";
 import { escapeLikePattern, emitSqlite } from "./expressions/emitter.js";
 import { parseExpression } from "./expressions/parser.js";
 
@@ -38,13 +38,13 @@ export async function executeReport(db, definition, requestedState, discoveredSc
                     ? new Date(`${value}T00:00:00Z`) : null;
                 if (!date || !Number.isFinite(date.valueOf()) || value.startsWith("0000")
                     || date.toISOString().slice(0, 10) !== value)
-                    throw new Error(`range.${key}: ${key} must be a date in YYYY-MM-DD form`);
+                    throw new CalendarValidationError(`range.${key}: ${key} must be a date in YYYY-MM-DD form`);
                 return date;
             };
             const from = civilDate("from");
             const to = civilDate("to");
-            if (to <= from) throw new Error("range.to: to must be later than from");
-            if ((to - from) / 86400000 > 400) throw new Error("range.to: range cannot exceed 400 days");
+            if (to <= from) throw new CalendarValidationError("range.to: to must be later than from");
+            if ((to - from) / 86400000 > 400) throw new CalendarValidationError("range.to: range cannot exceed 400 days");
             let last = start;
             if (relation.calendar.end) {
                 const end = field(relation.calendar.end);
@@ -85,7 +85,7 @@ export async function executeReport(db, definition, requestedState, discoveredSc
     activeHighlights.forEach((hl, idx) => {
         try {
             const ast = parseExpression(hl.expr);
-            const { sql, bindings } = emitSqlite(ast, relation.physicalColumns);
+            const { sql, bindings } = emitSqlite(ast, relation.physicalColumns, relation.schema);
             const markerName = `__irh_${idx}`;
             highlightMarkers.push(`(CASE WHEN ${sql} THEN 1 ELSE 0 END) AS "${markerName}"`);
             highlightBindings.push(...bindings);

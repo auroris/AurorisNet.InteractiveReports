@@ -36,11 +36,46 @@ export function convertDateFormat(format) {
         .replace(/SS/g, "%S");
 }
 
+/**
+ * Finds the result kind of a computed expression from its input schema.
+ * @param {object} node Parsed expression node.
+ * @param {Array<object>} schema Available columns, including preceding computations.
+ * @returns {string|null} The expression's result kind, or null for a null literal.
+ */
+export function expressionType(node, schema) {
+    switch (node.type) {
+        case "col": return schema.find(c => c.name.toUpperCase() === node.name.toUpperCase())?.type;
+        case "string": return "text";
+        case "null": return null;
+        case "case": return node.whens.map(w => expressionType(w.then, schema)).find(Boolean)
+            ?? (node.else ? expressionType(node.else, schema) : null);
+        case "null_test": case "between": return "bool";
+        case "unary": return node.op === "NOT" ? "bool" : "number";
+        case "binary":
+            if (node.op === "||") return "text";
+            if (["=", "<>", "<", ">", "<=", ">=", "AND", "OR"].includes(node.op)) return "bool";
+            if (node.op === "+" || node.op === "-") {
+                const left = expressionType(node.left, schema);
+                const right = expressionType(node.right, schema);
+                if (left === "date" && right !== "date") return "date";
+            }
+            return "number";
+        case "call":
+            if (["NOW", "TO_DATE", "DATE_TRUNC"].includes(node.name)) return "date";
+            if (["LOWER", "UPPER", "TRIM", "CONCAT", "SUBSTR", "TO_STRING"].includes(node.name)) return "text";
+            if (["CONTAINS", "STARTS_WITH", "ENDS_WITH", "WILDCARD_MATCH", "IN_LIST"].includes(node.name)) return "bool";
+            if (node.name === "COALESCE") return node.args.map(a => expressionType(a, schema)).find(Boolean);
+    }
+    return "number";
+}
+
 export class SqliteExprEmitter {
     /**
      * @param {Record<string, string>} [physicalColumns=null] - Mapping of uppercase logical column names to physical SQL aliases
+     * @param {Array<object>} [schema] Input columns with their portable kinds.
      */
-    constructor(physicalColumns = null) {
+    constructor(physicalColumns = null, schema = []) {
+        this.schema = schema;
         this.physical = physicalColumns || {};
         this.bindings = [];
     }
@@ -83,6 +118,25 @@ export class SqliteExprEmitter {
                 const left = this.emit(ast.left);
                 const right = this.emit(ast.right);
                 const op = ast.op.toUpperCase();
+                if (op === "+" || op === "-") {
+                    const lhs = expressionType(ast.left, this.schema);
+                    const rhs = expressionType(ast.right, this.schema);
+                    const position = ast.pos + 1;
+                    if (lhs === "date" && rhs === "date")
+                        throw new ExprError(op === "-"
+                            ? `date - date is not supported at position ${position}`
+                            : `two dates cannot be added at position ${position}`);
+                    if (rhs === "date")
+                        throw new ExprError(`the date goes on the left of '${op}' (number ${op} date is not supported) at position ${position}`);
+                    if (lhs === "date") {
+                        if (rhs && rhs !== "number")
+                            throw new ExprError(`date ${op} offset must be a number of whole days (got ${rhs}) at position ${position}`);
+                        if (ast.right.type === "number" && !Number.isInteger(ast.right.value))
+                            throw new ExprError(`date offsets are whole calendar days (got ${ast.right.value}) at position ${position}`);
+                        const offset = op === "-" ? `-(${right})` : right;
+                        return `datetime(${left}, (${offset}) || ' days')`;
+                    }
+                }
                 return `(${left} ${op} ${right})`;
             }
             case "null_test": {
@@ -253,10 +307,11 @@ export class SqliteExprEmitter {
  *
  * @param {object} ast
  * @param {Record<string, string>} [physicalColumns=null]
+ * @param {Array<object>} [schema] Input columns with their portable kinds.
  * @returns {{ sql: string, bindings: Array<unknown> }}
  */
-export function emitSqlite(ast, physicalColumns = null) {
-    const emitter = new SqliteExprEmitter(physicalColumns);
+export function emitSqlite(ast, physicalColumns = null, schema = []) {
+    const emitter = new SqliteExprEmitter(physicalColumns, schema);
     const sql = emitter.emit(ast);
     return { sql, bindings: emitter.bindings };
 }

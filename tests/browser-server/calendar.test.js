@@ -72,6 +72,37 @@ test("calendar roles bind to computed columns before the calendar filters run", 
     assert.deepEqual(result.rows.map(r => r.ir2), ["OVERLAP", "ABSENT END"]);
 });
 
+test("forward references and date offsets produce the calendar range edges", async () => {
+    const { server, calendar, state } = await events();
+    state.search = null;
+    calendar.start = "ir1";
+    delete calendar.end;
+    state.tables.source = { from: "definition", composables: [
+        { kind: "compute", computed: [{ id: "ir2", expr: "ir3 - 1" }] },
+        { kind: "compute", computed: [{ id: "ir3", expr: "TO_DATE(start_date) + 1" }] },
+    ] };
+    state.tables.events.from = "source";
+    state.tables.events.composables.push(
+        { kind: "compute", computed: [{ id: "ir1", expr: "ir4 + 1" }] },
+        { kind: "compute", computed: [{ id: "ir4", expr: "ir2" }] });
+    state.range = { from: "2026-01-11", to: "2026-01-12" };
+    const result = await server.query("events", state);
+    assert.deepEqual(result.rows.map(r => [r.id, r.ir1]), [
+        [3, "2026-01-11 00:00:00"], [2, "2026-01-11 00:00:00"],
+    ]);
+    assert.equal(result.totalRows, 2);
+});
+
+test("calendar validation responses retain the document path alongside localized errors", async () => {
+    const { server, state } = await events();
+    state.range.to = state.range.from;
+    const response = await server.handleRequest("/api/reports/events/query", { method: "POST", body: state });
+    assert.equal(response.status, 400);
+    const error = await response.json();
+    assert.equal(error.code, "IR-1201");
+    assert.equal(error.details, "range.to: to must be later than from");
+});
+
 test("calendar column, setting and composable errors identify their document paths", async () => {
     const { server, definition, calendar, state } = await events();
     const cases = [
