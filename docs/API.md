@@ -177,6 +177,8 @@ Calendar downloads ignore the visible date range and use `maxRows`. CSV and HTML
 
 `maxCalendarEvents` caps the events returned by a calendar query. The default is 2,000 and the allowed range is 1–10,000. The result includes the full matching count in `totalRows`.
 
+`visualizationPreview` controls when the visualization dialog previews a draft. The default, `"auto"`, updates the preview after the reader changes a field. With `"manual"`, the reader selects Preview to run it. The schema response includes the effective setting.
+
 `consistency: "snapshot"` runs every statement of one request in one snapshot: a `SNAPSHOT` transaction on SQL Server, a read-only transaction on Oracle, `REPEATABLE READ` on PostgreSQL and a read transaction on SQLite. The request fails when the database cannot provide the snapshot. On SQL Server that means `ALLOW_SNAPSHOT_ISOLATION` is off.
 
 ## Call the server from application code

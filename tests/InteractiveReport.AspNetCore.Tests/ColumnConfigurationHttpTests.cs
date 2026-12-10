@@ -58,6 +58,7 @@ public sealed class ColumnConfigurationHttpTests : IAsyncLifetime
             ["InteractiveReport:Reports:managed:Sql"] = "SELECT ID, LABEL, NOTES FROM IR_COLUMN_TEST",
             ["InteractiveReport:Reports:managed:Authorization:AllowAnonymous"] = "true",
             ["InteractiveReport:Reports:managed:Consistency"] = "snapshot",
+            ["InteractiveReport:Reports:managed:VisualizationPreview"] = "manual",
             // Lowercase placeholder on purpose: the schema payload canonicalizes it.
             ["InteractiveReport:Reports:managed:EditLink:UrlTemplate"] = "workbench:rows/{id}/edit",
             ["InteractiveReport:Reports:managed:EditLink:Label"] = "Edit row",
@@ -148,6 +149,15 @@ public sealed class ColumnConfigurationHttpTests : IAsyncLifetime
             .Single(c => c.GetProperty("kind").GetString() == "labels")
             .GetProperty("labels");
         Assert.Equal("Caption", labels.GetProperty("LABEL").GetString());
+    }
+
+    [Theory]
+    [InlineData("managed", "manual")]
+    [InlineData("broken", "auto")]
+    public async Task Schema_reports_the_effective_visualization_preview(string report, string expected)
+    {
+        var schema = await GetJson($"/api/reports/{report}/schema");
+        Assert.Equal(expected, schema.GetProperty("visualizationPreview").GetString());
     }
 
     [Fact]

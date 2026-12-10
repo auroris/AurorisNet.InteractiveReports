@@ -596,6 +596,7 @@ internal sealed class InteractiveReportServer(
                 // The resolved effective set, in canonical casing and order, so no client needs its
                 // own copy of the catalog to interpret it.
                 Features: ReportFeatures.Resolve(definition),
+                VisualizationPreview: definition.VisualizationPreview.ToString().ToLowerInvariant(),
                 Limits: new InteractiveReportLimits(
                     definition.DefaultPageSize,
                     definition.MaxPageSize,

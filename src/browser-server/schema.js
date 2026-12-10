@@ -107,6 +107,9 @@ export function discoverSchema(db, definition) {
         throw new Error(`Report definition '${definition?.name}' requires a 'sql' query.`);
     }
 
+    const { visualizationPreview = "auto" } = definition;
+    if (visualizationPreview !== "auto" && visualizationPreview !== "manual")
+        throw new Error(`Report '${definition.name}': visualizationPreview must be auto or manual.`);
     const maxCalendarEvents = definition.maxCalendarEvents ?? 2000;
     if (!Number.isInteger(maxCalendarEvents) || maxCalendarEvents < 1 || maxCalendarEvents > 10000)
         throw new Error(`Report '${definition.name}': maxCalendarEvents must be between 1 and 10000.`);
@@ -182,6 +185,7 @@ export function discoverSchema(db, definition) {
             chartAggregateFunctions: CHART_AGGREGATE_FUNCTIONS,
         },
         features: definition.features || ALL_FEATURES,
+        visualizationPreview,
         limits: {
             defaultPageSize: definition.defaultPageSize || 50,
             maxPageSize: definition.maxPageSize || 1000,

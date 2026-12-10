@@ -23,6 +23,21 @@ async function setupServer() {
     return { db, server };
 }
 
+test("the schema accepts automatic and manual visualization previews", async t => {
+    const { db, server } = await setupServer();
+    t.after(() => db.close());
+    assert.equal(server.getSchema("orders").visualizationPreview, "auto");
+    const definition = { name: "orders", sql: "SELECT ORDER_ID FROM ORDERS" };
+    for (const mode of ["manual", "auto"]) {
+        server.registerReport({ ...definition, visualizationPreview: mode });
+        assert.equal(server.getSchema("orders").visualizationPreview, mode);
+    }
+    for (const invalid of ["off", "1", 1, "auto,manual"]) {
+        server.registerReport({ ...definition, visualizationPreview: invalid });
+        assert.throws(() => server.getSchema("orders"), /visualizationPreview must be auto or manual/);
+    }
+});
+
 test("default page size is a validated request override, independent of stored defaults", async () => {
     const { server } = await setupServer();
     for (const query of ["0", "-1", "NaN", "1&pageSize=2", "2147483648"]) {

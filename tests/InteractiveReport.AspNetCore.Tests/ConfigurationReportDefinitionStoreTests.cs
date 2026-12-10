@@ -788,6 +788,29 @@ public sealed class ConfigurationReportDefinitionStoreTests
         Assert.Contains("none, snapshot", error.Message);
     }
 
+    [Theory]
+    [InlineData("off")]
+    [InlineData("1")]
+    [InlineData("auto,manual")]
+    public void Visualization_preview_rejects_invalid_configuration_values(string value)
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["visualizationPreview"] = value })
+            .Build();
+        var error = Assert.Throws<InvalidOperationException>(() => configuration.Get<ReportDefinition>());
+        Assert.Contains("visualizationPreview must be auto or manual", error.ToString());
+    }
+
+    [Fact]
+    public void Visualization_preview_validates_programmatic_definitions()
+    {
+        var definition = OrdersDefinition();
+        definition.Name = "orders";
+        definition.VisualizationPreview = (VisualizationPreviewMode)99;
+        var error = Assert.Throws<InvalidOperationException>(() => ConfigurationReportDefinitionStore.Validate(definition));
+        Assert.Contains("visualizationPreview must be auto or manual", error.Message);
+    }
+
     // ---- dataSource + derived dialect ----
 
     private static ConfigurationReportDefinitionStore StoreWith(

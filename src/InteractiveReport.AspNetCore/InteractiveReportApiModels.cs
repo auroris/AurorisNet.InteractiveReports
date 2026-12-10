@@ -159,6 +159,7 @@ public sealed record InteractiveReportSchema(
     ReportState DefaultState,
     InteractiveReportCapabilities Capabilities,
     IReadOnlyList<string> Features,
+    string VisualizationPreview,
     InteractiveReportLimits Limits,
     InteractiveReportAuthorizationHint Authorization);
 
