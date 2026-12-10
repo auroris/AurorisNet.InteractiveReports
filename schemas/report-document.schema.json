@@ -67,6 +67,12 @@
                 },
                 "required": ["from", "to"],
                 "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "description": "An unselected period. Both dates are empty.",
+                "properties": { "from": { "type": "null" }, "to": { "type": "null" } },
+                "additionalProperties": false
               }
             ]
           }
