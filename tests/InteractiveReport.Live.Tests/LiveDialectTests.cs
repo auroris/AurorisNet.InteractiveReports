@@ -891,17 +891,21 @@ public class LiveDialectTests
         var definition = live.Definition();
         definition.Name = $"live-report-period-{dialect}";
         definition.TimeZone = "America/Edmonton";
+        // An expanded 30-character name and a SQL keyword are both valid reader bindings.
+        const string period = "reportingPeriodForMonthlyOrder";
         definition.Parameters = new()
         {
-            ["period"] = new() { Type = ReportParameterType.Period, Label = "Period", Required = true },
+            [period] = new() { Type = ReportParameterType.Period, Label = "Period", Required = true },
+            ["select"] = new() { Type = ReportParameterType.Number, Label = "First order" },
         };
         var marker = dialect is ReportDialect.Oracle or ReportDialect.Oracle11g ? ":" : "@";
-        definition.Sql = $"SELECT ORDER_ID FROM IR_TEST_ORDERS WHERE ORDER_INSTANT >= {marker}periodStart "
-            + $"AND ORDER_INSTANT < {marker}periodEnd /* {marker}periodTo */";
+        definition.Sql = $"SELECT ORDER_ID FROM IR_TEST_ORDERS WHERE ORDER_INSTANT >= {marker}{period}Start "
+            + $"AND ORDER_INSTANT < {marker}{period}End AND ORDER_ID >= {marker}select /* {marker}{period}To */";
         var state = Doc();
         state.Parameters = new()
         {
-            ["period"] = JsonSerializer.SerializeToElement(new { from = "2026-02-08", to = "2026-02-28" }),
+            [period] = JsonSerializer.SerializeToElement(new { from = "2026-02-08", to = "2026-02-28" }),
+            ["select"] = JsonSerializer.SerializeToElement(5),
         };
         state.AsOf = "2026-02-19T12:00:00Z";
 
