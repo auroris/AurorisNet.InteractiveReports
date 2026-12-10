@@ -63,7 +63,10 @@ test("builds a weekly line chart and a calendar through the gallery and reloads 
         expect(result.document.tables[calendarTable].composables).toContainEqual(expect.objectContaining(calendar));
         expect(result.document.tables[chartTable].composables).toContainEqual(expect.objectContaining(chart));
         await expect(page.getByRole("region", { name: "Calendar", exact: true })).toBeVisible();
-        await waitForQuery(page, () => page.getByRole("button", { name: "Chart", exact: true }).click());
+        await page.getByRole("button", { name: "Chart", exact: true }).click();
+        await expect(gallery.getByRole("radio", { name: "Line", exact: true })).toBeChecked();
+        await waitForQuery(page, apply);
+        await expect(builder).toBeHidden();
         await expect(page.getByRole("img", { name: /Line chart/ })).toBeVisible();
     } finally {
         await deleteSavedState(request, saved);

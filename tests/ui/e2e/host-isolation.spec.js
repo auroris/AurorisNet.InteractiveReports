@@ -131,9 +131,12 @@ for (const hostFirst of [true, false]) {
         await expect(gallery.getByRole("radio", { name: "Calendar" })).toBeChecked();
         await gallery.getByRole("radio", { name: "Line" }).click();
         await expect(gallery.getByRole("radio", { name: "Line" })).toBeChecked();
+        await builder.getByRole("combobox", { name: "Label", exact: true }).selectOption("STATUS");
+        const preview = builder.getByRole("region", { name: "Preview" });
+        await expect(preview.getByRole("img", { name: /Line chart/ })).toBeVisible();
+        await expect(preview.getByText("View chart data")).toHaveCount(0);
         await gallery.getByRole("radio", { name: "Calendar" }).click();
         await expect(builder.getByLabel("Start date")).toHaveValue("ir1");
-        const preview = builder.getByRole("region", { name: "Preview" });
         await expect(preview.getByRole("status")).toContainText(/\d+ entr/i);
         // The existing dialog frame installs one Escape handler while open.
         expect(await finishWatch(builderWatch)).toEqual(["document.keydown"]);
