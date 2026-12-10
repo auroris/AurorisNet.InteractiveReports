@@ -165,8 +165,13 @@ internal sealed class ParameterConfiguration
         if (Kind(section) == JsonValueKind.Array)
             return JsonSerializer.SerializeToElement(section.GetChildren().Select(c => Value(c)));
         if (Original(section) is { } original) return original;
-        if (numeric && decimal.TryParse(section.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number))
-            return JsonSerializer.SerializeToElement(number);
+        if (numeric && section.Value is { } text && decimal.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var number))
+        {
+            // An environment or command-line override can carry more digits than CLR decimal retains.
+            // Keep its JSON token for schema/default echo; binding performs its own decimal-range check.
+            try { return JsonSerializer.Deserialize<JsonElement>(text); }
+            catch (JsonException) { return JsonSerializer.SerializeToElement(number); }
+        }
         return JsonSerializer.SerializeToElement(section.Value);
     }
 }

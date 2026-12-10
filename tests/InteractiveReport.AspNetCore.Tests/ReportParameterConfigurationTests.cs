@@ -54,6 +54,17 @@ public sealed class ReportParameterConfigurationTests
         return Read(new ConfigurationBuilder().AddJsonStream(stream));
     }
 
+    [Theory]
+    [InlineData("9007199254740993.12345678901234567890")]
+    [InlineData("0.000000000000000000000000000001")]
+    public void Flattened_numeric_override_retains_its_exact_wire_value(string token)
+    {
+        using var stream = Json("""{"amount":{"type":"number","label":"Amount","default":1}}""");
+        var definition = Read(new ConfigurationBuilder().AddJsonStream(stream).AddInMemoryCollection(
+            new Dictionary<string, string?> { ["InteractiveReport:Reports:orders:parameters:amount:default"] = token }));
+        Assert.Equal(token, definition.Parameters!["amount"].Default!.Value.GetRawText());
+    }
+
     private static MemoryStream Json(string parameters) => new(Encoding.UTF8.GetBytes(
         """{"InteractiveReport":{"Reports":{"orders":{"connection":"db","dialect":"Sqlite","sql":"SELECT 1","parameters":""" + parameters + "}}}}"));
 
