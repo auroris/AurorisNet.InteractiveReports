@@ -101,18 +101,27 @@ export function validateChartDeclarations(tables) {
                         throw new DocumentValidationError(`${path}.${field}`, `unknown chart field '${field}'`);
                 }
                 const type = typeof comp.type === "string" ? comp.type.toLowerCase() : "";
-                if (!["bar", "line", "area", "pie"].includes(type))
-                    throw new DocumentValidationError(`${path}.type`, `chart type must be 'bar', 'line', 'area', or 'pie', got '${comp.type ?? ""}'`);
+                if (!["bar", "line", "area", "pie", "scatter", "bubble", "kpi"].includes(type))
+                    throw new DocumentValidationError(`${path}.type`, `chart type must be 'bar', 'line', 'area', 'pie', 'scatter', 'bubble', or 'kpi', got '${comp.type ?? ""}'`);
+                const pointChart = type === "scatter" || type === "bubble";
+                if (pointChart || type === "kpi") {
+                    for (const field of ["bucket", "weekStart", "sort"])
+                        if (comp[field] != null) throw new DocumentValidationError(`${path}.${field}`, `${field} is not allowed on a ${type} chart`);
+                }
+                if (type === "kpi" && comp.label != null) throw new DocumentValidationError(`${path}.label`, "a kpi chart cannot have a label");
+                if (comp.label != null && typeof comp.label !== "string") throw new DocumentValidationError(`${path}.label`, "label must be a column name");
                 const count = Array.isArray(comp.values) ? comp.values.length : 0;
                 if (type === "pie" && count !== 1)
                     throw new DocumentValidationError(`${path}.values`, "a pie chart requires exactly one metric");
+                if (type === "scatter" && count !== 2) throw new DocumentValidationError(`${path}.values`, "a scatter chart requires exactly two metrics");
+                if (type === "bubble" && count !== 3) throw new DocumentValidationError(`${path}.values`, "a bubble chart requires exactly three metrics");
                 if (count < 1 || count > 8)
                     throw new DocumentValidationError(`${path}.values`, "a chart requires from 1 to 8 metrics");
                 if (comp.series != null && typeof comp.series !== "string")
                     throw new DocumentValidationError(`${path}.series`, "series must be a column name");
-                if (comp.series != null && type === "pie")
-                    throw new DocumentValidationError(`${path}.series`, "a pie chart cannot have a series");
-                if (comp.series != null && count !== 1)
+                if (comp.series != null && (type === "pie" || type === "kpi"))
+                    throw new DocumentValidationError(`${path}.series`, `a ${type} chart cannot have a series`);
+                if (comp.series != null && !pointChart && count !== 1)
                     throw new DocumentValidationError(`${path}.series`, "a series requires exactly one metric");
                 if (comp.stack != null && !["bar", "area"].includes(type))
                     throw new DocumentValidationError(`${path}.stack`, "stack requires a bar or area chart");
@@ -121,8 +130,8 @@ export function validateChartDeclarations(tables) {
                 if (comp.orientation != null && type !== "bar")
                     throw new DocumentValidationError(`${path}.orientation`, "orientation requires a bar chart");
                 for (const field of ["labelAxisTitle", "valueAxisTitle"])
-                    if (type === "pie" && comp[field] != null)
-                        throw new DocumentValidationError(`${path}.${field}`, "a pie chart cannot have an axis title");
+                    if ((type === "pie" || type === "kpi") && comp[field] != null)
+                        throw new DocumentValidationError(`${path}.${field}`, `a ${type} chart cannot have an axis title`);
                 if (comp.orientation != null && !["", "vertical", "horizontal"].includes(String(comp.orientation).toLowerCase()))
                     throw new DocumentValidationError(`${path}.orientation`, `chart orientation must be 'vertical' or 'horizontal', got '${comp.orientation}'`);
                 if (comp.hole != null && type !== "pie")
@@ -142,7 +151,11 @@ export function validateChartDeclarations(tables) {
                         throw new DocumentValidationError(`${metricPath}.fn`, "unknown chart aggregate function");
                     if (metric.col == null && metric.fn?.toLowerCase() !== "count")
                         throw new DocumentValidationError(`${metricPath}.col`, "a chart metric requires a column unless its function is count");
-                    if (metric.fn == null && (count !== 1 || comp.series != null))
+                    if (pointChart && comp.label == null && metric.fn != null)
+                        throw new DocumentValidationError(`${metricPath}.fn`, `a ${type} chart without a label requires each-row metrics`);
+                    if ((type === "kpi" || (pointChart && comp.label != null)) && metric.fn == null)
+                        throw new DocumentValidationError(`${metricPath}.fn`, `this ${type} chart requires an aggregate function for each metric`);
+                    if (!pointChart && metric.fn == null && (count !== 1 || comp.series != null))
                         throw new DocumentValidationError(`${metricPath}.fn`, "each metric requires an aggregate function with multiple metrics or a series");
                 }
             }
@@ -745,16 +758,17 @@ export class ComposableCompiler {
 
             case "chart": {
                 const source = name => typeof name === "string" && rel.schema.find(c => c.name.toUpperCase() === name.toUpperCase());
-                if (typeof comp.label !== "string" || !comp.label.trim())
+                const optionalLabel = ["scatter", "bubble", "kpi"].includes(comp.type.toLowerCase());
+                if (comp.label == null ? !optionalLabel : !comp.label.trim())
                     throw new DocumentValidationError(`${path}.label`, "a chart stage requires a label column");
                 const label = source(comp.label);
-                if (!label) throw new DocumentValidationError(`${path}.label`, `unknown chart label column '${comp.label}'`);
-                if (label.type === "other")
+                if (comp.label != null && !label) throw new DocumentValidationError(`${path}.label`, `unknown chart label column '${comp.label}'`);
+                if (label?.type === "other")
                     throw new DocumentValidationError(`${path}.label`, `other column '${label.name}' cannot label a chart (text, number, date, or bool required)`);
                 const series = source(comp.series);
                 if (comp.series != null && !series)
                     throw new DocumentValidationError(`${path}.series`, `unknown chart series column '${comp.series}'`);
-                if (series === label)
+                if (series && series === label)
                     throw new DocumentValidationError(`${path}.series`, "series must differ from the label");
                 if (series?.type === "other")
                     throw new DocumentValidationError(`${path}.series`, "series requires a text, number, date or bool column");
@@ -780,15 +794,14 @@ export class ComposableCompiler {
                     throw new DocumentValidationError(`${path}.weekStart`, "weekStart must be monday or sunday");
 
                 const physical = col => `"${rel.physicalColumns[col.name.toUpperCase()]}"`;
-                let labelSql = physical(label);
+                const dimensions = [label, series].filter(Boolean);
+                const groups = dimensions.map(physical);
                 if (comp.bucket) {
                     const alias = this.nextCol();
-                    const bucket = dateBucketSql(comp.bucket, labelSql, comp.weekStart);
+                    const bucket = dateBucketSql(comp.bucket, groups[0], comp.weekStart);
                     rel.querySql = `SELECT *, ${bucket} AS "${alias}" FROM (${rel.querySql}) AS ${this.nextRel()}`;
-                    labelSql = `"${alias}"`;
+                    groups[0] = `"${alias}"`;
                 }
-                const dimensions = series ? [label, series] : [label];
-                const groups = series ? [labelSql, physical(series)] : [labelSql];
                 const ranks = [];
                 const projections = [];
                 const output = [];
@@ -807,9 +820,9 @@ export class ComposableCompiler {
                     if (!input) expression = "COUNT(*)";
                     else if (!fn) expression = value;
                     else if (token === "median") {
-                        const partition = "PARTITION BY " + groups.join(", ");
+                        const partition = groups.length ? "PARTITION BY " + groups.join(", ") : "";
                         const rank = this.nextCol(), count = this.nextCol();
-                        ranks.push(`ROW_NUMBER() OVER (${partition} ORDER BY ${value} IS NULL, ${value}) AS "${rank}"`,
+                        ranks.push(`ROW_NUMBER() OVER (${partition ? partition + " " : ""}ORDER BY ${value} IS NULL, ${value}) AS "${rank}"`,
                             `COUNT(${value}) OVER (${partition}) AS "${count}"`);
                         expression = `AVG(CASE WHEN "${rank}" IN (("${count}" + 1) / 2, ("${count}" + 2) / 2) THEN ${value} END)`;
                     } else expression = buildAggregateSql(fn, value);
@@ -822,19 +835,19 @@ export class ComposableCompiler {
                 }
                 if (ranks.length)
                     rel.querySql = `SELECT *, ${ranks.join(", ")} FROM (${rel.querySql}) AS ${this.nextRel()}`;
-                const groupBy = metrics[0].fn ? " GROUP BY " + groups.join(", ") : "";
+                const groupBy = metrics[0].fn && groups.length ? " GROUP BY " + groups.join(", ") : "";
                 rel.querySql = `SELECT ${projections.join(", ")} FROM (${rel.querySql}) AS ${this.nextRel()}${groupBy}`;
                 rel.physicalColumns = aliases;
                 rel.schema = output;
                 rel.visibleColumns = null;
                 rel.chart = { path, type: comp.type.toLowerCase(), stacked: comp.stack === "stacked",
-                    label: label.name, series: series?.name, metrics: metrics.map(m => m.id) };
+                    label: label?.name, series: series?.name, metrics: metrics.map(m => m.id) };
 
                 const dir = sortDirection(comp.sort?.dir, `${path}.sort.dir`);
                 const by = String(comp.sort?.by ?? "label").toLowerCase();
                 if (by !== "value" && by !== "label")
                     throw new DocumentValidationError(`${path}.sort.by`, `chart sort must be by 'label' or 'value', got '${comp.sort.by}'`);
-                rel.chartSorts = by === "value"
+                rel.chartSorts = !label ? [] : by === "value"
                     ? [{ col: metrics[0].id, dir }, { col: label.name, dir: "asc" }]
                     : [{ col: label.name, dir }, ...(series ? [{ col: series.name, dir: "asc" }] : [])];
                 break;

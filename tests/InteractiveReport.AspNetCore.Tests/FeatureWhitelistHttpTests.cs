@@ -209,6 +209,41 @@ public sealed class FeatureWhitelistHttpTests : IAsyncLifetime
         Assert.DoesNotContain("<caption>Chart data</caption>", await derived.Content.ReadAsStringAsync(ct));
     }
 
+    [Theory]
+    [InlineData("scatter", false)]
+    [InlineData("scatter", true)]
+    [InlineData("bubble", false)]
+    [InlineData("bubble", true)]
+    [InlineData("kpi", false)]
+    public async Task Chart_downloads_keep_point_and_KPI_ids_labels_and_formats(string type, bool grouped)
+    {
+        var aggregate = grouped || type == "kpi";
+        var chart = new TableComposable
+        {
+            Kind = "chart", Type = type, Label = grouped ? "LABEL" : null,
+            Values = [new() { Id = "ir7", Col = "ID", Fn = aggregate ? AggregateFn.Sum : null },
+                new() { Id = "ir2", Col = "ID", Fn = aggregate ? AggregateFn.Max : null }],
+        };
+        if (type == "bubble") chart.Values.Add(new() { Id = "ir9", Col = "ID", Fn = aggregate ? AggregateFn.Sum : null });
+        var state = new ReportState { ActiveTable = "points", Tables = new() { ["points"] = new()
+        {
+            From = "definition", Composables = [chart, new() { Kind = "labels", Labels = new() { ["ir7"] = "East" } },
+                new() { Kind = "formats", Formats = new() { ["ir7"] = new() { Mask = "000" } } }],
+        } } };
+        var ct = TestContext.Current.CancellationToken;
+        var expected = type == "kpi" ? "003" : "002";
+        using var csv = await _client.PostAsJsonAsync("/api/download/open/csv", state, ct);
+        csv.EnsureSuccessStatusCode();
+        var text = await csv.Content.ReadAsStringAsync(ct);
+        Assert.Contains("East,", text);
+        Assert.Contains(expected + ",2", text);
+        using var html = await _client.PostAsJsonAsync("/api/download/open/html", state, ct);
+        html.EnsureSuccessStatusCode();
+        var markup = await html.Content.ReadAsStringAsync(ct);
+        Assert.Contains(">East</th>", markup);
+        Assert.Contains($">{expected}</td>", markup);
+    }
+
     [Fact]
     public async Task Html_is_a_built_in_download_with_authorized_state_and_a_self_contained_document()
     {

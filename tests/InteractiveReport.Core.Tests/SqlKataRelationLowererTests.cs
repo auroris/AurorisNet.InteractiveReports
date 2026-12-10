@@ -94,6 +94,55 @@ public sealed class SqlKataRelationLowererTests
         }
     }
 
+    [Theory]
+    [InlineData(ReportDialect.Sqlite)]
+    [InlineData(ReportDialect.SqlServer)]
+    [InlineData(ReportDialect.Postgres)]
+    [InlineData(ReportDialect.Oracle)]
+    [InlineData(ReportDialect.Oracle11g)]
+    public void Point_and_KPI_SQL_use_only_the_authored_grouping_dimensions(ReportDialect dialect)
+    {
+        var source = ComposableSqlRelation.Definition(TestFixtures.OrdersDefinition(dialect), Schema);
+        var amount = source.PhysicalColumns["AMOUNT"];
+        var series = source.PhysicalColumns["CUSTOMER"];
+        var label = source.PhysicalColumns["STATUS"];
+        var shape = new TableComposable { Kind = "chart", Type = "scatter", Series = "CUSTOMER",
+            Values = [new() { Id = "ir7", Col = "AMOUNT" }, new() { Id = "ir2", Col = "AMOUNT" }] };
+        string Sql()
+        {
+            var spec = CanonicalTableNormalizer.Normalize(new ReportTable { Composables = [shape] });
+            var chart = ShapeBindingRules.BindChart((CanonicalChartShape)spec.Shape!, source.Schema.Lookup, [])!;
+            var rel = ComposableSqlPlanner.Chart(source, "points", chart, dialect);
+            var compiled = DialectSupport.GetCompiler(dialect).Compile(rel.Query);
+            Assert.Empty(compiled.Bindings);
+            return CanonicalizeSql(compiled.Sql);
+        }
+
+        var sql = Sql();
+        Assert.Matches($@"SELECT {series} AS \w+, {amount} AS \w+, {amount} AS \w+ FROM", sql);
+        Assert.DoesNotContain("GROUP BY", sql);
+        shape.Type = "bubble";
+        shape.Label = "STATUS";
+        shape.Values[0].Fn = AggregateFn.Median;
+        shape.Values[1].Fn = AggregateFn.Sum;
+        shape.Values.Add(new() { Id = "ir8", Fn = AggregateFn.Count });
+        sql = Sql();
+        Assert.Contains($"GROUP BY {label}, {series}", sql);
+        Assert.Contains($"PARTITION BY {label}, {series} ORDER BY", sql);
+        Assert.Contains($"SUM({amount})", sql);
+        Assert.Contains("COUNT(*)", sql);
+
+        shape.Type = "kpi";
+        shape.Label = shape.Series = null;
+        sql = Sql();
+        Assert.DoesNotContain("GROUP BY", sql);
+        Assert.DoesNotContain("PARTITION BY", sql);
+        Assert.Contains($"ROW_NUMBER() OVER (ORDER BY CASE WHEN {amount} IS NULL THEN 1 ELSE 0 END, {amount})", sql);
+        Assert.Contains($"COUNT({amount}) OVER ()", sql);
+        Assert.Contains($"SUM({amount})", sql);
+        Assert.Contains("COUNT(*)", sql);
+    }
+
     private static readonly ReportSchema Schema = ReportSchema.Create(
         "orders",
         [

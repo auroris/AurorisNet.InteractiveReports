@@ -308,42 +308,48 @@ internal static class ComposableSqlPlanner
     {
         var columns = ReportResultColumns.ForChart(chart);
         var dimensions = chart.Dimensions.ToArray();
-        var labelName = chart.Label.Name;
+        var labelName = chart.Label?.Name;
         var reserved = source.Schema.Columns.Select(c => c.Name).Concat(chart.Metrics.Select(m => m.Id)).ToList();
-        if (chart.Bucket is { } unit)
+        if (chart.Bucket is { } unit && chart.Label is { } label)
         {
             // A metric may still read the original date (for example countDistinct). Give the
             // truncated grouping key its own logical and physical names below the group.
             labelName = UniqueLogicalName(reserved, "__ir_chart_bucket");
-            var operand = Identifier(dialect, source.PhysicalColumns[chart.Label.Name]);
-            var bucket = ExprFunctionEmitter.EmitDateBucket(dialect, operand, unit, chart.WeekStart, chart.Label.ClrType);
+            var operand = Identifier(dialect, source.PhysicalColumns[label.Name]);
+            var bucket = ExprFunctionEmitter.EmitDateBucket(dialect, operand, unit, chart.WeekStart, label.ClrType);
             var alias = source.Names.Column();
             var projected = Project(source, source.Schema.Columns).SelectRaw($"{bucket} AS {Identifier(dialect, alias)}");
             var inputs = new Dictionary<string, string>(source.PhysicalColumns, StringComparer.OrdinalIgnoreCase) { [labelName] = alias };
             source = source with { Query = projected, PhysicalColumns = inputs, NestingDepth = source.NestingDepth + 1 };
-            dimensions[0] = new ColumnModel { Name = labelName, Label = chart.Label.Label, ClrType = chart.Label.ClrType };
+            dimensions[0] = new ColumnModel { Name = labelName, Label = label.Label, ClrType = label.ClrType };
         }
 
         var schema = ReportSchema.Create(schemaName, columns.Select(column => ColumnFromInfo(column, chart)));
-        if (chart.Metrics is [{ Fn: null } raw])
+        if (chart.Metrics[0].Fn is null)
         {
-            var labelAlias = source.Names.Column();
-            var valueAlias = source.Names.Column();
-            var query = Addressable(source)
-                .SelectRaw($"{Identifier(dialect, source.PhysicalColumns[labelName])} AS {Identifier(dialect, labelAlias)}")
-                .SelectRaw($"{Identifier(dialect, source.PhysicalColumns[raw.Column!.Name])} AS {Identifier(dialect, valueAlias)}");
-            return new ComposableSqlRelation(query, schema,
-                new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [chart.Label.Name] = labelAlias, [raw.Id] = valueAlias },
-                source.Names, schemaName, source.NestingDepth + 1);
+            var query = Addressable(source);
+            var aliases = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var dimension in chart.Dimensions)
+                Project(dimension.Name, dimension == chart.Label ? labelName! : dimension.Name);
+            foreach (var metric in chart.Metrics)
+                Project(metric.Id, metric.Column!.Name);
+            return new ComposableSqlRelation(query, schema, aliases, source.Names, schemaName, source.NestingDepth + 1);
+
+            void Project(string output, string input)
+            {
+                var alias = source.Names.Column();
+                query.SelectRaw($"{Identifier(dialect, source.PhysicalColumns[input])} AS {Identifier(dialect, alias)}");
+                aliases.Add(output, alias);
+            }
         }
 
         var metrics = chart.Metrics.Where(m => m.Column is not null).Select(m => new ValidMetric(m.Id, m.Column!, m.Fn!.Value)).ToArray();
         var counts = chart.Metrics.Where(m => m.Column is null).Select(m => m.Id).ToArray();
         var grouped = Group(source, schemaName, dimensions, metrics, dialect, counts);
         var physical = new Dictionary<string, string>(grouped.PhysicalColumns, StringComparer.OrdinalIgnoreCase);
-        if (labelName != chart.Label.Name)
+        if (labelName is not null && chart.Label is { } category && labelName != category.Name)
         {
-            physical[chart.Label.Name] = physical[labelName];
+            physical[category.Name] = physical[labelName];
             physical.Remove(labelName);
         }
         return grouped with { Schema = schema, PhysicalColumns = physical };
@@ -596,8 +602,8 @@ internal static class ComposableSqlPlanner
     /// <returns>The original label model or a synthetic typed chart-value model.</returns>
     private static ColumnModel ColumnFromInfo(ColumnInfo column, ValidChart chart)
     {
-        if (string.Equals(column.Name, chart.Label.Name, StringComparison.OrdinalIgnoreCase))
-            return chart.Label;
+        if (chart.Label is { } label && string.Equals(column.Name, label.Name, StringComparison.OrdinalIgnoreCase))
+            return label;
         if (chart.Series is { } series && string.Equals(column.Name, series.Name, StringComparison.OrdinalIgnoreCase))
             return series;
         return new ColumnModel

@@ -2247,6 +2247,98 @@ public sealed class SqliteEndToEndTests : IClassFixture<SqliteE2EFixture>
         Assert.Equal("SHIPPED", second.Rows[0]["STATUS"]);
     }
 
+    [Theory]
+    [InlineData("scatter", "values")]
+    [InlineData("bubble", "values")]
+    [InlineData("kpi", "values")]
+    [InlineData("scatter", "values[1].fn")]
+    [InlineData("bubble", "values[1].fn")]
+    [InlineData("kpi", "values[0].fn")]
+    [InlineData("bubble", "values[2].col")]
+    [InlineData("scatter", "label")]
+    [InlineData("bubble", "series")]
+    [InlineData("kpi", "label")]
+    [InlineData("kpi", "series")]
+    [InlineData("kpi", "labelAxisTitle")]
+    [InlineData("kpi", "valueAxisTitle")]
+    [InlineData("scatter", "bucket")]
+    [InlineData("bubble", "weekStart")]
+    [InlineData("scatter", "sort")]
+    [InlineData("bubble", "stack")]
+    [InlineData("scatter", "orientation")]
+    [InlineData("kpi", "hole")]
+    public async Task Point_and_KPI_shape_errors_report_the_invalid_field(string type, string field)
+    {
+        var table = ChartStage(s =>
+        {
+            s.Type = type;
+            s.Values = [new() { Id = "ir5", Col = "AMOUNT" }, new() { Id = "ir7", Col = "ORDER_ID" }];
+            if (type == "bubble") s.Values.Add(new() { Id = "ir8", Col = "AMOUNT" });
+            if (type == "kpi") s.Values = [new() { Id = "ir5", Col = "AMOUNT", Fn = AggregateFn.Sum }];
+            switch (field)
+            {
+                case "values": s.Values.RemoveAt(0); break;
+                case "values[0].fn": s.Values[0].Fn = null; break;
+                case "values[1].fn" when type == "scatter": s.Values[1].Fn = AggregateFn.Sum; break;
+                case "values[1].fn": s.Label = "STATUS"; s.Values[0].Fn = s.Values[2].Fn = AggregateFn.Sum; break;
+                case "values[2].col": s.Values[2].Col = "STATUS"; break;
+                case "bucket": s.Bucket = "week"; break;
+                case "weekStart": s.WeekStart = "monday"; break;
+                case "sort": s.Sort = new() { By = "label" }; break;
+                case "stack": s.Stack = "none"; break;
+                case "hole": s.Hole = false; break;
+                case "orientation": s.Orientation = "vertical"; break;
+                case "labelAxisTitle": s.LabelAxisTitle = "X"; break;
+                case "valueAxisTitle": s.ValueAxisTitle = "Y"; break;
+                case "series": s.Series = "MISSING"; break;
+                case "label": s.Label = type == "kpi" ? "STATUS" : "MISSING"; foreach (var metric in s.Values) metric.Fn = AggregateFn.Sum; break;
+            }
+        });
+        var error = await Assert.ThrowsAsync<ReportValidationException>(() =>
+            _executor.Query(Definition, Doc(tail: [table]), NoParams, TestContext.Current.CancellationToken));
+        Assert.Contains(error.Errors, e => e.Path == "tables.chart1.composables[0]." + field);
+    }
+
+    [Fact]
+    public async Task Unlabelled_points_count_rows_and_series_and_bubble_size_uses_its_id_after_selection()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var def = Definition;
+        var chart = ChartStage(s =>
+        {
+            s.Type = "bubble";
+            s.Series = "status";
+            s.Values = [new() { Id = "ir7", Col = "ir1" }, new() { Id = "ir2", Col = "ir1" }, new() { Id = "ir8", Col = "AMOUNT" }];
+        });
+        chart.Composables!.Add(new() { Kind = "select", Columns = ["ir8", "ir7", "status", "ir2"] });
+        var state = Doc(source: new StageLayer { Computed = [new() { Id = "ir1", Expr = "0 - AMOUNT" }] }, tail: [chart]);
+        var rows = await _executor.Query(def, state, NoParams, ct);
+        Assert.Equal(10, rows.TotalRows);
+        Assert.Equal(["ir8", "ir7", "STATUS", "ir2"], rows.Columns.Select(c => c.Name));
+        Assert.All(rows.Rows, r => Assert.True(Convert.ToDecimal(r["ir7"]) < 0 && Convert.ToDecimal(r["ir2"]) < 0));
+        def.MaxChartPoints = 9;
+        var error = await Assert.ThrowsAsync<ReportValidationException>(() => _executor.Query(def, state, NoParams, ct));
+        Assert.Contains(error.Errors, e => e.Message.Contains("10 points, more than the limit of 9"));
+        def.MaxChartPoints = 10;
+        def.MaxChartSeries = 3;
+        error = await Assert.ThrowsAsync<ReportValidationException>(() => _executor.Query(def, state, NoParams, ct));
+        Assert.Contains(error.Errors, e => e.Path.EndsWith(".series") && e.Message.Contains("4 series"));
+        def.MaxChartSeries = 4;
+        var shape = chart.Composables[0];
+        shape.Values![2].Col = "ir1";
+        foreach (var label in new string?[] { null, "CUSTOMER" })
+        {
+            shape.Label = label;
+            if (label is not null)
+            {
+                chart.Composables[1].Columns!.Add(label);
+                foreach (var metric in shape.Values) metric.Fn = AggregateFn.Sum;
+            }
+            error = await Assert.ThrowsAsync<ReportValidationException>(() => _executor.Query(def, state, NoParams, ct));
+            Assert.Contains(error.Errors, e => e.Path.EndsWith(".values[2]") && e.Message == "bubble sizes must not be negative");
+        }
+    }
+
     [Fact]
     public async Task Numeric_series_compare_equal_widths_without_rounding_large_integers()
     {

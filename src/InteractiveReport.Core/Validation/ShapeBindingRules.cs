@@ -95,15 +95,23 @@ internal static class ShapeBindingRules
             "line" => ChartType.Line,
             "area" => ChartType.Area,
             "pie" => ChartType.Pie,
+            "scatter" => ChartType.Scatter,
+            "bubble" => ChartType.Bubble,
+            "kpi" => ChartType.Kpi,
             _ => null,
         };
         if (type is null)
             errors.Add(new ValidationError(
                 $"{shape.Path}.type",
-                $"chart type must be 'bar', 'line', 'area', or 'pie', got '{shape.Type}'"));
+                $"chart type must be 'bar', 'line', 'area', 'pie', 'scatter', 'bubble', or 'kpi', got '{shape.Type}'"));
 
         ColumnModel? label = null;
-        if (string.IsNullOrWhiteSpace(shape.Label))
+        if (shape.Label is null)
+        {
+            if (type is not (ChartType.Scatter or ChartType.Bubble or ChartType.Kpi))
+                errors.Add(new ValidationError($"{shape.Path}.label", "a chart stage requires a label column"));
+        }
+        else if (string.IsNullOrWhiteSpace(shape.Label))
             errors.Add(new ValidationError(
                 $"{shape.Path}.label",
                 "a chart stage requires a label column"));
@@ -199,7 +207,7 @@ internal static class ShapeBindingRules
 
         return new ValidChart(
             type!.Value,
-            label!,
+            label,
             series,
             metrics,
             shape.Stack == "stacked",

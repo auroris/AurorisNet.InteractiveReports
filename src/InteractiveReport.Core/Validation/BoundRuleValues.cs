@@ -20,7 +20,7 @@ namespace InteractiveReport.Core.Validation;
 /// <param name="WeekStart">The first day of a weekly bucket.</param>
 internal sealed record ValidChart(
     ChartType Type,
-    ColumnModel Label,
+    ColumnModel? Label,
     ColumnModel? Series,
     IReadOnlyList<ValidChartMetric> Metrics,
     bool Stacked,
@@ -34,7 +34,13 @@ internal sealed record ValidChart(
     DayOfWeek WeekStart = DayOfWeek.Monday)
 {
     /// <summary>Gets grouping roles in result order.</summary>
-    internal IReadOnlyList<ColumnModel> Dimensions => Series is null ? [Label] : [Label, Series];
+    internal IReadOnlyList<ColumnModel> Dimensions => (Label, Series) switch
+    {
+        ({ } label, { } series) => [label, series],
+        ({ } label, null) => [label],
+        (null, { } series) => [series],
+        _ => [],
+    };
 }
 
 /// <summary>A bound numeric chart output, including row counts and unaggregated values.</summary>
@@ -51,6 +57,12 @@ internal enum ChartType
     Area,
     /// <summary>Pie chart.</summary>
     Pie,
+    /// <summary>Scatter plot with x and y coordinates.</summary>
+    Scatter,
+    /// <summary>Scatter plot with an additional size metric.</summary>
+    Bubble,
+    /// <summary>One total row of numeric metrics.</summary>
+    Kpi,
 }
 
 /// <summary>Specifies how a bar chart assigns categories and values to axes.</summary>

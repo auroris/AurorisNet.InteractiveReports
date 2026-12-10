@@ -124,16 +124,30 @@ internal static class StateStructureValidator
                 CollectStrings(composable.Columns, $"{composablePath}.columns", errors);
                 CollectStrings(composable.Breaks, $"{composablePath}.breaks", errors);
                 var metricCount = composable.Values?.Count ?? 0;
+                var chartType = kind == "chart" ? composable.Type?.ToLowerInvariant() : null;
+                var pointChart = chartType is "scatter" or "bubble";
                 if (kind == "chart")
                 {
-                    var chartType = composable.Type?.ToLowerInvariant();
+                    if (pointChart || chartType == "kpi")
+                    {
+                        if (composable.Bucket is not null) errors.Add(new ValidationError($"{composablePath}.bucket", $"bucket is not allowed on a {chartType} chart"));
+                        if (composable.WeekStart is not null) errors.Add(new ValidationError($"{composablePath}.weekStart", $"weekStart is not allowed on a {chartType} chart"));
+                        if (composable.Sort is not null) errors.Add(new ValidationError($"{composablePath}.sort", $"sort is not allowed on a {chartType} chart"));
+                    }
+                    if (chartType == "kpi" && composable.Label is not null)
+                        errors.Add(new ValidationError($"{composablePath}.label", "a kpi chart cannot have a label"));
+
                     if (chartType == "pie" && metricCount != 1)
                         errors.Add(new ValidationError($"{composablePath}.values", "a pie chart requires exactly one metric"));
+                    else if (chartType == "scatter" && metricCount != 2)
+                        errors.Add(new ValidationError($"{composablePath}.values", "a scatter chart requires exactly two metrics"));
+                    else if (chartType == "bubble" && metricCount != 3)
+                        errors.Add(new ValidationError($"{composablePath}.values", "a bubble chart requires exactly three metrics"));
                     else if (metricCount is < 1 or > 8)
                         errors.Add(new ValidationError($"{composablePath}.values", "a chart requires from 1 to 8 metrics"));
-                    if (composable.Series is not null && chartType == "pie")
-                        errors.Add(new ValidationError($"{composablePath}.series", "a pie chart cannot have a series"));
-                    else if (composable.Series is not null && metricCount != 1)
+                    if (composable.Series is not null && chartType is ("pie" or "kpi"))
+                        errors.Add(new ValidationError($"{composablePath}.series", $"a {chartType} chart cannot have a series"));
+                    else if (composable.Series is not null && !pointChart && metricCount != 1)
                         errors.Add(new ValidationError($"{composablePath}.series", "a series requires exactly one metric"));
                     if (composable.Stack is not null && chartType is not ("bar" or "area"))
                         errors.Add(new ValidationError($"{composablePath}.stack", "stack requires a bar or area chart"));
@@ -141,13 +155,13 @@ internal static class StateStructureValidator
                         errors.Add(new ValidationError($"{composablePath}.stack", "stack must be none or stacked"));
                     if (composable.Orientation is not null && chartType != "bar")
                         errors.Add(new ValidationError($"{composablePath}.orientation", "orientation requires a bar chart"));
-                    if (chartType == "pie" && composable.LabelAxisTitle is not null)
-                        errors.Add(new ValidationError($"{composablePath}.labelAxisTitle", "a pie chart cannot have an axis title"));
-                    if (chartType == "pie" && composable.ValueAxisTitle is not null)
-                        errors.Add(new ValidationError($"{composablePath}.valueAxisTitle", "a pie chart cannot have an axis title"));
+                    if (chartType is ("pie" or "kpi") && composable.LabelAxisTitle is not null)
+                        errors.Add(new ValidationError($"{composablePath}.labelAxisTitle", $"a {chartType} chart cannot have an axis title"));
+                    if (chartType is ("pie" or "kpi") && composable.ValueAxisTitle is not null)
+                        errors.Add(new ValidationError($"{composablePath}.valueAxisTitle", $"a {chartType} chart cannot have an axis title"));
                     if (composable.Hole is not null && chartType != "pie")
                         errors.Add(new ValidationError($"{composablePath}.hole", "hole requires a pie chart"));
-                    if (string.Equals(composable.Sort?.By, "value", StringComparison.OrdinalIgnoreCase)
+                    if (!pointChart && chartType != "kpi" && string.Equals(composable.Sort?.By, "value", StringComparison.OrdinalIgnoreCase)
                         && (metricCount != 1 || composable.Series is not null))
                         errors.Add(new ValidationError($"{composablePath}.sort.by", "sorting by value requires one metric and no series"));
                 }
@@ -162,7 +176,11 @@ internal static class StateStructureValidator
                     RequireValue(metric.Id, $"{metricPath}.id", errors);
                     if (kind == "chart" && metric.Col is null && metric.Fn != AggregateFn.Count)
                         errors.Add(new ValidationError($"{metricPath}.col", "a chart metric requires a column unless its function is count"));
-                    if (kind == "chart" && metric.Fn is null && (metricCount != 1 || composable.Series is not null))
+                    if (pointChart && composable.Label is null && metric.Fn is not null)
+                        errors.Add(new ValidationError($"{metricPath}.fn", $"a {chartType} chart without a label requires each-row metrics"));
+                    else if ((chartType == "kpi" || (pointChart && composable.Label is not null)) && metric.Fn is null)
+                        errors.Add(new ValidationError($"{metricPath}.fn", $"this {chartType} chart requires an aggregate function for each metric"));
+                    else if (kind == "chart" && !pointChart && metric.Fn is null && (metricCount != 1 || composable.Series is not null))
                         errors.Add(new ValidationError($"{metricPath}.fn", "each metric requires an aggregate function with multiple metrics or a series"));
                     if (kind != "chart")
                         RequireValue(metric.Col, $"{metricPath}.col", errors);

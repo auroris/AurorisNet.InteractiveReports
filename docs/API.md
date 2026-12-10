@@ -175,7 +175,7 @@ The resolver is a singleton, so its dependencies must be safe to hold for the li
 
 Calendar downloads ignore the visible date range and use `maxRows`. CSV and HTML list the calendar columns with their configured labels and formats.
 
-`maxChartSeries` caps the number of distinct series in a chart. The default is 12 and the allowed range is 1–50. `maxChartPoints` counts the total number of label and series pairs.
+`maxChartSeries` caps the number of distinct series in a chart. The default is 12 and the allowed range is 1–50. `maxChartPoints` counts result rows, including each label and series pair in a grouped chart and repeated coordinates in an each-row chart.
 
 `maxCalendarEvents` caps the events returned by a calendar query. The default is 2,000 and the allowed range is 1–10,000. The result includes the full matching count in `totalRows`.
 
@@ -431,12 +431,14 @@ A document holds named tables and names one as `activeTable`. Each table reads `
 | `highlight` | `highlights`: `id`, `name`, `sequence`, `scope` (`row`, `cell`), `col`, `style` (`bg`, `fg`), `expr`, `enabled` |
 | `group` | `by`, `values`: `id`, `col`, `fn` |
 | `pivot` | `rows`, `cols`, `values`, `totals` |
-| `chart` | `type` (`bar`, `line`, `area`, `pie`), `label`, `values` (one to eight metrics, each with a stable `id`), `series`, `stack`, `hole`, `bucket`, `weekStart`, `orientation`, `sort`, `labelAxisTitle`, `valueAxisTitle` |
+| `chart` | `type` (`bar`, `line`, `area`, `pie`, `scatter`, `bubble`, `kpi`), `label`, `values` (one to eight metrics, each with a stable `id`), `series`, `stack`, `hole`, `bucket`, `weekStart`, `orientation`, `sort`, `labelAxisTitle`, `valueAxisTitle` |
 | `calendar` | `start`, `end`, `title`, `category`, `layout` (`month` by default, `week` or `list`), `weekStart` (`monday` or `sunday`) |
 
-With several metrics or a `series`, each metric requires `fn`. A series accepts one metric and sorts by label. Pie accepts one metric and supports `hole`. Bar and area support `stack: "stacked"` for non-negative values.
+For bar, line and area charts with several metrics or a `series`, each metric requires `fn`. These charts accept one metric when a series is present and sort by label. Pie accepts one metric and supports `hole`. Bar and area support `stack: "stacked"` for non-negative values.
 
-For a chart with one metric and no series, supply a numeric `col` and omit `fn` to return each row’s value. Use `fn: "count"` without a `col` to count rows per label. The output column name is the metric’s `id`. Group and pivot metrics require both `col` and `fn`.
+Scatter uses two metrics (x, y). Bubble adds a third metric for its non-negative size. Without a label, each input row produces one point and every metric omits `fn`. With a label, every metric requires `fn` and each label or label/series pair produces a point. Both types accept axis titles. KPI takes one to eight aggregates and returns one row, including for an empty input.
+
+For a bar, line, area or pie chart with one metric and no series, supply a numeric `col` and omit `fn` to return each row’s value. Use `fn: "count"` without a `col` to count rows per label. The output column name is the metric’s `id`. Group and pivot metrics require both `col` and `fn`.
 
 `fn` is `count`, `sum`, `avg`, `median`, `min`, `max` or `countDistinct`. A table holds at most one of `group`, `pivot` and `chart`; a second view of the same data is a second table that reads from the first. The order of composables in the list does not change the result: [Architecture](ARCHITECTURE.md#operation-order) gives the order the engine applies them in. The [JSON Schema](../schemas/report-document.schema.json) describes the whole format, and the [User guide](USER-GUIDE.md#writing-expressions) the expression language.
 

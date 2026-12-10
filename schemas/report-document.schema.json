@@ -590,7 +590,8 @@
             "Bar",
             "Line",
             "Area",
-            "Pie"
+            "Pie",
+            "scatter", "Scatter", "bubble", "Bubble", "kpi", "Kpi"
           ],
           "description": "Chart visualization type."
         },
@@ -648,30 +649,54 @@
       "required": [
         "kind",
         "type",
-        "label",
         "values"
       ],
       "dependentSchemas": {
         "weekStart": { "required": ["bucket"], "properties": { "bucket": { "const": "week" } } },
-        "series": { "properties": {
-          "type": { "enum": ["bar", "Bar", "line", "Line", "area", "Area"] },
-          "values": { "maxItems": 1, "items": { "required": ["fn"] } },
-          "sort": { "properties": { "by": { "enum": ["label", "Label"] } } }
-        } },
         "orientation": { "properties": { "type": { "enum": ["bar", "Bar"] } } },
         "stack": { "properties": { "type": { "enum": ["bar", "Bar", "area", "Area"] } } },
         "hole": { "properties": { "type": { "enum": ["pie", "Pie"] } } }
       },
       "allOf": [
         {
-          "if": { "properties": { "type": { "enum": ["pie", "Pie"] } } },
-          "then": { "properties": { "values": { "maxItems": 1 }, "labelAxisTitle": false, "valueAxisTitle": false } }
+          "if": { "properties": { "type": { "enum": ["bar", "Bar", "line", "Line", "area", "Area", "pie", "Pie"] } } },
+          "then": {
+            "required": ["label"],
+            "dependentSchemas": { "series": { "properties": { "values": { "maxItems": 1 } } } },
+            "if": { "anyOf": [{ "required": ["series"] }, { "properties": { "values": { "minItems": 2 } } }] },
+            "then": { "properties": {
+              "values": { "items": { "required": ["fn"] } },
+              "sort": { "properties": { "by": { "enum": ["label", "Label"] } } }
+            } }
+          },
+          "else": { "properties": { "bucket": false, "weekStart": false, "sort": false } }
         },
         {
-          "if": { "properties": { "values": { "minItems": 2 } } },
+          "if": { "properties": { "type": { "enum": ["pie", "Pie"] } } },
+          "then": { "properties": { "values": { "maxItems": 1 }, "series": false, "labelAxisTitle": false, "valueAxisTitle": false } }
+        },
+        {
+          "if": { "properties": { "type": { "enum": ["scatter", "Scatter", "bubble", "Bubble"] } } },
+          "then": {
+            "allOf": [
+              {
+                "if": { "properties": { "type": { "enum": ["scatter", "Scatter"] } } },
+                "then": { "properties": { "values": { "minItems": 2, "maxItems": 2 } } },
+                "else": { "properties": { "values": { "minItems": 3, "maxItems": 3 } } }
+              },
+              {
+                "if": { "required": ["label"] },
+                "then": { "properties": { "values": { "items": { "required": ["fn"] } } } },
+                "else": { "properties": { "values": { "items": { "properties": { "fn": false } } } } }
+              }
+            ]
+          }
+        },
+        {
+          "if": { "properties": { "type": { "enum": ["kpi", "Kpi"] } } },
           "then": { "properties": {
-            "values": { "items": { "required": ["fn"] } },
-            "sort": { "properties": { "by": { "enum": ["label", "Label"] } } }
+            "label": false, "series": false, "labelAxisTitle": false, "valueAxisTitle": false,
+            "values": { "items": { "required": ["fn"] } }
           } }
         }
       ],

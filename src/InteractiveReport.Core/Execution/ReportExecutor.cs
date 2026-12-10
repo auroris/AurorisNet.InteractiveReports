@@ -496,7 +496,9 @@ public sealed class ReportExecutor
             var observedRows = Math.Max(queryRows.TotalRows, queryRows.Rows.Count);
             if (observedRows > limit.Cap)
             {
-                var message = chart.Series is null
+                var message = chart.Label is null
+                    ? FormattableString.Invariant($"chart would draw {observedRows:N0} points, more than the limit of {limit.Cap:N0}; filter further to return fewer rows")
+                    : chart.Series is null
                     ? $"chart would draw more than {limit.Cap} points — filter further or aggregate to fewer categories"
                     : FormattableString.Invariant($"chart would draw {observedRows:N0} points (label × series), more than the limit of {limit.Cap:N0}; filter further or choose fewer labels or series");
                 throw new ReportValidationException([new ValidationError(plan.LastShape.Path, message)]);
@@ -511,6 +513,8 @@ public sealed class ReportExecutor
                     throw new ReportValidationException([new ValidationError($"{plan.LastShape.Path}.series",
                         $"chart would draw {count} series, more than the limit of {definition.MaxChartSeries}; filter further or choose fewer series")]);
             }
+            if (chart.Type == ChartType.Bubble && queryRows.Rows.Any(row => IsNegative(row[chart.Metrics[2].Id])))
+                throw new ReportValidationException([new ValidationError($"{plan.LastShape.Path}.values[2]", "bubble sizes must not be negative")]);
             if (chart.Type == ChartType.Pie || chart.Stacked)
             {
                 var message = chart.Stacked ? "stacked charts require non-negative values" : "pie charts require non-negative values";

@@ -327,7 +327,7 @@ internal static class ComposableTerminalQueryComposer
             return groupDimensions.Select(column => new ValidSort(column, SortDir.Asc));
         if (shape is { Kind: ShapeKind.Pivot, Dimensions: { } pivotRows })
             return pivotRows.Select(column => new ValidSort(column, SortDir.Asc));
-        if (shape is not { Kind: ShapeKind.Chart, Chart: { } chart } || hasTerminalSort)
+        if (shape is not { Kind: ShapeKind.Chart, Chart: { Label: not null } chart } || hasTerminalSort)
             return [];
 
         var label = schema.Lookup[chart.Label.Name];

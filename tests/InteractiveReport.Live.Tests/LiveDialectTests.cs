@@ -945,6 +945,53 @@ public class LiveDialectTests
 
     [Theory]
     [MemberData(nameof(Dialects))]
+    public async Task Raw_and_grouped_points_and_single_row_KPI_execute_on_the_provider(ReportDialect dialect)
+    {
+        var live = LiveDb.For(dialect);
+        var def = live.Definition();
+        var ct = TestContext.Current.CancellationToken;
+        var table = ChartStage(s =>
+        {
+            s.Type = "scatter";
+            s.Series = "status";
+            s.Values = [new() { Id = "ir7", Col = "ORDER_ID" }, new() { Id = "ir4", Col = "AMOUNT" }];
+        });
+        var state = Doc(tail: [table]);
+        var raw = await live.Executor.Query(def, state, NoParams, ct);
+        Assert.Equal(["STATUS", "ir7", "ir4"], raw.Columns.Select(c => c.Name), StringComparer.OrdinalIgnoreCase);
+        Assert.Equal(10, raw.TotalRows);
+        Assert.Equal(10, raw.Rows.Select(row => row["ir7"]).Distinct().Count());
+
+        var shape = table.Composables![0];
+        shape.Type = "bubble";
+        shape.Label = "customer";
+        shape.Values = [new() { Id = "ir7", Col = "ORDER_ID", Fn = AggregateFn.Median },
+            new() { Id = "ir4", Col = "AMOUNT", Fn = AggregateFn.Median }, new() { Id = "ir9", Fn = AggregateFn.Count }];
+        var grouped = await live.Executor.Query(def, state, NoParams, ct);
+        Assert.Equal(["CUSTOMER", "STATUS", "ir7", "ir4", "ir9"], grouped.Columns.Select(c => c.Name), StringComparer.OrdinalIgnoreCase);
+        var acme = grouped.Rows.Single(row => Equals(row[grouped.Columns[0].Name], "Acme Corp"));
+        Assert.Equal(6000m, Convert.ToDecimal(acme["ir4"]));
+        Assert.Equal(2, Convert.ToInt32(acme["ir9"]));
+
+        shape.Type = "kpi";
+        shape.Label = null;
+        shape.Series = null;
+        var kpi = await live.Executor.Query(def, state, NoParams, ct);
+        Assert.Equal(["ir7", "ir4", "ir9"], kpi.Columns.Select(c => c.Name));
+        var row = Assert.Single(kpi.Rows);
+        Assert.Equal(5.5m, Convert.ToDecimal(row["ir7"]));
+        Assert.Equal(4000m, Convert.ToDecimal(row["ir4"]));
+        Assert.Equal(10, Convert.ToInt32(row["ir9"]));
+        var empty = await live.Executor.Query(def, Doc(source: new StageLayer { Filters = [Filter("ORDER_ID < 0")] }, tail: [table]), NoParams, ct);
+        Assert.Equal(1, empty.TotalRows);
+        row = Assert.Single(empty.Rows);
+        Assert.Null(row["ir7"]);
+        Assert.Null(row["ir4"]);
+        Assert.Equal(0, Convert.ToInt32(row["ir9"]));
+    }
+
+    [Theory]
+    [MemberData(nameof(Dialects))]
     public async Task Multiple_chart_metrics_and_series_use_exact_odd_and_even_medians(ReportDialect dialect)
     {
         var live = LiveDb.For(dialect);

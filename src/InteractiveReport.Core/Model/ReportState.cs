@@ -103,7 +103,7 @@ public sealed class TableComposable : IJsonOnDeserialized
 
     // Chart shape.
 
-    /// <summary>Gets or sets the chart type: <c>bar</c>, <c>line</c>, <c>area</c>, or <c>pie</c>.</summary>
+    /// <summary>Gets or sets the chart type: bar, line, area, pie, scatter, bubble or kpi.</summary>
     public string? Type { get; set; }
 
     /// <summary>Gets or sets the chart's text, number, date, or Boolean category column.</summary>
