@@ -39,9 +39,9 @@ export function visualizationBuilder(w, mode, target) {
     const fields = type => type === "calendar" ? calendarColumns : chartColumns;
     let working = draftFrom(mode, target.location?.composable, fields(mode));
     // A saved point chart can use one numeric column twice or aggregate counts from text columns.
-    const savedPoint = target.location && isPointChart(working.type) && featureEnabled(w, "chart") ? working.type : null;
-    const available = entries.filter(entry => entry.id === savedPoint || entry.available(w, fields(entry.id)));
-    if (!available.some(entry => entry.id === working.type))
+    const savedPoint = target.location && isPointChart(working.type) && featureEnabled(w, "chart");
+    const available = entries.filter(entry => entry.available(w, fields(entry.id)));
+    if (!savedPoint && !available.some(entry => entry.id === working.type))
         working = switchType(working, available[0]?.id ?? "");
     const canSubmit = draft => !!draft.type && ready(draft, fields(draft.type));
     function Editor({ id }) {

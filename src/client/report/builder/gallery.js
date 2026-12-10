@@ -19,11 +19,11 @@ export const entries = [
         available: (w, columns) => featureEnabled(w, "calendar") && columns.some(c => c.type === "date") },
 ];
 
-/** A keyboard-selectable gallery. Only the selected entry participates in the tab sequence. */
+/** A keyboard-selectable gallery. The first entry is tabbable when the saved type is unavailable. */
 export function Gallery({ w, visible, type, onChange, validity }) {
     const group = useRef(null);
+    const index = Math.max(0, visible.findIndex(entry => entry.id === type));
     const keyDown = event => {
-        const index = visible.findIndex(entry => entry.id === type);
         const forward = ["ArrowRight", "ArrowDown"].includes(event.key);
         const back = ["ArrowLeft", "ArrowUp"].includes(event.key);
         if (!forward && !back && !["Home", "End"].includes(event.key)) return;
@@ -34,8 +34,8 @@ export function Gallery({ w, visible, type, onChange, validity }) {
         group.current.querySelectorAll('[role="radio"]')[next].focus();
     };
     return h("div", { ref: group, role: "radiogroup", "aria-label": w.t("builder.type"), class: styles.gallery, onKeyDown: keyDown, ...validity("type") },
-        visible.map(entry => h("button", { key: entry.id, type: "button", role: "radio", "aria-checked": type === entry.id,
-            tabIndex: type === entry.id ? 0 : -1, class: entry.id === "calendar" ? styles.calendarChoice : undefined,
+        visible.map((entry, i) => h("button", { key: entry.id, type: "button", role: "radio", "aria-checked": type === entry.id,
+            tabIndex: i === index ? 0 : -1, class: entry.id === "calendar" ? styles.calendarChoice : undefined,
             onClick: () => onChange(entry.id) },
         h("svg", { viewBox: "0 0 16 16", width: 16, height: 16, "aria-hidden": "true", fill: "currentColor" },
             h("path", { d: entry.icon, "fill-rule": "evenodd" })), w.t(entry.labelKey))));

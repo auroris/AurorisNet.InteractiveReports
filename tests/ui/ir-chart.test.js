@@ -605,7 +605,7 @@ test("the point gallery uses two numeric inputs and switches between required ra
     t.after(() => w.remove());
     const columns = [{ name: "L", type: "text" }, { name: "A", type: "number" }, { name: "B", type: "number" }];
     w.schema = { columns, features: ["chart"], visualizationPreview: "manual",
-        capabilities: { chartAggregateFunctions: { number: ["count", "sum", "avg"], text: ["count"] } } };
+        capabilities: { chartAggregateFunctions: { number: ["count", "sum", "avg"], text: ["count", "countDistinct"] } } };
     w.doc = reportState();
     w.doc.tables.base.schema = columns;
     w.t = (key, values) => translate("en", key, values);
@@ -651,10 +651,21 @@ test("the point gallery uses two numeric inputs and switches between required ra
     w.doc = reportState({}, saved);
     w.doc.tables.base.schema = columns.slice(0, 1);
     dialog = open();
-    assert.equal(dialog.querySelector('[role="radio"][aria-checked="true"]').textContent, "Bubble");
-    assert.ok(![...dialog.querySelectorAll('[role="radio"]')].some(r => r.textContent === "Scatter"));
+    assert.ok(![...dialog.querySelectorAll('[role="radio"]')].some(r => ["Scatter", "Bubble"].includes(r.textContent)));
+    assert.equal(dialog.querySelector('[role="radio"][aria-checked="true"]'), null);
+    assert.equal(dialog.querySelector('[role="radio"][tabindex="0"]').textContent, "Bar");
+    assert.deepEqual([...dialog.querySelectorAll("legend")].map(l => l.textContent), ["X", "Y", "Size"]);
+    assert.equal(field(group("Y"), "Function").querySelector("select").value, "countDistinct");
     dialog.querySelector(".ir-btn-primary").click(); await tick();
     assert.deepEqual(JSON.parse(JSON.stringify(applied)), saved);
+    dialog = open();
+    const first = dialog.querySelector('[role="radio"]');
+    first.focus();
+    first.dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    await tick();
+    assert.equal(dialog.querySelector('[role="radio"][aria-checked="true"]').textContent, "Column");
+    assert.equal(w.shadowRoot.activeElement?.textContent, "Column");
+    dialog.querySelector(".ir-dialog-x").click();
 });
 
 test("point charts keep row identity, exact table and tooltip coordinates, numeric axes and area-scaled bubble sizes", async t => {
