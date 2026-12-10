@@ -40,6 +40,7 @@ function assertPage(report, result) {
 // Compare medians from seven consecutive standalone runs after npm run build:client.
 // Each run uses a fresh Node process and measures the public action through ir-query-complete.
 // Pre-migration (026c3be, Node 26.13.0, Windows): 194.8 ms initial, 272.6 ms next page.
+// The Preact grid on the same machine measured 134.1 ms initial and 57.5 ms next page.
 test("the grid renders 1,000 mixed rows on initial load and on the next page", { timeout: 60_000 }, async t => {
     const first = pageResult(1), second = pageResult(2);
     const bodies = {
