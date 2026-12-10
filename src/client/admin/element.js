@@ -7,6 +7,7 @@
 // authorization matrix; the embedded report simply has no data (404) for non-administrators.
 
 import { createRef, Fragment, h } from "preact";
+import { parseReportJson, stringifyReportJson } from "../../shared/report-json.js";
 import { mount } from "../core/preact-mount.js";
 import { api, apiUrl, downloadFile, saveBlob } from "../core/api.js";
 import { banner } from "../core/dom.js";
@@ -406,7 +407,7 @@ export class InteractiveReportAdminElement extends WidgetElement {
             title: this.t("admin.stateDocumentTitle", { title: row.TITLE }),
             width: "36rem",
             build: body => mount(this, body,
-                h("pre", { class: "ir-state-pre" }, JSON.stringify(doc.state, null, 2))),
+                h("pre", { class: "ir-state-pre" }, stringifyReportJson(doc.state, 2))),
         });
     }
 
@@ -480,7 +481,7 @@ export class InteractiveReportAdminElement extends WidgetElement {
 
                 let document;
                 try {
-                    document = JSON.parse(await file.text());
+                    document = parseReportJson(await file.text());
                 } catch {
                     throw new Error(this.t("admin.invalidJson"));
                 }

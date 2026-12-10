@@ -1,5 +1,6 @@
+import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
-import { visibleGridRows, waitForLoad, waitForQuery } from "./support.js";
+import { clickAction, visibleGridRows, waitForLoad, waitForQuery } from "./support.js";
 
 async function openPeriodReport(page, language = "en") {
     await page.goto("/isolation.html");
@@ -91,4 +92,52 @@ test("French period presets use the report date and Enter applies the edited dat
     const applied = await waitForQuery(page, () => to.press("Enter"));
     expect(applied.request().postDataJSON().parameters.period).toEqual({ from: "2025-01-10", to: "2025-01-12" });
     expect(applied.request().postDataJSON()).not.toHaveProperty("asOf");
+});
+
+test("decimal digits survive hydration, editing, document copies, saving and CSV export", async ({ page, request }) => {
+    const report = page.locator("interactive-report");
+    await page.goto("/isolation.html");
+    await waitForLoad(page, () => report.evaluate(async el => {
+        el.setAttribute("report", "decimalTest");
+        await import("/api/reports/ui/ir.js");
+    }));
+    const amount = page.getByRole("spinbutton", { name: "Amount" });
+    await expect(amount).toHaveValue("9007199254740993");
+
+    const exact = "9007199254740993.125";
+    const wire = '"amount":' + exact;
+    await amount.fill(exact);
+    const applied = await waitForQuery(page, () => amount.press("Enter"));
+    expect(applied.request().postData()).toContain(wire);
+    expect(await applied.text()).toContain(wire);
+    await expect(amount).toHaveValue(exact);
+
+    const resubmitted = await waitForQuery(page, () => report.evaluate(el =>
+        el.submitReportDocument(el.getReportDocument()).then(() => undefined)));
+    expect(resubmitted.request().postData()).toContain(wire);
+    const download = page.waitForResponse(r => r.url().endsWith("/api/download/decimalTest/csv"));
+    await report.evaluate(el => el.getExport("csv").then(() => undefined));
+    const csv = await download;
+    expect(csv.ok()).toBe(true);
+    expect(csv.request().postData()).toContain(wire);
+
+    let id;
+    try {
+        await clickAction(page, "Report", "Save As…");
+        const dialog = page.getByRole("dialog");
+        await dialog.getByPlaceholder("Saved report name").fill("decimal-" + randomUUID());
+        const saved = page.waitForResponse(r => r.url().endsWith("/decimalTest/saved") && r.request().method() === "POST");
+        await dialog.getByRole("button", { name: "Save", exact: true }).click();
+        const created = await saved;
+        expect(created.status()).toBe(201);
+        id = (await created.json()).id;
+        expect(created.request().postData()).toContain(wire);
+        const stored = await request.get(`/api/reports/admin/saved/${id}/document`);
+        expect(stored.ok()).toBe(true);
+        expect(await stored.text()).toMatch(/"amount":\s*9007199254740993\.125(?=[,}\s])/);
+        const reopened = await request.get(`/api/reports/decimalTest/${id}`);
+        expect(await reopened.text()).toContain(wire);
+    } finally {
+        if (id) await request.delete(`/api/reports/${id}`);
+    }
 });

@@ -1,4 +1,5 @@
 import { h } from "preact";
+import { cloneReportJson } from "../../../shared/report-json.js";
 import { useCallback, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { builder as styles } from "../../.generated/styles.js";
 import { openDialog } from "../../core/dialog.js";
@@ -69,7 +70,7 @@ export function visualizationBuilder(w, mode, target) {
             const run = async () => {
                 setPreview({ busy: true });
                 try {
-                    const doc = structuredClone(w.doc);
+                    const doc = cloneReportJson(w.doc);
                     writeView(doc, draft, target, fields(draft.type));
                     const result = await w.previewQuery(doc, ctrl.signal);
                     if (!ctrl.signal.aborted) setPreview({ result });
