@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Window } from "happy-dom";
+import { columnDialogs as styles } from "../../src/client/.generated/styles.js";
 import { inputComposableLocation, terminalComposableLocation } from "../../src/client/report/state.js";
 import { hydratedResult, reportState } from "./report-state-fixture.js";
 import { reportControlNames } from "../../src/client/report/schema.js";
@@ -185,6 +186,11 @@ const fieldControl = (dialog, label) => [...dialog.querySelectorAll(".ir-field")
     .find(field => field.querySelector(":scope > .ir-field-label")?.textContent === label)
     ?.querySelector("input, select");
 
+const choose = (select, value) => {
+    select.value = value;
+    select.dispatchEvent(new window.Event("change", { bubbles: true }));
+};
+
 const applyDialog = async report => {
     report.shadowRoot.querySelector(".ir-dialog .ir-btn-primary").click();
     await settle(() => !report.shadowRoot.querySelector(".ir-dialog"));
@@ -192,6 +198,33 @@ const applyDialog = async report => {
     const doc = JSON.parse(requests.filter(r => r.url.endsWith("/query")).at(-1).body);
     return doc;
 };
+
+test("the column shuttle retains multi-selection and ordering when moving available columns", async () => {
+    const report = await mount("links");
+    try {
+        report.shadowRoot.querySelector(".ir-actionsbtn").click();
+        clickMenuItem(report, "Columns…");
+        const dialog = report.shadowRoot.querySelector(".ir-dialog");
+        const [hidden, shown] = dialog.querySelectorAll("select");
+        const values = list => Array.from(list.options, option => option.value);
+        const selected = list => Array.from(list.selectedOptions, option => option.value);
+        const command = title => dialog.querySelector(`button[title="${title}"]`).click();
+        const before = values(shown);
+        const additions = values(hidden);
+        assert.ok(additions.length >= 2);
+        hidden.options[0].selected = true;
+        hidden.options[1].selected = true;
+        command("Display selected");
+        assert.deepEqual(values(shown), [...before, ...additions.slice(0, 2)]);
+        assert.deepEqual(selected(shown), additions.slice(0, 2));
+        command("Move up");
+        const expected = [...before.slice(0, -1), ...additions.slice(0, 2), before.at(-1)];
+        assert.deepEqual(values(shown), expected);
+        assert.deepEqual(selected(shown), additions.slice(0, 2));
+        const doc = await applyDialog(report);
+        assert.deepEqual(inputNode(doc, "select").columns, expected);
+    } finally { report.remove(); }
+});
 
 test("column settings write doc.formats and the grid renders mask, alignment, and style", async () => {
     requests.length = 0;
@@ -213,19 +246,19 @@ test("column settings write doc.formats and the grid renders mask, alignment, an
     assert.ok([...presetSel.options].some(option => option.value === "$#,##0.00"));
     assert.ok([...presetSel.options].every(option => !option.value || option.text.includes(" · ")),
         "each preset documents itself with a rendered example");
-    alignSel.value = "center";
+    choose(alignSel, "center");
     maskSel.value = "#,##0";
     maskSel.dispatchEvent(new window.Event("input", { bubbles: true }));
     assert.equal(presetSel.value, "#,##0", "typing a preset code selects it in the list");
     const boldChk = dialog.querySelectorAll('input[type="checkbox"]')[1];
-    boldChk.checked = true;
+    boldChk.click();
     const classesInp = fieldControl(dialog, "CSS Classes");
     classesInp.value = "amount-column emphasized";
     classesInp.dispatchEvent(new window.Event("input", { bubbles: true }));
 
-    assert.equal(dialog.querySelector(".ir-format-preview").textContent, "1,235",
+    assert.equal(dialog.querySelector(`.${styles.preview}`).textContent, "1,235",
         "the preview shows the masked sample value");
-    assert.equal(dialog.querySelector(".ir-format-preview").classList.contains("amount-column"), true,
+    assert.equal(dialog.querySelector(`.${styles.preview}`).classList.contains("amount-column"), true,
         "custom classes participate in the live preview");
 
     const doc = await applyDialog(report);
@@ -256,14 +289,12 @@ test("column settings configure a link renderer with hidden URL and visible text
     clickMenuItem(report, "Column Settings");
     const dialog = report.shadowRoot.querySelector(".ir-dialog");
     const column = fieldControl(dialog, "Column");
-    column.value = "NAME";
-    column.dispatchEvent(new window.Event("change", { bubbles: true }));
+    choose(column, "NAME");
 
     const displayAs = fieldControl(dialog, "Display As");
-    displayAs.value = "link";
-    displayAs.dispatchEvent(new window.Event("input", { bubbles: true }));
-    fieldControl(dialog, "URL Column").value = "URL";
-    fieldControl(dialog, "Link Text Column").value = "NAME";
+    choose(displayAs, "link");
+    choose(fieldControl(dialog, "URL Column"), "URL");
+    choose(fieldControl(dialog, "Link Text Column"), "NAME");
 
     const doc = await applyDialog(report);
     assert.deepEqual(inputNode(doc, "formats").formats, {
@@ -287,12 +318,10 @@ test("column settings configure an image renderer", async () => {
     clickMenuItem(report, "Column Settings");
     const dialog = report.shadowRoot.querySelector(".ir-dialog");
     const column = fieldControl(dialog, "Column");
-    column.value = "NAME";
-    column.dispatchEvent(new window.Event("change", { bubbles: true }));
+    choose(column, "NAME");
     const displayAs = fieldControl(dialog, "Display As");
-    displayAs.value = "image";
-    displayAs.dispatchEvent(new window.Event("input", { bubbles: true }));
-    fieldControl(dialog, "URL Column").value = "IMAGE_URL";
+    choose(displayAs, "image");
+    choose(fieldControl(dialog, "URL Column"), "IMAGE_URL");
 
     const doc = await applyDialog(report);
     assert.deepEqual(inputNode(doc, "formats").formats, {
@@ -318,22 +347,18 @@ test("a hidden computed column offers display settings and can source another co
     const column = fieldControl(dialog, "Column");
     const displayAs = fieldControl(dialog, "Display As");
 
-    column.value = "ir1";
-    column.dispatchEvent(new window.Event("change", { bubbles: true }));
+    choose(column, "ir1");
     assert.equal(dialog.querySelector('.ir-checkline input[type="checkbox"]').checked, false,
         "the computed column starts hidden");
     assert.equal([...column.options].find(option => option.value === "ir1").text.startsWith("ƒ "), true,
         "the dialog identifies the computed column");
-    displayAs.value = "image";
-    displayAs.dispatchEvent(new window.Event("input", { bubbles: true }));
-    fieldControl(dialog, "URL Column").value = "ir1";
+    choose(displayAs, "image");
+    choose(fieldControl(dialog, "URL Column"), "ir1");
 
-    column.value = "NAME";
-    column.dispatchEvent(new window.Event("change", { bubbles: true }));
-    displayAs.value = "link";
-    displayAs.dispatchEvent(new window.Event("input", { bubbles: true }));
-    fieldControl(dialog, "URL Column").value = "ir1";
-    fieldControl(dialog, "Link Text Column").value = "NAME";
+    choose(column, "NAME");
+    choose(displayAs, "link");
+    choose(fieldControl(dialog, "URL Column"), "ir1");
+    choose(fieldControl(dialog, "Link Text Column"), "NAME");
 
     const doc = await applyDialog(report);
     assert.deepEqual(inputNode(doc, "select").columns, ["ID", "NAME"], "the computed source remains hidden");
@@ -365,7 +390,7 @@ test("restyling a grouped metric preserves its inherited mask without parent ren
     assert.equal(fieldControl(dialog, "URL Column").value, "ir2");
 
     const bold = dialog.querySelectorAll('input[type="checkbox"]')[1];
-    bold.checked = true;
+    bold.click();
     const doc = await applyDialog(report);
 
     assert.deepEqual(terminalNode(doc, "formats").formats.ir2, {
@@ -416,10 +441,10 @@ test("column settings reject component-reserved CSS classes without leaking stag
     maskSel.value = "#,##0";
     maskSel.dispatchEvent(new window.Event("input", { bubbles: true }));
     const column = fieldControl(dialog, "Column");
-    column.value = "NAME";
-    column.dispatchEvent(new window.Event("change", { bubbles: true }));
+    choose(column, "NAME");
     const classesInp = fieldControl(dialog, "CSS Classes");
     classesInp.value = "ir-empty";
+    classesInp.dispatchEvent(new window.Event("input", { bubbles: true }));
     dialog.querySelector(".ir-btn-primary").click();
 
     await settle(() => !dialog.querySelector(".ir-dialog-error").hidden);
@@ -441,7 +466,7 @@ test("the visible checkbox edits doc.columns: hiding removes, re-showing appends
     let dialog = report.shadowRoot.querySelector(".ir-dialog");
     const visChk = () => dialog.querySelectorAll('input[type="checkbox"]')[0];
     assert.equal(visChk().checked, true);
-    visChk().checked = false;
+    visChk().click();
 
     let doc = await applyDialog(report);
     assert.deepEqual(inputNode(doc, "select").columns, ["NAME"], "unchecking hides the column (no second source of truth)");
@@ -452,10 +477,9 @@ test("the visible checkbox edits doc.columns: hiding removes, re-showing appends
     clickMenuItem(report, "Column Settings");
     dialog = report.shadowRoot.querySelector(".ir-dialog");
     const colSel = dialog.querySelector("select");
-    colSel.value = "ID";
-    colSel.dispatchEvent(new window.Event("change", { bubbles: true }));
+    choose(colSel, "ID");
     assert.equal(visChk().checked, false, "the hidden column loads as not visible");
-    visChk().checked = true;
+    visChk().click();
 
     doc = await applyDialog(report);
     assert.deepEqual(inputNode(doc, "select").columns, ["NAME", "ID"], "re-shown columns append to the end");
@@ -489,30 +513,29 @@ test("the preset list copies a format code into the mask box and tracks hand-wri
     const dialog = report.shadowRoot.querySelector(".ir-dialog");
     const maskInp = fieldControl(dialog, "Format Mask");
     const presetSel = fieldControl(dialog, "Preset");
-    const hint = dialog.querySelector(".ir-mask-hint");
-    const preview = () => dialog.querySelector(".ir-format-preview").textContent;
+    const hint = dialog.querySelector(`.${styles.hint}`);
+    const preview = () => dialog.querySelector(`.${styles.preview}`).textContent;
 
     assert.equal(maskInp.value, "", "no mask is staged for a fresh column");
     assert.equal(presetSel.value, "", "the list starts on Custom");
-    assert.equal(hint.classList.contains("ir-mask-invalid"), false);
+    assert.equal(hint.classList.contains(styles.invalid), false);
     assert.match(presetSel.options[1].text, /^#,##0 · 1,235$/, "presets show code and rendered sample");
 
-    presetSel.value = "$#,##0.00";
-    presetSel.dispatchEvent(new window.Event("change", { bubbles: true }));
+    choose(presetSel, "$#,##0.00");
     assert.equal(maskInp.value, "$#,##0.00", "choosing a preset overwrites the text");
     assert.equal(preview(), "$1,234.50", "the preview renders the preset immediately");
 
     maskInp.value = "abc";
     maskInp.dispatchEvent(new window.Event("input", { bubbles: true }));
     assert.equal(presetSel.value, "", "text matching no preset shows Custom");
-    assert.equal(hint.classList.contains("ir-mask-invalid"), true, "an unrecognized mask is flagged");
+    assert.equal(hint.classList.contains(styles.invalid), true, "an unrecognized mask is flagged");
     assert.match(hint.textContent, /unrecognized/i);
     assert.equal(preview(), "1,234.50", "an unrecognized mask previews the default format");
 
     maskInp.value = "#,##0.00\"%\"";
     maskInp.dispatchEvent(new window.Event("input", { bubbles: true }));
     assert.equal(presetSel.value, "#,##0.00\"%\"", "typing a preset's code selects it in the list");
-    assert.equal(hint.classList.contains("ir-mask-invalid"), false);
+    assert.equal(hint.classList.contains(styles.invalid), false);
     assert.equal(preview(), "1,234.50%");
 
     maskInp.value = "  0.0;(0.0);\"zero\"  ";

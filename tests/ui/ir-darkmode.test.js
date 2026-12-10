@@ -99,7 +99,7 @@ test("ir.css component elements use theme variables instead of hardcoded light c
     assert.match(irCss, /dialog\.ir-dialog::backdrop\s*\{\s*background:\s*var\(--ir-dialog-backdrop\);/);
 
     // Shuttle and tokens
-    assert.match(irCss, /\.ir-shuttle-list\s*\{[^}]*border:\s*1px solid var\(--ir-control-border\);/);
+    assert.match(fs.readFileSync("src/client/report/dialogs/columns.module.css", "utf8"), /\.list\s*\{[^}]*border:\s*1px solid var\(--ir-control-border\);/);
     assert.match(irCss, /\.ir-token\s*\{[^}]*background:\s*var\(--ir-token-bg\);/);
 });
 

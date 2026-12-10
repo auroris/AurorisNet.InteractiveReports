@@ -3,12 +3,16 @@
 // (visibility, alignment, format mask, styling). All three follow the active table's terminal
 // context. A shape composable does not select a different presentation implementation.
 
-import { el, labeled, sel } from "../../core/dom.js";
+import { createRef, h } from "preact";
+import { useLayoutEffect, useRef } from "preact/hooks";
+import { columnDialogs as styles } from "../../.generated/styles.js";
+import { mount } from "../../core/preact-mount.js";
+import { ColorPick, ColumnSelect, Field } from "../components/fields.js";
 import { openDialog } from "../../core/dialog.js";
 import { featureEnabled, typeOf } from "../schema.js";
 import { structuralTableColumns, tableContext, visibleTableColumnNames } from "../table.js";
 import { lookupValue, sameColumn, setMapEntry } from "../state.js";
-import { colorPick, colOptions } from "./parts.js";
+import { colOptions } from "./parts.js";
 import { MAX_MASK_LENGTH, maskIsValid, masksFor } from "../render/format.js";
 import { formatForColumn, renderColumnValue } from "../render/column-renderers.js";
 import { columnClasses } from "../classes.js";
@@ -20,7 +24,7 @@ import { presentationStyle } from "../render/presentation.js";
  * @param {object} w - The report controller whose active table supplies terminal columns and selection state.
  * @returns {void} No value.
  *
- * Side effects: opens a dialog; its shuttle controls move option nodes, and applying stores the ordered visible names and runs the report.
+ * Side effects: opens a dialog; its shuttle controls move or reorder selected columns, and applying stores the ordered visible names and runs the report.
  */
 export function columnsDialog(w) {
     if (!w.doc || !featureEnabled(w, "columns")) return;
@@ -28,52 +32,57 @@ export function columnsDialog(w) {
     const universe = ctx.columns;
     const byName = new Map(universe.map(c => [c.name, c]));
     const visible = visibleTableColumnNames(ctx, w);
-    const displayedNames = visible.filter(n => byName.has(n));
-    const hiddenNames = universe.map(c => c.name).filter(n => !displayedNames.includes(n));
+    let shown = visible.filter(n => byName.has(n));
+    let hidden = universe.map(c => c.name).filter(n => !shown.includes(n));
+    const shownList = createRef(), hiddenList = createRef();
+    let body;
+    let selected = new Set();
 
-    // Builds one side of the shuttle from canonical column names.
-    const listbox = names => el("select", { multiple: true, size: 12, class: "ir-shuttle-list" },
-        ...names.map(n => new Option(byName.get(n).computed ? `ƒ ${byName.get(n).label}` : byName.get(n).label, n)));
-    const hidden = listbox(hiddenNames);
-    const shown = listbox(displayedNames);
-
-    // Moves selected or all option nodes between shuttle lists without recreating them.
-    const move = (from, to, all) => {
-        const picked = all ? [...from.options] : [...from.selectedOptions];
-        for (const o of picked) to.append(o);
+    // Reordering both lists retains the native selection on moved and unmoved options.
+    const readSelection = () => {
+        selected = new Set([hiddenList, shownList].flatMap(ref => Array.from(ref.current.selectedOptions, o => o.value)));
     };
-    // Moves selected visible options one slot while preserving their relative order.
+    const move = (show, all = false) => {
+        readSelection();
+        const from = show ? hidden : shown;
+        const picked = from.filter(n => all || selected.has(n));
+        const remaining = from.filter(n => !picked.includes(n));
+        if (show) { hidden = remaining; shown = [...shown, ...picked]; }
+        else { shown = remaining; hidden = [...hidden, ...picked]; }
+        draw();
+    };
     const nudge = delta => {
-        const opts = [...shown.selectedOptions];
-        if (delta > 0) opts.reverse();
-        for (const o of opts) {
-            const sibling = delta < 0 ? o.previousElementSibling : o.nextElementSibling;
-            if (!sibling || sibling.selected) continue;
-            delta < 0 ? sibling.before(o) : sibling.after(o);
+        readSelection();
+        const ordered = delta < 0 ? [...shown] : [...shown].reverse();
+        for (const name of ordered) {
+            const index = shown.indexOf(name), next = index + delta;
+            if (selected.has(name) && next >= 0 && next < shown.length && !selected.has(shown[next]))
+                [shown[index], shown[next]] = [shown[next], name];
         }
+        draw();
     };
-    // Creates one shuttle command button with visible shorthand and an explanatory title.
-    const btn = (label, title, onclick) =>
-        el("button", { type: "button", class: "ir-btn", title, onclick }, label);
-
+    const listbox = (label, names, ref) => h("label", { class: styles.column },
+        h("span", { class: styles.heading }, w.t(label)),
+        h("select", { ref, multiple: true, size: 12, class: styles.list }, names.map(name => {
+            const col = byName.get(name);
+            return h("option", { key: name, value: name, selected: selected.has(name) }, col.computed ? `ƒ ${col.label}` : col.label);
+        })));
+    const button = (text, key, onClick) => h("button", { type: "button", class: "ir-btn", title: w.t(key), onClick }, text);
+    const draw = () => mount(w, body, h("div", { class: styles.shuttle },
+        listbox("columns.doNotDisplay", hidden, hiddenList),
+        h("div", { class: styles.buttons },
+            button("›", "columns.displaySelected", () => move(true)),
+            button("‹", "columns.hideSelected", () => move(false)),
+            button("»", "columns.displayAll", () => move(true, true)),
+            button("«", "columns.hideAll", () => move(false, true))),
+        listbox("columns.displayInReport", shown, shownList),
+        h("div", { class: styles.buttons },
+            button("↑", "columns.moveUp", () => nudge(-1)), button("↓", "columns.moveDown", () => nudge(1)))));
     openDialog({
-        owner: w,
-        title: w.t("columns.selectTitle"),
-        width: "34rem",
-        build: body => body.append(
-            el("div", { class: "ir-shuttle" },
-                el("label", { class: "ir-shuttle-col" }, el("span", { class: "ir-shuttle-head" }, w.t("columns.doNotDisplay")), hidden),
-                el("div", { class: "ir-shuttle-btns" },
-                    btn("›", w.t("columns.displaySelected"), () => move(hidden, shown)),
-                    btn("‹", w.t("columns.hideSelected"), () => move(shown, hidden)),
-                    btn("»", w.t("columns.displayAll"), () => move(hidden, shown, true)),
-                    btn("«", w.t("columns.hideAll"), () => move(shown, hidden, true))),
-                el("label", { class: "ir-shuttle-col" }, el("span", { class: "ir-shuttle-head" }, w.t("columns.displayInReport")), shown),
-                el("div", { class: "ir-shuttle-btns" },
-                    btn("↑", w.t("columns.moveUp"), () => nudge(-1)),
-                    btn("↓", w.t("columns.moveDown"), () => nudge(1))))),
+        owner: w, title: w.t("columns.selectTitle"), width: "34rem",
+        build: container => { body = container; draw(); },
         onApply: () => {
-            const names = [...shown.options].map(o => o.value);
+            const names = [...shown];
             if (!names.length) throw new Error(w.t("columns.displayAtLeastOne"));
             return w.apply(d => ctx.edit(d, "select", node => { node.columns = names; }));
         },
@@ -106,82 +115,7 @@ export function columnSettingsDialog(w, initialCol) {
     const formatsOf = d => ctx.node(d, "formats")?.formats ?? {};
     const staged = new Map();
 
-    const colSel = sel(colOptions(w, { columns: universe }), initialCol ?? originallyVisible[0] ?? universe[0]?.name);
-    const visChk = el("input", { type: "checkbox" });
-    const visLine = canHide ? el("label", { class: "ir-checkline" }, visChk, w.t("columns.visible")) : null;
-    const displayAsSel = sel([
-        { value: "", label: w.t("columns.textDefault") },
-        { value: "link", label: w.t("columns.link") },
-        { value: "image", label: w.t("columns.image") },
-    ]);
-    displayAsSel.classList.add("ir-display-as");
-    const urlColumnSel = sel(colOptions(w, { columns: universe }));
-    const textColumnSel = sel(colOptions(w, { columns: universe }));
-    const urlColumnField = labeled(w.t("columns.urlColumn"), urlColumnSel);
-    const textColumnField = labeled(w.t("columns.linkTextColumn"), textColumnSel);
-    urlColumnField.classList.add("ir-url-only");
-    textColumnField.classList.add("ir-text-only");
-    const alignSel = sel([
-        { value: "", label: w.t("common.default") },
-        { value: "left", label: w.t("columns.left") },
-        { value: "center", label: w.t("columns.center") },
-        { value: "right", label: w.t("columns.right") },
-    ]);
-    // The mask is free text in Excel format-code syntax. The preset list is a typing aid: choosing
-    // a preset copies its code into the text box, and the list shows "Custom" whenever the text
-    // matches no preset, so hand-written masks survive a visit untouched.
-    const maskInp = el("input", {
-        type: "text", class: "ir-input ir-mask-input", maxLength: MAX_MASK_LENGTH,
-        spellcheck: false, autocomplete: "off",
-        placeholder: w.t("columns.maskPlaceholder"),
-    });
-    const maskPresetSel = sel([{ value: "", label: w.t("columns.maskCustom") }]);
-    maskPresetSel.classList.add("ir-mask-preset");
-    const maskHint = el("p", { class: "ir-dialog-note ir-mask-hint" });
-    const maskField = el("div", { class: "ir-mask-field" },
-        labeled(w.t("columns.formatMask"), maskInp),
-        labeled(w.t("columns.maskPreset"), maskPresetSel),
-        maskHint);
-    // Reflects the text box in the preset list without touching the text.
-    const syncPreset = () => {
-        const value = maskInp.value.trim();
-        maskPresetSel.value = value && [...maskPresetSel.options].some(o => o.value === value) ? value : "";
-    };
-    const boldChk = el("input", { type: "checkbox" });
-    const italicChk = el("input", { type: "checkbox" });
-    const fgPick = colorPick(w.t("columns.textColor"), null, "#9f1239", w);
-    const bgPick = colorPick(w.t("common.background"), null, "#fff3cd", w);
-    const classesInp = el("input", {
-        type: "text", class: "ir-input", maxLength: 500,
-        placeholder: w.t("columns.cssPlaceholder"),
-    });
-    const preview = el("div", { class: "ir-format-preview" });
-
-    for (const [control, label] of [
-        [colSel, w.t("common.column")],
-        [displayAsSel, w.t("columns.displayAs")],
-        [urlColumnSel, w.t("columns.urlColumn")],
-        [textColumnSel, w.t("columns.linkTextColumn")],
-        [alignSel, w.t("columns.alignment")],
-        [maskInp, w.t("columns.formatMask")],
-        [maskPresetSel, w.t("columns.maskPreset")],
-    ]) control.setAttribute("aria-label", label);
-
-    // Captures every control into one staged settings value for the currently active column.
-    const read = () => ({
-        visible: canHide ? visChk.checked : undefined,
-        action: settingsFor(active).action,
-        displayAs: displayAsSel.value || null,
-        urlColumn: urlColumnSel.value || colSel.value,
-        textColumn: textColumnSel.value || colSel.value,
-        mask: maskInp.value.trim() || null,
-        align: alignSel.value || null,
-        bold: boldChk.checked,
-        italic: italicChk.checked,
-        fg: fgPick.read(),
-        bg: bgPick.read(),
-        classes: classesInp.value.trim(),
-    });
+    const options = colOptions(w, { columns: universe }).map(({ value, label }) => ({ name: value, label }));
 
     // Saved documents may key formats or source columns under different casing than the live
     // schema; resolve everything to canonical names so the staged edits and the final write
@@ -225,92 +159,77 @@ export function columnSettingsDialog(w, initialCol) {
             : w.t("columns.sampleText");
     };
 
-    // Re-renders the sample cell and shows mask controls only when they can affect visible text.
-    const updatePreview = () => {
-        const name = colSel.value;
-        const type = columnType(name);
-        const s = read();
-        const sampleRow = { ...(w.lastResult?.rows?.[0] ?? {}) };
-        if (sampleRow[s.urlColumn] === null || sampleRow[s.urlColumn] === undefined)
-            sampleRow[s.urlColumn] = "https://example.com/example";
-        if (sampleRow[s.textColumn] === null || sampleRow[s.textColumn] === undefined)
-            sampleRow[s.textColumn] = sampleFor(s.textColumn, columnType(s.textColumn));
-        if (sampleRow[name] === null || sampleRow[name] === undefined)
-            sampleRow[name] = sampleFor(name, type);
-        preview.replaceChildren(renderColumnValue(w, sampleRow, { name, type }, true, s));
-        Object.assign(preview.style, presentationStyle(s, {
-            defaultAlign: type === "number" ? "right" : "",
-        }));
-        preview.className = "ir-format-preview";
-        preview.classList.add(...columnClasses(s.classes));
-        maskField.hidden = masksFor(type, w).length === 0
-            || s.displayAs === "image"
-            || (s.displayAs === "link" && s.textColumn !== name);
-        const maskOk = maskIsValid(type, s.mask, w);
-        maskHint.textContent = w.t(maskOk ? "columns.maskNote" : "columns.maskInvalid");
-        maskHint.classList.toggle("ir-mask-invalid", !maskOk);
-    };
-
-    let active = colSel.value;
-    // Loads one column's staged or effective settings into controls and refreshes the preview.
-    const load = name => {
-        const s = settingsFor(name);
-        visChk.checked = s.visible !== false;
-        displayAsSel.value = s.displayAs ?? "";
-        urlColumnSel.value = s.urlColumn;
-        textColumnSel.value = s.textColumn;
-        alignSel.value = s.align ?? "";
-        const presets = masksFor(columnType(name), w);
-        maskPresetSel.replaceChildren(
-            new Option(w.t("columns.maskCustom"), ""),
-            ...presets.map(p => new Option(`${p.value} · ${p.example}`, p.value)));
-        maskInp.value = s.mask ?? "";
-        syncPreset();
-        boldChk.checked = s.bold;
-        italicChk.checked = s.italic;
-        fgPick.write(s.fg);
-        bgPick.write(s.bg);
-        classesInp.value = s.classes;
-        updatePreview();
-    };
-    colSel.onchange = () => {
+    let active = initialCol ?? originallyVisible[0] ?? universe[0]?.name ?? "";
+    let draft = settingsFor(active);
+    let body;
+    const read = () => ({ ...draft, mask: draft.mask?.trim() || null, classes: draft.classes.trim() });
+    const set = (key, value) => { draft = { ...draft, [key]: value }; draw(); };
+    const switchColumn = name => {
         staged.set(active, read());
-        active = colSel.value;
-        load(active);
+        active = name;
+        draft = settingsFor(name);
+        draw();
     };
-    for (const control of [visChk, displayAsSel, urlColumnSel, textColumnSel, alignSel, maskInp,
-        boldChk, italicChk, fgPick.node, bgPick.node, classesInp])
-        control.addEventListener("input", updatePreview);
-    maskInp.addEventListener("input", syncPreset);
-    maskPresetSel.addEventListener("change", () => {
-        if (!maskPresetSel.value) return;
-        maskInp.value = maskPresetSel.value;
-        updatePreview();
-    });
-    load(active);
 
+    // Preact owns the preview element. The shared cell renderer owns its contents.
+    function Preview({ settings, type }) {
+        const ref = useRef(null);
+        useLayoutEffect(() => {
+            const sampleRow = { ...(w.lastResult?.rows?.[0] ?? {}) };
+            sampleRow[settings.urlColumn] ??= "https://example.com/example";
+            sampleRow[settings.textColumn] ??= sampleFor(settings.textColumn, columnType(settings.textColumn));
+            sampleRow[active] ??= sampleFor(active, type);
+            ref.current.replaceChildren(renderColumnValue(w, sampleRow, { name: active, type }, true, settings));
+        });
+        return h("div", { ref, class: [styles.preview, ...columnClasses(settings.classes)].join(" "),
+            style: presentationStyle(settings, { defaultAlign: type === "number" ? "right" : "" }) });
+    }
+
+    const columnField = (label, value, onChange) => h(Field, { label: w.t(label) },
+        h(ColumnSelect, { columns: options, value, onChange, "aria-label": w.t(label) }));
+    const select = (key, value, choices, onChange, className = "") => h(Field, { label: w.t(key) },
+        h("select", { class: "ir-select " + className, value: value ?? "", "aria-label": w.t(key),
+            onChange: event => onChange(event.currentTarget.value) },
+            choices.map(([token, label]) => h("option", { key: token, value: token }, label))));
+    const check = (key, label) => h("label", { class: "ir-checkline" },
+        h("input", { type: "checkbox", checked: draft[key], onChange: event => set(key, event.currentTarget.checked) }), w.t(label));
+    const draw = () => {
+        const s = read();
+        const type = columnType(active);
+        const presets = masksFor(type, w);
+        const maskOk = maskIsValid(type, s.mask, w);
+        const maskHidden = !presets.length || s.displayAs === "image" || (s.displayAs === "link" && s.textColumn !== active);
+        mount(w, body, h("div", { class: styles.settings },
+            columnField("common.column", active, switchColumn),
+            canHide && check("visible", "columns.visible"),
+            select("columns.displayAs", draft.displayAs, [["", w.t("columns.textDefault")], ["link", w.t("columns.link")],
+                ["image", w.t("columns.image")]], v => set("displayAs", v), styles.displayAs),
+            h("div", { class: styles.urlOnly }, columnField("columns.urlColumn", draft.urlColumn, v => set("urlColumn", v))),
+            h("div", { class: styles.textOnly }, columnField("columns.linkTextColumn", draft.textColumn, v => set("textColumn", v))),
+            select("columns.alignment", draft.align, [["", w.t("common.default")],
+                ...["left", "center", "right"].map(v => [v, w.t("columns." + v)])], v => set("align", v)),
+            h("div", { hidden: maskHidden },
+                h(Field, { label: w.t("columns.formatMask") }, h("input", { type: "text", class: "ir-input " + styles.mask,
+                    maxLength: MAX_MASK_LENGTH, spellcheck: false, autoComplete: "off",
+                    "aria-label": w.t("columns.formatMask"), placeholder: w.t("columns.maskPlaceholder"),
+                    value: draft.mask ?? "", onInput: event => set("mask", event.currentTarget.value) })),
+                select("columns.maskPreset", presets.some(p => p.value === s.mask) ? s.mask : "",
+                    [["", w.t("columns.maskCustom")], ...presets.map(p => [p.value, `${p.value} · ${p.example}`])],
+                    v => { if (v) set("mask", v); }, styles.mask),
+                h("p", { class: "ir-dialog-note " + styles.hint + (maskOk ? "" : " " + styles.invalid) },
+                    w.t(maskOk ? "columns.maskNote" : "columns.maskInvalid"))),
+            h("div", { class: styles.checklines }, check("bold", "common.bold"), check("italic", "common.italic")),
+            h("div", { class: "ir-colors" },
+                h(ColorPick, { w, label: w.t("columns.textColor"), value: draft.fg, fallback: "#9f1239", onChange: v => set("fg", v) }),
+                h(ColorPick, { w, label: w.t("common.background"), value: draft.bg, fallback: "#fff3cd", onChange: v => set("bg", v) })),
+            h(Field, { label: w.t("columns.cssClasses") }, h("input", { type: "text", class: "ir-input", maxLength: 500,
+                placeholder: w.t("columns.cssPlaceholder"), value: draft.classes, onInput: event => set("classes", event.currentTarget.value) })),
+            h("p", { class: "ir-dialog-note" }, w.t("columns.cssNote")),
+            h(Field, { label: w.t("columns.preview") }, h(Preview, { settings: s, type }))));
+    };
     openDialog({
-        owner: w,
-        title: w.t("columns.settingsTitle"),
-        width: "26rem",
-        build: body => body.append(
-            labeled(w.t("common.column"), colSel),
-            visLine,
-            labeled(w.t("columns.displayAs"), displayAsSel),
-            urlColumnField,
-            textColumnField,
-            labeled(w.t("columns.alignment"), alignSel),
-            maskField,
-            el("div", { class: "ir-checklines" },
-                el("label", { class: "ir-checkline" }, boldChk, w.t("common.bold")),
-                el("label", { class: "ir-checkline" }, italicChk, w.t("common.italic"))),
-            el("div", { class: "ir-colors" },
-                fgPick.node,
-                bgPick.node),
-            labeled(w.t("columns.cssClasses"), classesInp),
-            el("p", { class: "ir-dialog-note" },
-                w.t("columns.cssNote")),
-            labeled(w.t("columns.preview"), preview)),
+        owner: w, title: w.t("columns.settingsTitle"), width: "26rem",
+        build: container => { body = container; draw(); },
         onApply: () => {
             staged.set(active, read());
 
@@ -387,22 +306,17 @@ export function renameDialog(w, col) {
         ? computedRule.label ?? ""
         : lookupValue(ctx.node(w.doc, "labels")?.labels, col) ?? "";
 
-    const input = el("input", {
-        class: "ir-input", type: "text",
-        value: currentOverride,
-        placeholder: schemaDefault,
-    });
-
+    const input = createRef();
     openDialog({
-        owner: w,
-        title: w.t("columns.renameTitle"),
-        width: "24rem",
-        build: body => body.append(
-            labeled(w.t("columns.heading"), input),
-            el("p", { class: "ir-dialog-note" },
-                w.t("columns.renameNote", { column: col, defaultLabel: schemaDefault }))),
+        owner: w, title: w.t("columns.renameTitle"), width: "24rem",
+        build: body => mount(w, body, [
+            h(Field, { label: w.t("columns.heading") }, h("input", {
+                ref: input, class: "ir-input", type: "text", defaultValue: currentOverride, placeholder: schemaDefault,
+            })),
+            h("p", { class: "ir-dialog-note" }, w.t("columns.renameNote", { column: col, defaultLabel: schemaDefault })),
+        ]),
         onApply: () => {
-            const label = input.value.trim();
+            const label = input.current.value.trim();
             return w.apply(d => {
                 const rule = (ctx.node(d, "compute")?.computed ?? [])
                     .find(c => sameColumn(c.id, col));

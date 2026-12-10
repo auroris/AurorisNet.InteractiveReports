@@ -40,13 +40,14 @@ test("native groups, column, direction and null selects retain labels, choices a
     const edits = [];
     render(h(FieldGroup, { label: "Sort" },
         h(Field, { row: true, label: "Column" }, h(ColumnSelect, { columns, value: "QTY", required: true,
-            placeholder: "Choose a column", onChange: v => edits.push(v) })),
+            placeholder: "Choose a column", "aria-label": "Column", onChange: v => edits.push(v) })),
         h(DirectionSelect, { w, value: "desc", onChange: v => edits.push(v) }),
         h(NullsSelect, { w, value: "last", onChange: v => edits.push(v) })));
     assert.equal(slot.querySelector("fieldset legend").textContent, "Sort");
     const [col, direction, nulls] = slot.querySelectorAll("select");
     assert.deepEqual([...slot.querySelectorAll("label > span")].map(el => el.textContent), ["Column", "Direction", "Null Sorting"]);
     assert.equal(col.required, true);
+    assert.equal(col.getAttribute("aria-label"), "Column");
     assert.equal(col.value, "QTY");
     assert.equal(direction.value, "desc");
     assert.equal(nulls.value, "last");
