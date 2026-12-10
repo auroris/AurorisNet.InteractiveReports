@@ -55,6 +55,10 @@ test("DATE_TRUNC computes Monday weeks and calendar quarters across date boundar
                 assert.equal(db.queryScalar(`SELECT ${sql}`, bindings), expected);
             }
         }
+        const nested = emitSqlite(parseExpression(
+            "DATE_TRUNC('QUARTER', DATE_TRUNC('QUARTER', TO_DATE('2024-09-29')))"));
+        assert.deepEqual(nested.bindings, ["2024-09-29"]);
+        assert.equal(db.queryScalar(`SELECT ${nested.sql}`, nested.bindings), "2024-07-01");
     } finally {
         db.close();
     }

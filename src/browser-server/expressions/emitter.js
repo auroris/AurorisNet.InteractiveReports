@@ -208,8 +208,13 @@ export class SqliteExprEmitter {
                     case "day": return `strftime('%Y-%m-%d', ${this.emit(args[1])})`;
                     case "week": return `date(${this.emit(args[1])}, 'weekday 0', '-6 days')`;
                     case "month": return `strftime('%Y-%m-01', ${this.emit(args[1])})`;
-                    case "quarter":
-                        return `date(${this.emit(args[1])}, 'start of month', printf('-%d months', (CAST(strftime('%m', ${this.emit(args[1])}) AS INTEGER) - 1) % 3))`;
+                    case "quarter": {
+                        const operand = this.emit(args[1]);
+                        const column = args[1].type === "col";
+                        const date = column ? operand : "ir_bucket.d";
+                        const bucket = `date(${date}, 'start of month', printf('-%d months', (CAST(strftime('%m', ${date}) AS INTEGER) - 1) % 3))`;
+                        return column ? bucket : `(SELECT ${bucket} FROM (SELECT ${operand} AS d) ir_bucket)`;
+                    }
                     case "year": return `strftime('%Y-01-01', ${this.emit(args[1])})`;
                     default: throw new ExprError("DATE_TRUNC unit must be the literal 'DAY', 'WEEK', 'MONTH', 'QUARTER', or 'YEAR'");
                 }

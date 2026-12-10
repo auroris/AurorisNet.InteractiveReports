@@ -200,6 +200,17 @@ public class ExprEmitterTests
     public void Week_buckets_can_start_on_sunday(ReportDialect dialect, string expected)
         => Assert.Equal(expected, ExprFunctionEmitter.EmitDateBucket(dialect, "d", DateBucketUnit.Week, DayOfWeek.Sunday));
 
+    [Theory]
+    [InlineData(ReportDialect.SqlServer)]
+    [InlineData(ReportDialect.Sqlite)]
+    public void Nested_date_buckets_bind_the_computed_date_once(ReportDialect dialect)
+    {
+        var (_, bindings) = Emit(
+            "DATE_TRUNC('WEEK', DATE_TRUNC('QUARTER', DATE_TRUNC('MONTH', TO_DATE('2024-09-29'))))",
+            dialect);
+        Assert.Equal(["2024-09-29"], bindings);
+    }
+
     [Fact]
     public void Date_arithmetic_is_whole_days_in_each_idiom()
     {

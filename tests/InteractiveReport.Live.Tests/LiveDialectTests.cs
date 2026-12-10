@@ -514,6 +514,10 @@ public class LiveDialectTests
         var (ast, error) = ExprParser.Parse("DATE_TRUNC('WEEK', ORDER_DATE)", schema);
         Assert.Null(error);
         var (expression, _) = ExprEmitter.Emit(ast!, dialect, DateTime.UnixEpoch);
+        var (nestedAst, nestedError) = ExprParser.Parse(
+            "DATE_TRUNC('QUARTER', DATE_TRUNC('QUARTER', ORDER_DATE))", schema);
+        Assert.Null(nestedError);
+        var (nested, _) = ExprEmitter.Emit(nestedAst!, dialect, DateTime.UnixEpoch);
         var monday = ExprFunctionEmitter.EmitDateBucket(dialect, "[ORDER_DATE]", DateBucketUnit.Week, DayOfWeek.Monday);
         var sunday = ExprFunctionEmitter.EmitDateBucket(dialect, "[ORDER_DATE]", DateBucketUnit.Week, DayOfWeek.Sunday);
         var quarter = ExprFunctionEmitter.EmitDateBucket(dialect, "[ORDER_DATE]", DateBucketUnit.Quarter, DayOfWeek.Monday);
@@ -547,7 +551,7 @@ public class LiveDialectTests
             {
                 var query = new SqlKata.Query()
                     .FromRaw($"(SELECT {input} AS [ORDER_DATE]{(oracle ? " FROM DUAL" : "")}) src")
-                    .SelectRaw(string.Join(", ", new[] { expression, monday, sunday, quarter }.Select(DisplayDate)));
+                    .SelectRaw(string.Join(", ", new[] { expression, monday, sunday, quarter, nested }.Select(DisplayDate)));
                 command.CommandText = DialectSupport.GetCompiler(dialect).Compile(query).Sql;
                 await using var reader = await command.ExecuteReaderAsync(ct);
                 Assert.True(await reader.ReadAsync(ct));
@@ -555,6 +559,7 @@ public class LiveDialectTests
                 Assert.Equal(mondayStart, reader.GetString(1));
                 Assert.Equal(sundayStart, reader.GetString(2));
                 Assert.Equal(quarterStart, reader.GetString(3));
+                Assert.Equal(quarterStart, reader.GetString(4));
             }
         }
     }

@@ -341,12 +341,20 @@ internal static class ExprFunctionEmitter
             return;
         }
 
-        // Visit each occurrence independently so positional bindings repeat with the operand.
         const string operand = "{date}";
         var sql = EmitDateBucket(context.Dialect, operand, unit, DayOfWeek.Monday);
         if (context.Dialect == ReportDialect.Sqlite && unit is DateBucketUnit.Week or DateBucketUnit.Quarter)
             sql = $"datetime({sql})"; // DATE_TRUNC comparands use SQLite's full midnight timestamp.
         var parts = sql.Split(operand, StringSplitOptions.None);
+        // Some buckets use the date twice. Name a computed operand once to keep nested
+        // truncations linear in size and bind its parameters in their original order.
+        if (parts.Length > 2 && date is not (ColumnRef or FuncCall { Name: "NOW" }))
+        {
+            context.Append("(SELECT ").Append(string.Join("ir_bucket.d", parts)).Append(" FROM (SELECT ");
+            context.Visit(date);
+            context.Append(" AS d) ir_bucket)");
+            return;
+        }
         context.Append(parts[0]);
         for (var i = 1; i < parts.Length; i++)
         {
