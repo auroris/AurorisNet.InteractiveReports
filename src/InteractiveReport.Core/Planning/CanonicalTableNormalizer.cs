@@ -277,6 +277,9 @@ internal static class CanonicalTableNormalizer
             ComposableKind.Chart => new CanonicalChartShape(
                 value.Type,
                 value.Label,
+                value.Series,
+                value.Stack,
+                value.Hole,
                 value.Bucket,
                 value.WeekStart,
                 SnapshotMetrics(value.Values, $"{declaration.Path}.values", errors),

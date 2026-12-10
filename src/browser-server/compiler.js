@@ -53,6 +53,8 @@ export function resolveReportState(defaults, requested, defaultPageSize = 50) {
         for (const [index, comp] of (table?.composables ?? []).entries()) {
             const kind = String(comp.kind).trim().toLowerCase();
             const path = `tables.${id}.composables[${index}]`;
+            for (const field of ["series", "stack", "hole"])
+                if (comp[field] != null && kind !== "chart") throw new DocumentValidationError(`${path}.${field}: ${field} requires a chart`);
             if (comp.bucket != null && kind !== "chart")
                 throw new DocumentValidationError(`${path}.bucket: bucket requires a chart`);
             if (comp.weekStart != null && !["chart", "calendar"].includes(kind))
@@ -90,21 +92,54 @@ export function validateChartDeclarations(tables) {
             if (kind === "chart") {
                 const path = `tables.${id}.composables[${index}]`;
                 for (const field of Object.keys(comp)) {
-                    if (!["kind", "type", "label", "values", "bucket", "weekStart", "orientation", "sort", "labelAxisTitle", "valueAxisTitle"].includes(field))
+                    if (!["kind", "type", "label", "values", "series", "stack", "hole", "bucket", "weekStart", "orientation", "sort", "labelAxisTitle", "valueAxisTitle"].includes(field))
                         throw new DocumentValidationError(`${path}.${field}: unknown chart field '${field}'`);
                 }
-                if (!Array.isArray(comp.values) || comp.values.length !== 1)
-                    throw new DocumentValidationError(`${path}.values: a chart requires exactly one metric`);
-                const metric = comp.values[0], metricPath = path + ".values[0]";
-                if (typeof metric?.id !== "string" || !/^ir[1-9]\d{0,17}$/.test(metric.id))
-                    throw new DocumentValidationError(`${metricPath}.id: synthetic column id '${metric?.id ?? ""}' must use the canonical irN namespace, such as ir1`);
-                chartIds.add(metric.id);
-                if (metric.col != null && typeof metric.col !== "string")
-                    throw new DocumentValidationError(`${metricPath}.col: a chart metric column must be a string`);
-                if (metric.fn != null && (typeof metric.fn !== "string" || !CHART_AGGREGATE_FUNCTIONS.number.some(f => f.toLowerCase() === metric.fn.toLowerCase())))
-                    throw new DocumentValidationError(`${metricPath}.fn: unknown chart aggregate function`);
-                if (metric.col == null && metric.fn?.toLowerCase() !== "count")
-                    throw new DocumentValidationError(`${metricPath}.col: a chart metric requires a column unless its function is count`);
+                const type = typeof comp.type === "string" ? comp.type.toLowerCase() : "";
+                if (!["bar", "line", "area", "pie"].includes(type))
+                    throw new DocumentValidationError(`${path}.type: chart type must be 'bar', 'line', 'area', or 'pie', got '${comp.type ?? ""}'`);
+                const count = Array.isArray(comp.values) ? comp.values.length : 0;
+                if (type === "pie" && count !== 1)
+                    throw new DocumentValidationError(`${path}.values: a pie chart requires exactly one metric`);
+                if (count < 1 || count > 8)
+                    throw new DocumentValidationError(`${path}.values: a chart requires from 1 to 8 metrics`);
+                if (comp.series != null && typeof comp.series !== "string")
+                    throw new DocumentValidationError(`${path}.series: series must be a column name`);
+                if (comp.series != null && type === "pie")
+                    throw new DocumentValidationError(`${path}.series: a pie chart cannot have a series`);
+                if (comp.series != null && count !== 1)
+                    throw new DocumentValidationError(`${path}.series: a series requires exactly one metric`);
+                if (comp.stack != null && !["bar", "area"].includes(type))
+                    throw new DocumentValidationError(`${path}.stack: stack requires a bar or area chart`);
+                if (comp.stack != null && !["none", "stacked"].includes(comp.stack))
+                    throw new DocumentValidationError(`${path}.stack: stack must be none or stacked`);
+                if (comp.orientation != null && type !== "bar")
+                    throw new DocumentValidationError(`${path}.orientation: orientation requires a bar chart`);
+                for (const field of ["labelAxisTitle", "valueAxisTitle"])
+                    if (type === "pie" && comp[field] != null)
+                        throw new DocumentValidationError(`${path}.${field}: a pie chart cannot have an axis title`);
+                if (comp.orientation != null && !["", "vertical", "horizontal"].includes(String(comp.orientation).toLowerCase()))
+                    throw new DocumentValidationError(`${path}.orientation: chart orientation must be 'vertical' or 'horizontal', got '${comp.orientation}'`);
+                if (comp.hole != null && type !== "pie")
+                    throw new DocumentValidationError(`${path}.hole: hole requires a pie chart`);
+                if (comp.hole != null && typeof comp.hole !== "boolean")
+                    throw new DocumentValidationError(`${path}.hole: hole must be true or false`);
+                if (String(comp.sort?.by).toLowerCase() === "value" && (count !== 1 || comp.series != null))
+                    throw new DocumentValidationError(`${path}.sort.by: sorting by value requires one metric and no series`);
+                for (const [i, metric] of comp.values.entries()) {
+                    const metricPath = `${path}.values[${i}]`;
+                    if (typeof metric?.id !== "string" || !/^ir[1-9]\d{0,17}$/.test(metric.id))
+                        throw new DocumentValidationError(`${metricPath}.id: synthetic column id '${metric?.id ?? ""}' must use the canonical irN namespace, such as ir1`);
+                    chartIds.add(metric.id);
+                    if (metric.col != null && typeof metric.col !== "string")
+                        throw new DocumentValidationError(`${metricPath}.col: a chart metric column must be a string`);
+                    if (metric.fn != null && (typeof metric.fn !== "string" || !CHART_AGGREGATE_FUNCTIONS.number.some(f => f.toLowerCase() === metric.fn.toLowerCase())))
+                        throw new DocumentValidationError(`${metricPath}.fn: unknown chart aggregate function`);
+                    if (metric.col == null && metric.fn?.toLowerCase() !== "count")
+                        throw new DocumentValidationError(`${metricPath}.col: a chart metric requires a column unless its function is count`);
+                    if (metric.fn == null && (count !== 1 || comp.series != null))
+                        throw new DocumentValidationError(`${metricPath}.fn: each metric requires an aggregate function with multiple metrics or a series`);
+                }
             }
         }
     }
@@ -143,10 +178,18 @@ function activeAncestry(document) {
     return ancestry;
 }
 
-/** Indicates whether saving this document requires binding an active chart metric. */
-export function hasActiveChart(document) {
-    const hasChart = table => table.composables?.some(c => String(c?.kind).trim().toLowerCase() === "chart");
-    return Object.values(document.tables).some(hasChart) && activeAncestry(document).some(id => hasChart(document.tables[id]));
+/** Finds chart bindings required for the active table and for tables whose schema must be refreshed. */
+export function savedChartTargets(document) {
+    const charts = new Set(Object.keys(document.tables).filter(id =>
+        document.tables[id].composables?.some(c => String(c?.kind).trim().toLowerCase() === "chart")));
+    const targets = new Set();
+    if (!charts.size) return targets;
+    for (const [id, table] of Object.entries(document.tables)) {
+        if (id !== document.activeTable && table.schema != null) continue;
+        const chart = activeAncestry({ ...document, activeTable: id }).find(parent => charts.has(parent));
+        if (chart) targets.add(id === document.activeTable ? id : chart);
+    }
+    return targets;
 }
 
 /** Binds a document's sort direction to its two supported values. */
@@ -350,6 +393,8 @@ export class ComposableCompiler {
                 formats: { ...parent.formats },
                 labels: { ...parent.labels },
                 hasShape: parent.hasShape,
+                chart: parent.chart,
+                chartSorts: parent.chartSorts,
                 visibleColumns: parent.visibleColumns ? [...parent.visibleColumns] : null,
                 sorts: [],
                 breaks: [],
@@ -361,6 +406,10 @@ export class ComposableCompiler {
         // Apply composables in sequence
         const hasShape = kinds.some(k => ["group", "pivot", "chart"].includes(k));
         relation.hasShape ||= hasShape;
+        if (hasShape) {
+            delete relation.chart;
+            delete relation.chartSorts;
+        }
         if (calendarIndex >= 0) {
             const path = `tables.${tableId}.composables`;
             const duplicate = kinds.indexOf("calendar", calendarIndex + 1);
@@ -690,110 +739,99 @@ export class ComposableCompiler {
             }
 
             case "chart": {
-                const origLabelCol = rel.schema.find(c => c.name.toUpperCase() === comp.label?.toUpperCase());
-                if (!origLabelCol) throw new DocumentValidationError(`${path}.label: unknown chart label column '${comp.label ?? ""}'`);
-                const labelCol = origLabelCol.name;
-                const { id: metricCol, col: valueCol, fn } = comp.values[0];
-                const metricPath = `${path}.values[0]`;
-                if (rel.schema.some(c => c.name.toUpperCase() === metricCol.toUpperCase()))
-                    throw new DocumentValidationError(`${metricPath}.id: metric id '${metricCol}' shadows a schema column`);
-                const valOrigCol = rel.schema.find(c => c.name.toUpperCase() === valueCol?.toUpperCase());
-                if (valueCol != null && !valOrigCol)
-                    throw new DocumentValidationError(`${metricPath}.col: unknown chart value column '${valueCol}'`);
-                if (valOrigCol && fn != null && !CHART_AGGREGATE_FUNCTIONS[valOrigCol.type]?.some(f => f.toLowerCase() === fn.toLowerCase()))
-                    throw new DocumentValidationError(`${metricPath}.col: chart values must be numeric: '${fn}' of ${valOrigCol.type} column '${valOrigCol.name}' does not produce a number`);
-                if (valOrigCol && fn == null && valOrigCol.type !== "number")
-                    throw new DocumentValidationError(`${metricPath}.col: charting one point per row requires a number value column; '${valOrigCol.name}' is ${valOrigCol.type}`);
-                const relAlias = this.nextRel();
+                const source = name => typeof name === "string" && rel.schema.find(c => c.name.toUpperCase() === name.toUpperCase());
+                if (typeof comp.label !== "string" || !comp.label.trim())
+                    throw new DocumentValidationError(`${path}.label: a chart stage requires a label column`);
+                const label = source(comp.label);
+                if (!label) throw new DocumentValidationError(`${path}.label: unknown chart label column '${comp.label}'`);
+                if (label.type === "other")
+                    throw new DocumentValidationError(`${path}.label: other column '${label.name}' cannot label a chart (text, number, date, or bool required)`);
+                const series = source(comp.series);
+                if (comp.series != null && !series)
+                    throw new DocumentValidationError(`${path}.series: unknown chart series column '${comp.series}'`);
+                if (series === label)
+                    throw new DocumentValidationError(`${path}.series: series must differ from the label`);
+                if (series?.type === "other")
+                    throw new DocumentValidationError(`${path}.series: series requires a text, number, date or bool column`);
+                const metrics = comp.values.map(({ id, col, fn }, i) => {
+                    const metricPath = `${path}.values[${i}]`;
+                    if (source(id)) throw new DocumentValidationError(`${metricPath}.id: metric id '${id}' shadows a schema column`);
+                    const input = source(col);
+                    if (col != null && !input) throw new DocumentValidationError(`${metricPath}.col: unknown chart value column '${col}'`);
+                    if (input && fn != null && !CHART_AGGREGATE_FUNCTIONS[input.type]?.some(f => f.toLowerCase() === fn.toLowerCase()))
+                        throw new DocumentValidationError(`${metricPath}.col: chart values must be numeric: '${fn}' of ${input.type} column '${input.name}' does not produce a number`);
+                    if (input && fn == null && input.type !== "number")
+                        throw new DocumentValidationError(`${metricPath}.col: charting one point per row requires a number value column; '${input.name}' is ${input.type}`);
+                    return { id, input, fn };
+                });
 
                 if (comp.bucket != null && !["day", "week", "month", "quarter", "year"].includes(comp.bucket))
                     throw new DocumentValidationError(`${path}.bucket: bucket must be day, week, month, quarter or year`);
-                if (comp.bucket != null && origLabelCol?.type !== "date")
+                if (comp.bucket != null && label.type !== "date")
                     throw new DocumentValidationError(`${path}.bucket: bucket requires a date label`);
                 if (comp.weekStart != null && comp.bucket !== "week")
                     throw new DocumentValidationError(`${path}.weekStart: weekStart requires a week bucket`);
                 if (comp.weekStart != null && !["monday", "sunday"].includes(comp.weekStart))
                     throw new DocumentValidationError(`${path}.weekStart: weekStart must be monday or sunday`);
 
-                let labelPhys = rel.physicalColumns[labelCol.toUpperCase()] || labelCol;
+                const physical = col => `"${rel.physicalColumns[col.name.toUpperCase()]}"`;
+                let labelSql = physical(label);
                 if (comp.bucket) {
-                    const bucket = dateBucketSql(comp.bucket, `"${labelPhys}"`, comp.weekStart);
-                    labelPhys = this.nextCol();
-                    rel.querySql = `SELECT *, ${bucket} AS "${labelPhys}" FROM (${rel.querySql}) AS ${this.nextRel()}`;
+                    const alias = this.nextCol();
+                    const bucket = dateBucketSql(comp.bucket, labelSql, comp.weekStart);
+                    rel.querySql = `SELECT *, ${bucket} AS "${alias}" FROM (${rel.querySql}) AS ${this.nextRel()}`;
+                    labelSql = `"${alias}"`;
                 }
-                const labelAlias = this.nextCol();
-                const metricAlias = this.nextCol();
-
-                const newPhysical = {
-                    [labelCol.toUpperCase()]: labelAlias,
-                    [metricCol.toUpperCase()]: metricAlias,
+                const dimensions = series ? [label, series] : [label];
+                const groups = series ? [labelSql, physical(series)] : [labelSql];
+                const ranks = [];
+                const projections = [];
+                const output = [];
+                const aliases = {};
+                const project = (expression, column) => {
+                    const alias = this.nextCol();
+                    projections.push(`${expression} AS "${alias}"`);
+                    aliases[column.name.toUpperCase()] = alias;
+                    output.push(column);
                 };
-
-                let querySql;
-                if (fn) {
-                    if (!valueCol) {
-                        querySql = `SELECT "${labelPhys}" AS "${labelAlias}", COUNT(*) AS "${metricAlias}" FROM (${rel.querySql}) AS ${relAlias} GROUP BY "${labelPhys}"`;
-                    } else if (String(fn).toLowerCase() === "median") {
-                        const value = `"${rel.physicalColumns[valueCol.toUpperCase()]}"`;
-                        const partition = `PARTITION BY "${labelPhys}"`;
+                dimensions.forEach((column, i) => project(groups[i], { ...column, formatSource: column.formatSource || column.name }));
+                for (const { id, input, fn } of metrics) {
+                    const value = input && physical(input);
+                    const token = fn?.toLowerCase();
+                    let expression;
+                    if (!input) expression = "COUNT(*)";
+                    else if (!fn) expression = value;
+                    else if (token === "median") {
+                        const partition = "PARTITION BY " + groups.join(", ");
                         const rank = this.nextCol(), count = this.nextCol();
-                        const ranked = `SELECT *, ROW_NUMBER() OVER (${partition} ORDER BY ${value} IS NULL, ${value}) AS "${rank}", COUNT(${value}) OVER (${partition}) AS "${count}" FROM (${rel.querySql}) AS ${relAlias}`;
-                        querySql = `SELECT "${labelPhys}" AS "${labelAlias}", AVG(CASE WHEN "${rank}" IN (("${count}" + 1) / 2, ("${count}" + 2) / 2) THEN ${value} END) AS "${metricAlias}" FROM (${ranked}) AS ${this.nextRel()} GROUP BY "${labelPhys}"`;
-                    } else {
-                        const valPhys = rel.physicalColumns[valueCol.toUpperCase()] || valueCol;
-                        querySql = `SELECT "${labelPhys}" AS "${labelAlias}", ${buildAggregateSql(fn, `"${valPhys}"`)} AS "${metricAlias}" FROM (${rel.querySql}) AS ${relAlias} GROUP BY "${labelPhys}"`;
-                    }
-                } else {
-                    const valPhys = rel.physicalColumns[valueCol.toUpperCase()] || valueCol;
-                    querySql = `SELECT "${labelPhys}" AS "${labelAlias}", "${valPhys}" AS "${metricAlias}" FROM (${rel.querySql}) AS ${relAlias}`;
+                        ranks.push(`ROW_NUMBER() OVER (${partition} ORDER BY ${value} IS NULL, ${value}) AS "${rank}"`,
+                            `COUNT(${value}) OVER (${partition}) AS "${count}"`);
+                        expression = `AVG(CASE WHEN "${rank}" IN (("${count}" + 1) / 2, ("${count}" + 2) / 2) THEN ${value} END)`;
+                    } else expression = buildAggregateSql(fn, value);
+                    const isCount = token === "count" || token === "countdistinct";
+                    project(expression, {
+                        name: id, label: !input ? "Count" : fn ? `${prettify(fn)}(${input.label})` : input.label,
+                        type: "number", computed: !fn && Boolean(input?.computed),
+                        formatSource: isCount ? null : input.formatSource || input.name, pivotMetricId: null,
+                    });
                 }
-
-                rel.querySql = querySql;
-                rel.physicalColumns = newPhysical;
-
-                const fnLower = fn ? String(fn).toLowerCase() : null;
-                const isCount = !valueCol || fnLower === "count" || fnLower === "countdistinct";
-                const isMinMax = fnLower === "min" || fnLower === "max";
-                const metricLabel = !valueCol
-                    ? "Count"
-                    : fn
-                        ? `${prettify(fn)}(${valOrigCol?.label || prettify(valueCol)})`
-                        : (valOrigCol?.label || prettify(valueCol));
-                const metricType = isCount
-                    ? "number"
-                    : isMinMax
-                        ? (valOrigCol?.type || "number")
-                        : "number";
-
-                rel.schema = [
-                    {
-                        name: labelCol,
-                        label: origLabelCol?.label || prettify(labelCol),
-                        type: origLabelCol?.type || "text",
-                        computed: Boolean(origLabelCol?.computed),
-                        formatSource: origLabelCol?.formatSource || labelCol,
-                        pivotMetricId: null,
-                    },
-                    {
-                        name: metricCol,
-                        label: metricLabel,
-                        type: metricType,
-                        computed: false,
-                        formatSource: isCount ? null : (valOrigCol?.formatSource || valueCol),
-                        pivotMetricId: null,
-                    },
-                ];
+                if (ranks.length)
+                    rel.querySql = `SELECT *, ${ranks.join(", ")} FROM (${rel.querySql}) AS ${this.nextRel()}`;
+                const groupBy = metrics[0].fn ? " GROUP BY " + groups.join(", ") : "";
+                rel.querySql = `SELECT ${projections.join(", ")} FROM (${rel.querySql}) AS ${this.nextRel()}${groupBy}`;
+                rel.physicalColumns = aliases;
+                rel.schema = output;
                 rel.visibleColumns = null;
+                rel.chart = { path, type: comp.type.toLowerCase(), stacked: comp.stack === "stacked",
+                    label: label.name, series: series?.name, metrics: metrics.map(m => m.id) };
 
-                if (comp.sort || comp.bucket) {
-                    const dir = sortDirection(comp.sort?.dir, `${path}.sort.dir`);
-                    const by = String(comp.sort?.by || "label").toLowerCase();
-                    if (by !== "value" && by !== "label")
-                        throw new DocumentValidationError(`${path}.sort.by: chart sort must be by 'label' or 'value', got '${comp.sort.by}'`);
-                    rel.chartSorts = by === "value"
-                        ? [{ col: metricCol, dir }, { col: labelCol, dir: "asc" }]
-                        : [{ col: labelCol, dir }];
-                }
+                const dir = sortDirection(comp.sort?.dir, `${path}.sort.dir`);
+                const by = String(comp.sort?.by ?? "label").toLowerCase();
+                if (by !== "value" && by !== "label")
+                    throw new DocumentValidationError(`${path}.sort.by: chart sort must be by 'label' or 'value', got '${comp.sort.by}'`);
+                rel.chartSorts = by === "value"
+                    ? [{ col: metrics[0].id, dir }, { col: label.name, dir: "asc" }]
+                    : [{ col: label.name, dir }, ...(series ? [{ col: series.name, dir: "asc" }] : [])];
                 break;
             }
 

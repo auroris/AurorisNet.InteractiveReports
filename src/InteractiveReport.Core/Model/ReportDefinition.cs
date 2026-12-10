@@ -161,6 +161,9 @@ public sealed class ReportDefinition
     /// </summary>
     public int MaxChartPoints { get; set; } = 1000;
 
+    /// <summary>Gets or sets the maximum number of distinct chart series.</summary>
+    public int MaxChartSeries { get; set; } = 12;
+
     /// <summary>Gets or sets the maximum number of matching events returned for a calendar.</summary>
     public int MaxCalendarEvents { get; set; } = 2000;
 

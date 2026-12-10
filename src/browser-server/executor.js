@@ -74,10 +74,16 @@ export async function executeReport(db, definition, requestedState, discoveredSc
     if (!visibleColumnNames || visibleColumnNames.length === 0) {
         visibleColumnNames = availableColumns.map(c => c.name);
     }
-    const columns = relation.calendar
-        ? visibleColumnNames.map(name => availableColumns.find(c => c.name === name))
-        : availableColumns.filter(c =>
-            visibleColumnNames.some(vc => vc.toUpperCase() === c.name.toUpperCase()));
+    let columns;
+    if (relation.calendar) {
+        columns = visibleColumnNames.map(name => availableColumns.find(c => c.name === name));
+    } else if (relation.chart) {
+        const byName = new Map(availableColumns.map(c => [c.name.toUpperCase(), c]));
+        const selected = [...new Set(visibleColumnNames.map(name => byName.get(name.toUpperCase())).filter(Boolean))];
+        columns = selected.length ? selected : availableColumns;
+    } else {
+        columns = availableColumns.filter(c => visibleColumnNames.some(name => name.toUpperCase() === c.name.toUpperCase()));
+    }
 
     // 3. Highlight markers
     const highlightMarkers = [];
@@ -109,9 +115,9 @@ export async function executeReport(db, definition, requestedState, discoveredSc
     }
 
     // 5. Paging
-    const activeTableObj = document.tables?.[activeTable];
-    const chartComposable = activeTableObj?.composables?.find(c => String(c.kind).toLowerCase() === "chart");
-    const isChartTerminal = Boolean(chartComposable);
+    const chart = relation.chart;
+    const isChartTerminal = !relation.calendar && chart
+        && [chart.label, ...chart.metrics, ...(chart.series ? [chart.series] : [])].every(name => columns.some(c => c.name === name));
 
     const pageIndex = Math.max(1, document.page?.index || 1);
     const pageSize = document.page?.size !== undefined ? document.page.size : 50;
@@ -156,9 +162,15 @@ export async function executeReport(db, definition, requestedState, discoveredSc
             if (column && !projected.includes(column)) projected.push(column);
         }
     }
+    const numericSeries = isChartTerminal && columns.some(c => c.name === chart.series && c.type === "number");
     const selectColPieces = projected.map(c => {
         const phys = relation.physicalColumns[c.name.toUpperCase()] || c.name;
-        return `"${phys}" AS "${c.name.replace(/"/g, '""')}"`;
+        let expression = `"${phys}"`;
+        // SQLite WASM converts integer results to doubles. Preserve wide series identities
+        // on the wire so adjacent Int64 values remain distinct before the cap check.
+        if (numericSeries && c.name === chart.series)
+            expression = `CASE WHEN typeof("${phys}") = 'integer' AND "${phys}" NOT BETWEEN -9007199254740991 AND 9007199254740991 THEN CAST("${phys}" AS TEXT) ELSE "${phys}" END`;
+        return `${expression} AS "${c.name.replace(/"/g, '""')}"`;
     });
 
     const allSelectPieces = [...selectColPieces, ...highlightMarkers];
@@ -169,7 +181,7 @@ export async function executeReport(db, definition, requestedState, discoveredSc
     let rows = relation.calendar && calendarCap > 0 ? pageResult.rows.slice(0, calendarCap) : pageResult.rows;
 
     let breakContinues = false;
-    if (!pageAll && hasBreaks && rows.length > pageSize) {
+    if (!isChartTerminal && !pageAll && hasBreaks && rows.length > pageSize) {
         breakContinues = true;
         rows = rows.slice(0, pageSize);
     }
@@ -180,14 +192,28 @@ export async function executeReport(db, definition, requestedState, discoveredSc
     const totalRows = Number(countResult.rows[0]?.total_count ?? rows.length);
 
     if (isChartTerminal) {
-        if (totalRows > maxChartPoints) {
-            throw new Error(`chart would draw more than ${maxChartPoints} points — filter further or aggregate to fewer categories`);
+        const observedRows = Math.max(totalRows, rows.length);
+        if (observedRows > maxChartPoints) {
+            const message = chart.series
+                ? `chart would draw ${observedRows.toLocaleString("en-US")} points (label × series), more than the limit of ${maxChartPoints.toLocaleString("en-US")}; filter further or choose fewer labels or series`
+                : `chart would draw more than ${maxChartPoints} points — filter further or aggregate to fewer categories`;
+            throw new DocumentValidationError(`${chart.path}: ${message}`);
         }
-        if (chartComposable.type === "pie") {
-            const metricColName = chartComposable.values[0].id;
-            if (metricColName && rows.some(row => Number(row[metricColName]) < 0)) {
-                throw new DocumentValidationError(`tables.${activeTable}.composables[${activeTableObj.composables.indexOf(chartComposable)}].values[0]: pie charts require non-negative values`);
+        if (chart.series) {
+            if (numericSeries) {
+                for (const row of rows) {
+                    const value = row[chart.series];
+                    if (Number.isInteger(value) && !Number.isSafeInteger(value)) row[chart.series] = BigInt(value).toString();
+                }
             }
+            const count = new Set(rows.map(row => row[chart.series])).size;
+            const max = discoveredSchema.limits.maxChartSeries;
+            if (count > max) throw new DocumentValidationError(`${chart.path}.series: chart would draw ${count} series, more than the limit of ${max}; filter further or choose fewer series`);
+        }
+        if (chart.type === "pie" || chart.stacked) {
+            const message = chart.stacked ? "stacked charts require non-negative values" : "pie charts require non-negative values";
+            for (const [i, id] of chart.metrics.entries())
+                if (rows.some(row => Number(row[id]) < 0)) throw new DocumentValidationError(`${chart.path}.values[${i}]: ${message}`);
         }
     }
 

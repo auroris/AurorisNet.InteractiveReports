@@ -826,7 +826,7 @@ test("chart metric validation reports its path on query and save", async t => {
     });
     for (const [chart, path] of [
         [{ ...shape, values: [] }, ".values"],
-        [{ ...shape, values: [...shape.values, { id: "ir2", fn: "count" }] }, ".values"],
+        [{ ...shape, type: "pie", values: [...shape.values, { id: "ir2", fn: "count" }] }, ".values"],
         [{ ...shape, values: [{ id: "ir1", fn: "sum" }] }, ".values[0].col"],
         ...["value", "fn"].map(field => [{ ...shape, [field]: "AMOUNT" }, "." + field]),
     ]) {

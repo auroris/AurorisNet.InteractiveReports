@@ -6,10 +6,11 @@ namespace InteractiveReport.Core.Validation;
 
 /// <summary>Contains a schema-bound chart transformation and its renderer instructions.</summary>
 /// <param name="Type">The chart family to render.</param>
-/// <param name="MetricId">The authored logical output name of the metric.</param>
 /// <param name="Label">The column supplying category labels.</param>
-/// <param name="Value">The optional column supplying metric inputs.</param>
-/// <param name="Fn">The aggregate applied to <paramref name="Value"/>, or <see langword="null"/> for an implicit row count.</param>
+/// <param name="Series">The optional column splitting each label into separate groups.</param>
+/// <param name="Metrics">The numeric outputs in authored order.</param>
+/// <param name="Stacked">Whether bars or area values are stacked.</param>
+/// <param name="Hole">Whether a pie has a central hole.</param>
 /// <param name="Orientation">The requested axis orientation.</param>
 /// <param name="SortBy">Whether chart points are ordered by label or value.</param>
 /// <param name="SortDir">The requested point sort direction.</param>
@@ -20,16 +21,24 @@ namespace InteractiveReport.Core.Validation;
 internal sealed record ValidChart(
     ChartType Type,
     ColumnModel Label,
-    string MetricId,
-    ColumnModel? Value,
-    AggregateFn? Fn,
+    ColumnModel? Series,
+    IReadOnlyList<ValidChartMetric> Metrics,
+    bool Stacked,
+    bool Hole,
     ChartOrientation Orientation,
     ChartSortBy SortBy,
     SortDir SortDir,
     string? LabelAxisTitle,
     string? ValueAxisTitle,
     DateBucketUnit? Bucket = null,
-    DayOfWeek WeekStart = DayOfWeek.Monday);
+    DayOfWeek WeekStart = DayOfWeek.Monday)
+{
+    /// <summary>Gets grouping roles in result order.</summary>
+    internal IReadOnlyList<ColumnModel> Dimensions => Series is null ? [Label] : [Label, Series];
+}
+
+/// <summary>A bound numeric chart output, including row counts and unaggregated values.</summary>
+internal sealed record ValidChartMetric(string Id, ColumnModel? Column, AggregateFn? Fn);
 
 /// <summary>Names the chart renderer selected by a validated chart shape.</summary>
 internal enum ChartType

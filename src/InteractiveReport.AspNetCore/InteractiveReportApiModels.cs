@@ -190,6 +190,7 @@ public sealed record InteractiveReportLimits(
     int MaxPageSize,
     int MaxRows,
     int MaxChartPoints,
+    int MaxChartSeries,
     int MaxCalendarEvents);
 
 /// <summary>

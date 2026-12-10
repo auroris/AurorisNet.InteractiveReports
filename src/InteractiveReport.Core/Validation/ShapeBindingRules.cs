@@ -137,12 +137,21 @@ internal static class ShapeBindingRules
         else if (shape.WeekStart is not (null or "monday" or "sunday"))
             errors.Add(new ValidationError($"{shape.Path}.weekStart", "weekStart must be monday or sunday"));
 
-        var metric = shape.Values.Length == 1 ? shape.Values[0] : null;
-        ColumnModel? value = null;
-        if (metric is null)
-            errors.Add(new ValidationError($"{shape.Path}.values", "a chart requires exactly one metric"));
-        else
+        ColumnModel? series = null;
+        if (shape.Series is not null)
         {
+            if (!columns.TryGetValue(shape.Series, out series))
+                errors.Add(new ValidationError($"{shape.Path}.series", $"unknown chart series column '{shape.Series}'"));
+            else if (series == label)
+                errors.Add(new ValidationError($"{shape.Path}.series", "series must differ from the label"));
+            else if (series.Kind == ColumnKind.Other)
+                errors.Add(new ValidationError($"{shape.Path}.series", "series requires a text, number, date or bool column"));
+        }
+
+        var metrics = new List<ValidChartMetric>();
+        foreach (var metric in shape.Values)
+        {
+            ColumnModel? value = null;
             if (!SyntheticColumnIdentityValidator.IsValidAuthoredId(metric.Id))
                 errors.Add(new ValidationError($"{metric.SourcePath}.id", $"metric id '{metric.Id}' must be a stable synthetic id such as ir1"));
             else if (columns.ContainsKey(metric.Id))
@@ -161,6 +170,7 @@ internal static class ShapeBindingRules
             else if (metric.Function is null && value.Kind != ColumnKind.Number)
                 errors.Add(new ValidationError($"{metric.SourcePath}.col",
                     $"charting one point per row requires a number value column; '{value.Name}' is {value.KindName}"));
+            metrics.Add(new ValidChartMetric(metric.Id, value, metric.Function));
         }
 
         ChartOrientation? orientation = shape.Orientation?.ToLowerInvariant() switch
@@ -190,9 +200,10 @@ internal static class ShapeBindingRules
         return new ValidChart(
             type!.Value,
             label!,
-            metric!.Id,
-            value,
-            metric.Function,
+            series,
+            metrics,
+            shape.Stack == "stacked",
+            shape.Hole ?? false,
             orientation!.Value,
             sortBy!.Value,
             shape.Sort?.Direction ?? SortDir.Asc,

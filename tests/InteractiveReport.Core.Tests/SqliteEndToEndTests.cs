@@ -2223,6 +2223,135 @@ public sealed class SqliteEndToEndTests : IClassFixture<SqliteE2EFixture>
     }
 
     [Fact]
+    public async Task Adding_a_chart_metric_preserves_the_existing_metric_heading_mask_and_sort()
+    {
+        var chart = ChartStage(s =>
+        {
+            s.Type = "bar"; s.Label = "STATUS";
+            s.Values = [new() { Id = "ir5", Col = "AMOUNT", Fn = AggregateFn.Sum }];
+        });
+        chart.Composables!.AddRange([
+            new() { Kind = "labels", Labels = new() { ["ir5"] = "Revenue" } },
+            new() { Kind = "formats", Formats = new() { ["ir5"] = new() { Mask = "0.00" } } },
+            new() { Kind = "sort", Sorts = [new() { Col = "ir5", Dir = SortDir.Desc }] },
+        ]);
+        var ct = TestContext.Current.CancellationToken;
+        var state = Doc(tail: [chart]);
+        var first = await _executor.Download(Definition, state, NoParams, ct: ct);
+        chart.Composables[0].Values!.Insert(0, new() { Id = "ir6", Fn = AggregateFn.Count });
+        var second = await _executor.Download(Definition, state, NoParams, ct: ct);
+        Assert.Equal(["STATUS", "ir6", "ir5"], second.Columns.Select(c => c.Name));
+        Assert.Equal("Revenue", second.Columns.Single(c => c.Name == "ir5").Label);
+        Assert.Equal(first.Rows.Select(r => r["ir5"]), second.Rows.Select(r => r["ir5"]));
+        Assert.Equal("26000.00", second.Rows[0]["ir5"]?.ToString());
+        Assert.Equal("SHIPPED", second.Rows[0]["STATUS"]);
+    }
+
+    [Fact]
+    public async Task Numeric_series_compare_equal_widths_without_rounding_large_integers()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var connection = _db.CreateConnection("E2E");
+        await connection.OpenAsync(ct);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            CREATE TABLE chart_ints (LABEL TEXT, SERIES INTEGER);
+            CREATE TABLE chart_reals (LABEL TEXT, SERIES REAL);
+            INSERT INTO chart_ints VALUES ('A',1),('C',9007199254740992),('D',9007199254740993),('E',NULL),('F',1000000000000000128);
+            INSERT INTO chart_reals VALUES ('B',1.0),('G',1000000000000000128);
+            """;
+        await command.ExecuteNonQueryAsync(ct);
+        var def = Definition;
+        def.Sql = "SELECT LABEL, SERIES FROM chart_ints UNION ALL SELECT LABEL, SERIES FROM chart_reals";
+        var state = Doc(tail: [ChartStage(s =>
+        {
+            s.Type = "line"; s.Label = "LABEL"; s.Series = "SERIES"; s.Values = [new() { Id = "ir1", Fn = AggregateFn.Count }];
+        })]);
+        def.MaxChartSeries = 5;
+        Assert.Equal(7, (await _executor.Query(def, state, NoParams, ct)).TotalRows);
+        def.MaxChartSeries = 4;
+        var error = await Assert.ThrowsAsync<ReportValidationException>(() => _executor.Query(def, state, NoParams, ct));
+        Assert.Contains(error.Errors, e => e.Message.Contains("5 series"));
+    }
+
+    [Theory]
+    [InlineData("many", "values")]
+    [InlineData("pie metrics", "values")]
+    [InlineData("pie series", "series")]
+    [InlineData("combined", "series")]
+    [InlineData("raw series", "values[0].fn")]
+    [InlineData("raw multi", "values[1].fn")]
+    [InlineData("same", "series")]
+    [InlineData("unknown", "series")]
+    [InlineData("other", "series")]
+    [InlineData("bad stack", "stack")]
+    [InlineData("line stack", "stack")]
+    [InlineData("bar hole", "hole")]
+    [InlineData("line orientation", "orientation")]
+    [InlineData("pie label title", "labelAxisTitle")]
+    [InlineData("pie value title", "valueAxisTitle")]
+    [InlineData("multi value sort", "sort.by")]
+    [InlineData("series value sort", "sort.by")]
+    public async Task Chart_fields_report_their_authored_path(string scenario, string field)
+    {
+        var table = ChartStage(s =>
+        {
+            s.Type = "bar"; s.Label = "STATUS"; s.Values = [new() { Id = "ir1", Col = "AMOUNT", Fn = AggregateFn.Sum }];
+            switch (scenario)
+            {
+                case "many": s.Values.AddRange(Enumerable.Range(2, 8).Select(i => new MetricRule { Id = $"ir{i}", Fn = AggregateFn.Count })); break;
+                case "pie metrics": s.Type = "pie"; s.Values.Add(new() { Id = "ir2", Fn = AggregateFn.Count }); break;
+                case "pie series": s.Type = "pie"; s.Series = "CUSTOMER"; break;
+                case "combined": s.Series = "CUSTOMER"; s.Values.Add(new() { Id = "ir2", Fn = AggregateFn.Count }); break;
+                case "raw series": s.Series = "CUSTOMER"; s.Values[0].Fn = null; break;
+                case "raw multi": s.Values.Add(new() { Id = "ir2", Col = "AMOUNT" }); break;
+                case "same": s.Series = "status"; break;
+                case "unknown": s.Series = "MISSING"; break;
+                case "other": s.Series = "RAW"; break;
+                case "bad stack": s.Stack = "percent"; break;
+                case "line stack": s.Type = "line"; s.Stack = "none"; break;
+                case "bar hole": s.Hole = false; break;
+                case "line orientation": s.Type = "line"; s.Orientation = "horizontal"; break;
+                case "pie label title": s.Type = "pie"; s.LabelAxisTitle = "Category"; break;
+                case "pie value title": s.Type = "pie"; s.ValueAxisTitle = "Amounts"; break;
+                case "multi value sort": s.Sort = new() { By = "value" }; s.Values.Add(new() { Id = "ir2", Fn = AggregateFn.Count }); break;
+                case "series value sort": s.Sort = new() { By = "value" }; s.Series = "CUSTOMER"; break;
+            }
+        });
+        var def = Definition;
+        if (scenario == "other") def.Sql = "SELECT STATUS, AMOUNT, X'01' AS RAW FROM ORDERS";
+        var error = await Assert.ThrowsAsync<ReportValidationException>(() =>
+            _executor.Query(def, Doc(tail: [table]), NoParams, TestContext.Current.CancellationToken));
+        Assert.Contains(error.Errors, e => e.Path == "tables.chart1.composables[0]." + field);
+    }
+
+    [Fact]
+    public async Task Chart_series_limits_count_pairs_then_distinct_values_and_stacks_check_each_metric()
+    {
+        var def = Definition;
+        var chart = ChartStage(s =>
+        {
+            s.Type = "bar"; s.Label = "STATUS"; s.Series = "CUSTOMER";
+            s.Values = [new() { Id = "ir1", Fn = AggregateFn.Count }];
+        });
+        var state = Doc(source: new StageLayer { Computed = [new() { Id = "ir3", Expr = "0 - AMOUNT" }] }, tail: [chart]);
+        var ct = TestContext.Current.CancellationToken;
+        def.MaxChartPoints = 8;
+        var error = await Assert.ThrowsAsync<ReportValidationException>(() => _executor.Query(def, state, NoParams, ct));
+        Assert.Contains(error.Errors, e => e.Message.Contains("9 points (label × series), more than the limit of 8"));
+        def.MaxChartPoints = 9;
+        def.MaxChartSeries = 8;
+        error = await Assert.ThrowsAsync<ReportValidationException>(() => _executor.Query(def, state, NoParams, ct));
+        Assert.Contains(error.Errors, e => e.Path.EndsWith(".series") && e.Message.Contains("9 series"));
+        def.MaxChartSeries = 9;
+        Assert.Equal(9, (await _executor.Query(def, state, NoParams, ct)).TotalRows);
+        var shape = chart.Composables![0];
+        shape.Series = null; shape.Stack = "stacked"; shape.Values!.Add(new() { Id = "ir2", Col = "ir3", Fn = AggregateFn.Sum });
+        error = await Assert.ThrowsAsync<ReportValidationException>(() => _executor.Query(def, state, NoParams, ct));
+        Assert.Contains(error.Errors, e => e.Path.EndsWith(".values[1]") && e.Message == "stacked charts require non-negative values");
+    }
+
+    [Fact]
     public async Task Chart_point_limit_is_a_precise_validation_error()
     {
         var def = Definition;

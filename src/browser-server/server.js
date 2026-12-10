@@ -2,8 +2,8 @@
 // Coordinates report definitions, schema discovery, relational compilation,
 // query execution, ephemeral saved-report storage, and Web API / Fetch request handling.
 
-import { ComposableCompiler, DocumentValidationError, hasActiveChart, resolveReportState } from "./compiler.js";
-import { discoverSchema, visualizationPreviewMode } from "./schema.js";
+import { ComposableCompiler, DocumentValidationError, savedChartTargets, resolveReportState } from "./compiler.js";
+import { discoverSchema, maxChartSeries, visualizationPreviewMode } from "./schema.js";
 import { executeReport, executeLov, exportCsv } from "./executor.js";
 import { renderCsvTable } from "./presentation.js";
 import { renderHtmlReport, HtmlExportLimitError } from "./html.js";
@@ -100,6 +100,7 @@ export class InteractiveReportServer {
             throw new Error("Report definition requires a 'name' property.");
         }
         visualizationPreviewMode(def);
+        maxChartSeries(def);
         const key = def.name.toLowerCase();
         this.definitions.set(key, { ...def });
         this.schemaCache.delete(key);
@@ -141,9 +142,11 @@ export class InteractiveReportServer {
     /** Binds the saved chart against the same schema used by interactive queries before changing the store. */
     async #bindSavedChart(definition, state) {
         const document = resolveReportState(definition.defaultState, state, definition.defaultPageSize);
-        if (!hasActiveChart(document)) return;
+        const targets = savedChartTargets(document);
+        if (!targets.size) return;
         const compiler = new ComposableCompiler(this.db, definition, this.getSchema(definition.name));
-        await compiler.compileTable(document.activeTable, document);
+        for (const id of targets)
+            await compiler.compileTable(id, { ...document, activeTable: id });
     }
 
     /** Shares definition lookup and execution between ordinary queries and file downloads. */

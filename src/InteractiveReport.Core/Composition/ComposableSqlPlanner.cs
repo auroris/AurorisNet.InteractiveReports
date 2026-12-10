@@ -227,9 +227,19 @@ internal static class ComposableSqlPlanner
         IReadOnlyList<ValidMetric> metrics,
         ReportDialect dialect,
         string countName = "__count")
+        => Group(source, schemaName, dimensions, metrics, dialect, [countName]);
+
+    /// <summary>Groups source columns and emits only the row-count outputs requested by the shape.</summary>
+    private static ComposableSqlRelation Group(
+        ComposableSqlRelation source,
+        string schemaName,
+        IReadOnlyList<ColumnModel> dimensions,
+        IReadOnlyList<ValidMetric> metrics,
+        ReportDialect dialect,
+        IReadOnlyList<string> rowCounts)
     {
         if (metrics.Any(metric => metric.Fn == AggregateFn.Median))
-            return GroupWithMedian(source, schemaName, dimensions, metrics, dialect, countName);
+            return GroupWithMedian(source, schemaName, dimensions, metrics, dialect, rowCounts);
 
         var query = Addressable(source);
         var physical = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -246,16 +256,7 @@ internal static class ComposableSqlPlanner
             output.Add(dimension);
         }
 
-        var countAlias = source.Names.Column();
-        query.SelectRaw($"COUNT(*) AS {Identifier(dialect, countAlias)}");
-        physical[countName] = countAlias;
-        output.Add(new ColumnModel
-        {
-            Name = countName,
-            Label = "Count",
-            ClrType = typeof(long),
-            IsNullable = false,
-        });
+        AddRowCounts(source, query, dialect, rowCounts, physical, output);
 
         foreach (var metric in metrics)
         {
@@ -277,6 +278,19 @@ internal static class ComposableSqlPlanner
             source.NestingDepth + 1);
     }
 
+    /// <summary>Emits row counts under their public or internal logical names.</summary>
+    private static void AddRowCounts(ComposableSqlRelation source, Query query, ReportDialect dialect,
+        IReadOnlyList<string> rowCounts, Dictionary<string, string> physical, List<ColumnModel> output)
+    {
+        foreach (var countName in rowCounts)
+        {
+            var alias = source.Names.Column();
+            query.SelectRaw($"COUNT(*) AS {Identifier(dialect, alias)}");
+            physical[countName] = alias;
+            output.Add(new ColumnModel { Name = countName, Label = "Count", ClrType = typeof(long), IsNullable = false });
+        }
+    }
+
     /// <summary>
     /// Composes the projection and aggregation required by a chart terminal.
     /// </summary>
@@ -284,7 +298,7 @@ internal static class ComposableSqlPlanner
     /// <param name="schemaName">The logical name assigned to the chart output schema.</param>
     /// <param name="chart">The validated label, value, and optional aggregate definition.</param>
     /// <param name="dialect">The database dialect whose SQL rules apply.</param>
-    /// <returns>A two-column label/value relation, grouped when the chart has an aggregate.</returns>
+    /// <returns>The label, optional series, and numeric outputs in role order.</returns>
     /// <remarks>Uses the ranked median plan for median charts and advances the shared physical-name allocator.</remarks>
     public static ComposableSqlRelation Chart(
         ComposableSqlRelation source,
@@ -292,58 +306,47 @@ internal static class ComposableSqlPlanner
         ValidChart chart,
         ReportDialect dialect)
     {
-        var labelAlias = source.Names.Column();
-        var metricAlias = source.Names.Column();
-        var labelInput = source.PhysicalColumns[chart.Label.Name];
+        var columns = ReportResultColumns.ForChart(chart);
+        var dimensions = chart.Dimensions.ToArray();
+        var labelName = chart.Label.Name;
+        var reserved = source.Schema.Columns.Select(c => c.Name).Concat(chart.Metrics.Select(m => m.Id)).ToList();
         if (chart.Bucket is { } unit)
         {
-            var bucket = ExprFunctionEmitter.EmitDateBucket(dialect, Identifier(dialect, labelInput), unit, chart.WeekStart, chart.Label.ClrType);
-            labelInput = source.Names.Column();
-            var bucketed = Project(source, source.Schema.Columns).SelectRaw($"{bucket} AS {Identifier(dialect, labelInput)}");
-            source = source with { Query = bucketed, NestingDepth = source.NestingDepth + 1 };
-        }
-        if (chart.Fn == AggregateFn.Median)
-            return MedianChart(source, schemaName, chart, dialect, labelInput);
-
-        var query = Addressable(source);
-        var columns = ReportResultColumns.ForChart(chart);
-
-        query.SelectRaw(
-            $"{Identifier(dialect, labelInput)} AS {Identifier(dialect, labelAlias)}");
-        if (chart.Fn is { } function)
-        {
-            if (chart.Value is null)
-                query.SelectRaw($"COUNT(*) AS {Identifier(dialect, metricAlias)}");
-            else
-            {
-                var input = source.PhysicalColumns[chart.Value.Name];
-                query.SelectRaw(
-                    $"{DialectSupport.AggregateExpression(dialect, function, Identifier(dialect, input))} AS {Identifier(dialect, metricAlias)}");
-            }
-            query.GroupBy(labelInput);
-        }
-        else
-        {
-            var input = source.PhysicalColumns[chart.Value!.Name];
-            query.SelectRaw(
-                $"{Identifier(dialect, input)} AS {Identifier(dialect, metricAlias)}");
+            // A metric may still read the original date (for example countDistinct). Give the
+            // truncated grouping key its own logical and physical names below the group.
+            labelName = UniqueLogicalName(reserved, "__ir_chart_bucket");
+            var operand = Identifier(dialect, source.PhysicalColumns[chart.Label.Name]);
+            var bucket = ExprFunctionEmitter.EmitDateBucket(dialect, operand, unit, chart.WeekStart, chart.Label.ClrType);
+            var alias = source.Names.Column();
+            var projected = Project(source, source.Schema.Columns).SelectRaw($"{bucket} AS {Identifier(dialect, alias)}");
+            var inputs = new Dictionary<string, string>(source.PhysicalColumns, StringComparer.OrdinalIgnoreCase) { [labelName] = alias };
+            source = source with { Query = projected, PhysicalColumns = inputs, NestingDepth = source.NestingDepth + 1 };
+            dimensions[0] = new ColumnModel { Name = labelName, Label = chart.Label.Label, ClrType = chart.Label.ClrType };
         }
 
-        var schema = ReportSchema.Create(
-            schemaName,
-            columns.Select(column => ColumnFromInfo(column, chart)));
-        var physical = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        var schema = ReportSchema.Create(schemaName, columns.Select(column => ColumnFromInfo(column, chart)));
+        if (chart.Metrics is [{ Fn: null } raw])
         {
-            [columns[0].Name] = labelAlias,
-            [columns[1].Name] = metricAlias,
-        };
-        return new ComposableSqlRelation(
-            query,
-            schema,
-            physical,
-            source.Names,
-            schemaName,
-            source.NestingDepth + 1);
+            var labelAlias = source.Names.Column();
+            var valueAlias = source.Names.Column();
+            var query = Addressable(source)
+                .SelectRaw($"{Identifier(dialect, source.PhysicalColumns[labelName])} AS {Identifier(dialect, labelAlias)}")
+                .SelectRaw($"{Identifier(dialect, source.PhysicalColumns[raw.Column!.Name])} AS {Identifier(dialect, valueAlias)}");
+            return new ComposableSqlRelation(query, schema,
+                new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [chart.Label.Name] = labelAlias, [raw.Id] = valueAlias },
+                source.Names, schemaName, source.NestingDepth + 1);
+        }
+
+        var metrics = chart.Metrics.Where(m => m.Column is not null).Select(m => new ValidMetric(m.Id, m.Column!, m.Fn!.Value)).ToArray();
+        var counts = chart.Metrics.Where(m => m.Column is null).Select(m => m.Id).ToArray();
+        var grouped = Group(source, schemaName, dimensions, metrics, dialect, counts);
+        var physical = new Dictionary<string, string>(grouped.PhysicalColumns, StringComparer.OrdinalIgnoreCase);
+        if (labelName != chart.Label.Name)
+        {
+            physical[chart.Label.Name] = physical[labelName];
+            physical.Remove(labelName);
+        }
+        return grouped with { Schema = schema, PhysicalColumns = physical };
     }
 
     /// <summary>
@@ -449,7 +452,7 @@ internal static class ComposableSqlPlanner
     /// <param name="dimensions">The ordered dimensions that identify grouping or pivot rows.</param>
     /// <param name="metrics">The pivot metric definitions to aggregate.</param>
     /// <param name="dialect">The database dialect whose SQL rules apply.</param>
-    /// <param name="countName">The logical output name assigned to the generated count column.</param>
+    /// <param name="rowCounts">The logical output names of row-count metrics.</param>
     /// <returns>A two-stage grouped relation with exact odd/even medians and ordinary aggregates.</returns>
     private static ComposableSqlRelation GroupWithMedian(
         ComposableSqlRelation source,
@@ -457,7 +460,7 @@ internal static class ComposableSqlPlanner
         IReadOnlyList<ColumnModel> dimensions,
         IReadOnlyList<ValidMetric> metrics,
         ReportDialect dialect,
-        string countName)
+        IReadOnlyList<string> rowCounts)
     {
         var dimensionInputs = dimensions
             .Select(dimension => source.PhysicalColumns[dimension.Name])
@@ -500,16 +503,7 @@ internal static class ComposableSqlPlanner
             physical[dimension.Name] = alias;
             output.Add(dimension);
         }
-        var countAlias = source.Names.Column();
-        query.SelectRaw($"COUNT(*) AS {Identifier(dialect, countAlias)}");
-        physical[countName] = countAlias;
-        output.Add(new ColumnModel
-        {
-            Name = countName,
-            Label = "Count",
-            ClrType = typeof(long),
-            IsNullable = false,
-        });
+        AddRowCounts(source, query, dialect, rowCounts, physical, output);
         for (var index = 0; index < metrics.Count; index++)
         {
             var metric = metrics[index];
@@ -540,66 +534,6 @@ internal static class ComposableSqlPlanner
             source.Names,
             schemaName,
             source.NestingDepth + 2);
-    }
-
-    /// <summary>
-    /// Composes the chart projection when one or more metrics use median.
-    /// </summary>
-    /// <param name="source">The completed relation supplying chart rows.</param>
-    /// <param name="schemaName">The logical name assigned to the chart output schema.</param>
-    /// <param name="chart">The validated median chart definition.</param>
-    /// <param name="dialect">The database dialect whose SQL rules apply.</param>
-    /// <param name="labelInput">The physical category or its computed date bucket.</param>
-    /// <returns>A two-column label/value relation projected from a median group.</returns>
-    private static ComposableSqlRelation MedianChart(
-        ComposableSqlRelation source,
-        string schemaName,
-        ValidChart chart,
-        ReportDialect dialect,
-        string labelInput)
-    {
-        if (chart.Bucket is not null)
-        {
-            var inputs = new Dictionary<string, string>(source.PhysicalColumns, StringComparer.OrdinalIgnoreCase)
-            {
-                [chart.Label.Name] = labelInput,
-            };
-            source = source with { PhysicalColumns = inputs };
-        }
-        var metricName = chart.MetricId;
-        var countName = UniqueLogicalName(
-            source.Schema.Columns.Select(column => column.Name)
-                .Concat([chart.Label.Name, metricName]),
-            "__ir_chart_count");
-        var grouped = GroupWithMedian(
-            source,
-            $"{schemaName}#median",
-            [chart.Label],
-            [new ValidMetric(metricName, chart.Value!, AggregateFn.Median)],
-            dialect,
-            countName);
-        var columns = ReportResultColumns.ForChart(chart);
-        var query = Addressable(grouped);
-        var labelAlias = source.Names.Column();
-        var metricAlias = source.Names.Column();
-        query.SelectRaw(
-            $"{Identifier(dialect, grouped.PhysicalColumns[chart.Label.Name])} AS {Identifier(dialect, labelAlias)}");
-        query.SelectRaw(
-            $"{Identifier(dialect, grouped.PhysicalColumns[metricName])} AS {Identifier(dialect, metricAlias)}");
-        var schema = ReportSchema.Create(
-            schemaName,
-            columns.Select(column => ColumnFromInfo(column, chart)));
-        return new ComposableSqlRelation(
-            query,
-            schema,
-            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-            {
-                [columns[0].Name] = labelAlias,
-                [columns[1].Name] = metricAlias,
-            },
-            source.Names,
-            schemaName,
-            grouped.NestingDepth + 1);
     }
 
     /// <summary>
@@ -664,6 +598,8 @@ internal static class ComposableSqlPlanner
     {
         if (string.Equals(column.Name, chart.Label.Name, StringComparison.OrdinalIgnoreCase))
             return chart.Label;
+        if (chart.Series is { } series && string.Equals(column.Name, series.Name, StringComparison.OrdinalIgnoreCase))
+            return series;
         return new ColumnModel
         {
             Name = column.Name,

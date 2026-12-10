@@ -945,6 +945,37 @@ public class LiveDialectTests
 
     [Theory]
     [MemberData(nameof(Dialects))]
+    public async Task Multiple_chart_metrics_and_series_use_exact_odd_and_even_medians(ReportDialect dialect)
+    {
+        var live = LiveDb.For(dialect);
+        var def = live.Definition();
+        var chart = ChartStage(shape =>
+        {
+            shape.Type = "area";
+            shape.Label = "STATUS";
+            shape.Values = [new() { Id = "ir1", Col = "AMOUNT", Fn = AggregateFn.Median },
+                new() { Id = "ir2", Fn = AggregateFn.Count }, new() { Id = "ir3", Col = "ORDER_ID", Fn = AggregateFn.Median }];
+        });
+        var state = Doc(tail: [chart]);
+        var ct = TestContext.Current.CancellationToken;
+        var result = await live.Executor.Query(def, state, NoParams, ct);
+        Assert.Equal(["STATUS", "ir1", "ir2", "ir3"], result.Columns.Select(c => c.Name), StringComparer.OrdinalIgnoreCase);
+        var shipped = result.Rows.Single(r => Equals(r[result.Columns[0].Name], "SHIPPED"));
+        Assert.Equal((5000m, 5L, 3m), (Convert.ToDecimal(shipped["ir1"]), Convert.ToInt64(shipped["ir2"]), Convert.ToDecimal(shipped["ir3"])));
+
+        var shape = chart.Composables![0];
+        shape.Series = "customer";
+        shape.Values!.RemoveRange(1, 2);
+        chart.Composables.Add(new() { Kind = "sort", Sorts = [new() { Col = "ir1", Dir = SortDir.Desc }] });
+        result = await live.Executor.Query(def, state, NoParams, ct);
+        Assert.Equal(["STATUS", "CUSTOMER", "ir1"], result.Columns.Select(c => c.Name), StringComparer.OrdinalIgnoreCase);
+        var acme = result.Rows.Single(r => Equals(r[result.Columns[1].Name], "Acme Corp"));
+        Assert.Equal(6000m, Convert.ToDecimal(acme["ir1"]));
+        Assert.Equal(12000m, Convert.ToDecimal(result.Rows[0]["ir1"]));
+    }
+
+    [Theory]
+    [MemberData(nameof(Dialects))]
     public async Task Chart_view_orders_by_metric_and_caps_points(ReportDialect dialect)
     {
         var live = LiveDb.For(dialect);

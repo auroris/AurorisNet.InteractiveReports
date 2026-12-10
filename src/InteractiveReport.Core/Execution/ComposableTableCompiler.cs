@@ -172,12 +172,9 @@ internal sealed class ComposableTableCompiler
             if (forDownload) request = request with { PageIndex = 1, PageSize = 0, PageAll = true };
             else limit = new TerminalLimit(_definition.MaxCalendarEvents, OverflowPolicy.Truncate);
         }
-        else if (plan.LastShape is { Kind: ShapeKind.Chart }
-            && plan.Relation.Schema.Columns.Take(2).All(shapeColumn =>
-                terminal.SelectColumns.Any(selected => string.Equals(
-                    selected.Name,
-                    shapeColumn.Name,
-                    StringComparison.OrdinalIgnoreCase))))
+        else if (plan.LastShape is { Kind: ShapeKind.Chart, Chart: { } chart }
+            && chart.Dimensions.Select(d => d.Name).Concat(chart.Metrics.Select(m => m.Id))
+                .All(name => terminal.SelectColumns.Any(selected => string.Equals(selected.Name, name, StringComparison.OrdinalIgnoreCase))))
             limit = new TerminalLimit(_definition.MaxChartPoints, OverflowPolicy.Fail);
         var bundle = TerminalExecutionBundleBuilder.Build(
             _definition,
@@ -587,60 +584,58 @@ internal sealed class ComposableTableCompiler
         string outputName,
         string sourcePath)
     {
-        var shapeColumns = ReportResultColumns.ForChart(chart);
-        var labelInput = source.Output.GetRequired(chart.Label.Name);
-        var label = labelInput with
+        var output = new List<BoundColumnContract>();
+        foreach (var dimension in chart.Dimensions)
         {
-            LogicalId = shapeColumns[0].Name,
-            DefaultLabel = shapeColumns[0].Label,
-            Lineage = new BoundChartColumnLineage("label", labelInput.LogicalId, null),
-        };
-
-        var metricInfo = shapeColumns[1];
-        BoundColumnContract metric;
-        if (chart.Value is null)
-        {
-            metric = new BoundColumnContract(
-                metricInfo.Name,
-                metricInfo.Label,
-                metricInfo.Label,
-                typeof(long),
-                IsNullable: false,
-                IsComputed: false,
-                new BoundChartColumnLineage("value", null, chart.Fn));
+            var input = source.Output.GetRequired(dimension.Name);
+            var role = dimension == chart.Label ? "label" : "series";
+            output.Add(input with { Lineage = new BoundChartColumnLineage(role, input.LogicalId, null) });
         }
-        else
+        foreach (var rule in chart.Metrics)
+            output.Add(BindMetric(rule));
+        return new BoundChartRelation(source, chart, BoundOutputContract.Create(outputName, output), sourcePath);
+
+        BoundColumnContract BindMetric(ValidChartMetric rule)
         {
-            var input = source.Output.GetRequired(chart.Value.Name);
-            var isCount = chart.Fn is AggregateFn.Count or AggregateFn.CountDistinct;
-            var type = chart.Fn switch
+            var metricInfo = ReportResultColumns.ChartMetricColumn(rule);
+            if (rule.Column is null)
             {
-                AggregateFn.Min or AggregateFn.Max => input.ClrType,
-                AggregateFn.Count or AggregateFn.CountDistinct => typeof(long),
-                null => input.ClrType,
-                _ => typeof(decimal),
-            };
-            var effectiveLabel = chart.Fn is { } function
-                ? $"{ReportResultColumns.AggregateName(function)}({input.EffectiveLabel})"
-                : input.EffectiveLabel;
-            metric = new BoundColumnContract(
-                metricInfo.Name,
-                metricInfo.Label,
-                effectiveLabel,
-                type,
-                IsNullable: true,
-                IsComputed: metricInfo.Computed,
-                new BoundChartColumnLineage("value", input.LogicalId, chart.Fn),
-                isCount ? null : input.LocalFormat,
-                isCount ? null : input.ExportedMask,
-                isCount || input.ExportedMask is null ? null : input.LogicalId);
+                return new BoundColumnContract(
+                    metricInfo.Name,
+                    metricInfo.Label,
+                    metricInfo.Label,
+                    typeof(long),
+                    IsNullable: false,
+                    IsComputed: false,
+                    new BoundChartColumnLineage("value", null, rule.Fn));
+            }
+            else
+            {
+                var input = source.Output.GetRequired(rule.Column.Name);
+                var isCount = rule.Fn is AggregateFn.Count or AggregateFn.CountDistinct;
+                var type = rule.Fn switch
+                {
+                    AggregateFn.Min or AggregateFn.Max => input.ClrType,
+                    AggregateFn.Count or AggregateFn.CountDistinct => typeof(long),
+                    null => input.ClrType,
+                    _ => typeof(decimal),
+                };
+                var effectiveLabel = rule.Fn is { } function
+                    ? $"{ReportResultColumns.AggregateName(function)}({input.EffectiveLabel})"
+                    : input.EffectiveLabel;
+                return new BoundColumnContract(
+                    metricInfo.Name,
+                    metricInfo.Label,
+                    effectiveLabel,
+                    type,
+                    IsNullable: true,
+                    IsComputed: metricInfo.Computed,
+                    new BoundChartColumnLineage("value", input.LogicalId, rule.Fn),
+                    isCount ? null : input.LocalFormat,
+                    isCount ? null : input.ExportedMask,
+                    isCount || input.ExportedMask is null ? null : input.LogicalId);
+            }
         }
-
-        return new BoundChartRelation(
-            source,
-            chart,
-            BoundOutputContract.Create(outputName, [label, metric]),
-            sourcePath);
     }
 
     /// <summary>

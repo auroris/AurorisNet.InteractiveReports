@@ -85,7 +85,7 @@ public sealed class TableComposable : IJsonOnDeserialized
     /// <summary>Gets or sets group dimensions from the relation immediately before this composable.</summary>
     public List<string>? By { get; set; }
 
-    /// <summary>Gets or sets metrics with stable output ids. A chart requires one metric.</summary>
+    /// <summary>Gets or sets metrics with stable output ids. A chart requires one or more metrics.</summary>
     public List<MetricRule>? Values { get; set; }
 
     // Pivot.
@@ -101,13 +101,22 @@ public sealed class TableComposable : IJsonOnDeserialized
     /// <summary>Gets or sets whether to show correctly re-aggregated total rows below the pivot matrix.</summary>
     public bool? Totals { get; set; }
 
-    // Chart shape (a label dimension and a single numeric metric)
+    // Chart shape.
 
     /// <summary>Gets or sets the chart type: <c>bar</c>, <c>line</c>, <c>area</c>, or <c>pie</c>.</summary>
     public string? Type { get; set; }
 
     /// <summary>Gets or sets the chart's text, number, date, or Boolean category column.</summary>
     public string? Label { get; set; }
+
+    /// <summary>Gets or sets the source column that splits each category into a series.</summary>
+    public string? Series { get; set; }
+
+    /// <summary>Gets or sets bar or area stacking, either <c>none</c> or <c>stacked</c>.</summary>
+    public string? Stack { get; set; }
+
+    /// <summary>Gets or sets whether a pie is drawn with a central hole.</summary>
+    public bool? Hole { get; set; }
 
     /// <summary>Gets or sets the day, week, month, quarter, or year of a chart date label.</summary>
     public string? Bucket { get; set; }

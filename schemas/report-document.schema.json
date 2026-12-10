@@ -598,6 +598,9 @@
           "type": "string",
           "description": "Category column used for chart labels."
         },
+        "series": { "type": "string", "description": "Column splitting each label into series." },
+        "stack": { "type": "string", "enum": ["none", "stacked"] },
+        "hole": { "type": "boolean" },
         "bucket": {
           "type": "string",
           "enum": ["day", "week", "month", "quarter", "year"],
@@ -611,7 +614,7 @@
         "values": {
           "type": "array",
           "minItems": 1,
-          "maxItems": 1,
+          "maxItems": 8,
           "items": {
             "$ref": "#/$defs/metricRule",
             "if": { "not": { "required": ["col"] } },
@@ -645,10 +648,33 @@
       "required": [
         "kind",
         "type",
+        "label",
         "values"
       ],
-      "if": { "required": ["weekStart"] },
-      "then": { "required": ["bucket"], "properties": { "bucket": { "const": "week" } } },
+      "dependentSchemas": {
+        "weekStart": { "required": ["bucket"], "properties": { "bucket": { "const": "week" } } },
+        "series": { "properties": {
+          "type": { "enum": ["bar", "Bar", "line", "Line", "area", "Area"] },
+          "values": { "maxItems": 1, "items": { "required": ["fn"] } },
+          "sort": { "properties": { "by": { "enum": ["label", "Label"] } } }
+        } },
+        "orientation": { "properties": { "type": { "enum": ["bar", "Bar"] } } },
+        "stack": { "properties": { "type": { "enum": ["bar", "Bar", "area", "Area"] } } },
+        "hole": { "properties": { "type": { "enum": ["pie", "Pie"] } } }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "type": { "enum": ["pie", "Pie"] } } },
+          "then": { "properties": { "values": { "maxItems": 1 }, "labelAxisTitle": false, "valueAxisTitle": false } }
+        },
+        {
+          "if": { "properties": { "values": { "minItems": 2 } } },
+          "then": { "properties": {
+            "values": { "items": { "required": ["fn"] } },
+            "sort": { "properties": { "by": { "enum": ["label", "Label"] } } }
+          } }
+        }
+      ],
       "additionalProperties": false
     },
     "columnFormat": {

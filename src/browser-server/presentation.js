@@ -57,8 +57,10 @@ function labelSource(table, column) {
         return (shape.values ?? []).find(metric => same(metric.id, column.name))?.col ?? column.name;
     if (kind === "pivot" && column.pivotMetricId)
         return (shape.values ?? []).find(metric => same(metric.id, column.pivotMetricId))?.col ?? null;
-    if (kind === "chart" && same(column.name, shape.values[0].id))
-        return shape.values[0].col ?? null;
+    if (kind === "chart") {
+        const metric = shape.values.find(value => same(column.name, value.id));
+        if (metric) return metric.col ?? null;
+    }
     return column.name;
 }
 

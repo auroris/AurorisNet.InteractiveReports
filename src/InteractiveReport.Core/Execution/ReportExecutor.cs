@@ -4,6 +4,7 @@
 
 using System.Data.Common;
 using System.Diagnostics;
+using System.Numerics;
 using InteractiveReport.Core.Composition;
 using InteractiveReport.Core.Model;
 using InteractiveReport.Core.Planning;
@@ -492,17 +493,30 @@ public sealed class ReportExecutor
         }
         if (limit is { Overflow: OverflowPolicy.Fail } && plan.LastShape is { Kind: ShapeKind.Chart, Chart: { } chart })
         {
-            if (queryRows.TotalRows > limit.Cap)
-                throw new ReportValidationException(
-                    [new ValidationError(
-                        plan.LastShape.Path,
-                        $"chart would draw more than {limit.Cap} points — filter further or aggregate to fewer categories")]);
-            if (chart.Type == ChartType.Pie)
+            var observedRows = Math.Max(queryRows.TotalRows, queryRows.Rows.Count);
+            if (observedRows > limit.Cap)
             {
-                var metric = chart.MetricId;
-                if (queryRows.Rows.Any(row => row.TryGetValue(metric, out var value) && IsNegative(value)))
-                    throw new ReportValidationException(
-                        [new ValidationError($"{plan.LastShape.Path}.values[0]", "pie charts require non-negative values")]);
+                var message = chart.Series is null
+                    ? $"chart would draw more than {limit.Cap} points — filter further or aggregate to fewer categories"
+                    : FormattableString.Invariant($"chart would draw {observedRows:N0} points (label × series), more than the limit of {limit.Cap:N0}; filter further or choose fewer labels or series");
+                throw new ReportValidationException([new ValidationError(plan.LastShape.Path, message)]);
+            }
+            if (chart.Series is { } series)
+            {
+                var values = queryRows.Rows.Select(row => row[series.Name]);
+                var count = series.Kind == ColumnKind.Number
+                    ? values.Select(NumericSeriesKey).Distinct().Count()
+                    : values.Distinct().Count();
+                if (count > definition.MaxChartSeries)
+                    throw new ReportValidationException([new ValidationError($"{plan.LastShape.Path}.series",
+                        $"chart would draw {count} series, more than the limit of {definition.MaxChartSeries}; filter further or choose fewer series")]);
+            }
+            if (chart.Type == ChartType.Pie || chart.Stacked)
+            {
+                var message = chart.Stacked ? "stacked charts require non-negative values" : "pie charts require non-negative values";
+                for (var i = 0; i < chart.Metrics.Count; i++)
+                    if (queryRows.Rows.Any(row => row.TryGetValue(chart.Metrics[i].Id, out var value) && IsNegative(value)))
+                        throw new ReportValidationException([new ValidationError($"{plan.LastShape.Path}.values[{i}]", message)]);
             }
         }
 
@@ -565,6 +579,17 @@ public sealed class ReportExecutor
             ElapsedMs = stopwatch.ElapsedMilliseconds,
         };
     }
+
+    /// <summary>Counts integral floating-point values by their exact integer, including beyond IEEE-754's safe integer range.</summary>
+    private static object NumericSeriesKey(object? value)
+        => value switch
+        {
+            double number when double.IsInteger(number) => new BigInteger(number),
+            float number when float.IsInteger(number) => new BigInteger(number),
+            decimal number when decimal.IsInteger(number) => new BigInteger(number),
+            sbyte or byte or short or ushort or int or uint or long or ulong => new BigInteger(Convert.ToDecimal(value)),
+            _ => BoundPivotTypedKey.Create([value]),
+        };
 
     /// <summary>
     /// Builds the stable logical identifier for a generated pivot metric.

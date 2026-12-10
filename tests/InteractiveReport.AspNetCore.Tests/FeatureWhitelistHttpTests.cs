@@ -59,6 +59,7 @@ public sealed class FeatureWhitelistHttpTests : IAsyncLifetime
             ["InteractiveReport:Reports:open:Sql"] = "SELECT * FROM IR_FEATURE_TEST",
             ["InteractiveReport:Reports:open:Authorization:AllowAnonymous"] = "true",
             ["InteractiveReport:Reports:open:MaxCalendarEvents"] = "1",
+            ["InteractiveReport:Reports:open:MaxChartSeries"] = "17",
             ["InteractiveReport:Reports:open:Title"] = "Orders <print>",
             ["InteractiveReport:Reports:capped:Connection"] = "FeatureData",
             ["InteractiveReport:Reports:capped:Dialect"] = "Sqlite",
@@ -240,11 +241,13 @@ public sealed class FeatureWhitelistHttpTests : IAsyncLifetime
     public async Task Schema_carries_the_resolved_feature_set()
     {
         var open = await GetJson("/api/reports/open/schema");
+        Assert.Equal(17, open.GetProperty("limits").GetProperty("maxChartSeries").GetInt32());
         Assert.Equal(
             ReportFeatures.All,
             open.GetProperty("features").EnumerateArray().Select(f => f.GetString()!).ToArray());
 
         var locked = await GetJson("/api/reports/locked/schema");
+        Assert.Equal(12, locked.GetProperty("limits").GetProperty("maxChartSeries").GetInt32());
         Assert.Equal(
             ["search", "sort"],
             locked.GetProperty("features").EnumerateArray().Select(f => f.GetString()!).ToArray());

@@ -260,6 +260,8 @@ public sealed partial class ConfigurationReportDefinitionStore :
         if (def.MaxChartPoints < 1 || def.MaxChartPoints > ReportExecutor.MaxChartPointsCeiling)
             throw new InvalidOperationException(
                 $"Report '{def.Name}': maxChartPoints must be between 1 and {ReportExecutor.MaxChartPointsCeiling}.");
+        if (def.MaxChartSeries is < 1 or > 50)
+            throw new InvalidOperationException($"Report '{def.Name}': maxChartSeries must be between 1 and 50.");
         if (def.CommandTimeoutSeconds < 1)
             throw new InvalidOperationException(
                 $"Report '{def.Name}': commandTimeoutSeconds must be at least 1.");

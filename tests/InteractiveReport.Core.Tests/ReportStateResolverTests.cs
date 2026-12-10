@@ -185,9 +185,11 @@ public sealed class ReportStateResolverTests
                 shape.Label = "ORDER_DATE";
                 shape.Bucket = "week";
                 shape.WeekStart = "sunday";
+                shape.Series = "STATUS";
+                shape.Stack = "stacked";
                 shape.Values = [new() { Id = "ir91", Col = "AMOUNT", Fn = AggregateFn.Sum }];
                 shape.Orientation = "horizontal";
-                shape.Sort = new ChartSortSpec { By = "value", Dir = SortDir.Desc };
+                shape.Sort = new ChartSortSpec { By = "label", Dir = SortDir.Desc };
                 shape.LabelAxisTitle = "Status";
                 shape.ValueAxisTitle = "Total";
             }),
@@ -205,7 +207,14 @@ public sealed class ReportStateResolverTests
             (shape.Kind, shape.Type, shape.Label, metric.Id, metric.Col, metric.Fn));
         Assert.Equal(("week", "sunday"), (shape.Bucket, shape.WeekStart));
         Assert.Equal("horizontal", shape.Orientation);
-        Assert.Equal(("value", SortDir.Desc), (shape.Sort!.By, shape.Sort.Dir));
+        Assert.Equal(("label", SortDir.Desc), (shape.Sort!.By, shape.Sort.Dir));
+        Assert.Equal(("STATUS", "stacked"), (shape.Series, shape.Stack));
+        original.Type = "pie";
+        original.Hole = true;
+        original.Stack = null;
+        original.Series = null;
+        var pie = ReportStateResolver.Resolve(defaults, new ReportState());
+        Assert.True(pie.Tables![pie.ActiveTable!].Composables![0].Hole);
         Assert.Equal(("Status", "Total"), (shape.LabelAxisTitle, shape.ValueAxisTitle));
     }
 }

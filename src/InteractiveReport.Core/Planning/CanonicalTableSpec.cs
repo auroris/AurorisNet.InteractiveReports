@@ -71,6 +71,9 @@ internal sealed record CanonicalPivotShape(
 internal sealed record CanonicalChartShape(
     string? Type,
     string? Label,
+    string? Series,
+    string? Stack,
+    bool? Hole,
     string? Bucket,
     string? WeekStart,
     ImmutableArray<CanonicalMetric> Values,

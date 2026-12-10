@@ -263,6 +263,18 @@ public sealed class ConfigurationReportDefinitionStoreTests
         Assert.Equal(ReportFeatures.All, ReportFeatures.Resolve(snapshot));
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(51)]
+    public async Task Find_rejects_out_of_range_chart_series_limits(int max)
+    {
+        var options = new InteractiveReportOptions();
+        options.Reports["orders"] = new() { Connection = "db", Dialect = ReportDialect.Sqlite, Sql = "SELECT 1 AS ID", MaxChartSeries = max };
+        using var store = new ConfigurationReportDefinitionStore(new OptionsMonitorStub(options), new SchemaCache(), TestRegistry());
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(async () => await store.Find("orders", TestContext.Current.CancellationToken));
+        Assert.Contains("maxChartSeries must be between 1 and 50", error.Message);
+    }
+
     [Fact]
     public async Task Find_rejects_out_of_range_chart_point_limits()
     {
@@ -809,6 +821,25 @@ public sealed class ConfigurationReportDefinitionStoreTests
         using var host = builder.Build();
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => host.StartAsync(TestContext.Current.CancellationToken));
         Assert.Contains("Report 'orders': visualizationPreview must be auto or manual", error.Message);
+    }
+
+    [Theory]
+    [InlineData("maxChartSeries", "many")]
+    [InlineData("maxChartSeries", null)]
+    [InlineData("maxChartSeries:child", "12")]
+    public async Task Startup_rejects_invalid_chart_series_limit(string setting, string? value)
+    {
+        var builder = Host.CreateApplicationBuilder();
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["ReportsConfig:Reports:orders:Sql"] = "SELECT 1",
+            ["ReportsConfig:Reports:other:Sql"] = "SELECT 2",
+            [$"ReportsConfig:Reports:orders:{setting}"] = value,
+        });
+        builder.Services.AddInteractiveReports(builder.Configuration, "ReportsConfig");
+        using var host = builder.Build();
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => host.StartAsync(TestContext.Current.CancellationToken));
+        Assert.Contains("Report 'orders': maxChartSeries must be between 1 and 50", error.Message);
     }
 
     [Fact]

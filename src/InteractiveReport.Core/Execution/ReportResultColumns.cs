@@ -26,22 +26,26 @@ internal static class ReportResultColumns
     }
 
     /// <summary>
-    /// Builds the two public chart columns: the category label followed by the metric.
+    /// Builds chart columns in role order: label, optional series and metrics.
     /// </summary>
     /// <param name="chart">The validated chart binding.</param>
     /// <returns>The label and metric metadata, using the authored metric id.</returns>
     public static List<ColumnInfo> ForChart(ValidChart chart)
     {
-        var label = new ColumnInfo(chart.Label.Name, chart.Label.Label, chart.Label.KindName, chart.Label.IsComputed);
-        var metric = chart switch
-        {
-            { Fn: null } => new ColumnInfo(chart.MetricId, chart.Value!.Label, chart.Value.KindName, chart.Value.IsComputed)
-                { FormatSource = chart.Value.Name },
-            { Value: null } => new ColumnInfo(chart.MetricId, "Count", "number", false),
-            { Fn: { } fn, Value: { } value } => ForAggregate(new ValidAggregate(value, fn), chart.MetricId),
-        };
-        return [label, metric];
+        var columns = chart.Dimensions.Select(c => new ColumnInfo(c.Name, c.Label, c.KindName, c.IsComputed)).ToList();
+        columns.AddRange(chart.Metrics.Select(metric => ChartMetricColumn(metric)));
+        return columns;
     }
+
+    /// <summary>Builds the structural metadata for a chart metric by its authored id.</summary>
+    internal static ColumnInfo ChartMetricColumn(ValidChartMetric metric)
+        => metric switch
+        {
+            { Column: null } => new ColumnInfo(metric.Id, "Count", "number", false),
+            { Fn: null, Column: { } col } => new ColumnInfo(metric.Id, col.Label, col.KindName, col.IsComputed)
+                { FormatSource = col.Name },
+            { Fn: { } fn, Column: { } col } => ForAggregate(new ValidAggregate(col, fn), metric.Id),
+        };
 
     /// <summary>
     /// Builds complete metadata for a statically known bound relation. Shape columns retain

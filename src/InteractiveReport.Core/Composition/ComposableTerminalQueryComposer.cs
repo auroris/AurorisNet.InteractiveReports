@@ -331,9 +331,10 @@ internal static class ComposableTerminalQueryComposer
             return [];
 
         var label = schema.Lookup[chart.Label.Name];
-        var value = schema.Lookup[chart.MetricId];
-        return chart.SortBy == ChartSortBy.Value
-            ? [new ValidSort(value, chart.SortDir), new ValidSort(label, SortDir.Asc)]
+        if (chart.SortBy == ChartSortBy.Value)
+            return [new ValidSort(schema.Lookup[chart.Metrics.Single().Id], chart.SortDir), new ValidSort(label, SortDir.Asc)];
+        return chart.Series is { } series
+            ? [new ValidSort(label, chart.SortDir), new ValidSort(schema.Lookup[series.Name], SortDir.Asc)]
             : [new ValidSort(label, chart.SortDir)];
     }
 

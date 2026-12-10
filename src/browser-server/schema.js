@@ -102,6 +102,14 @@ export function visualizationPreviewMode({ name, visualizationPreview = "auto" }
     return visualizationPreview;
 }
 
+/** Resolves the distinct-series ceiling used by schema discovery and registration. */
+export function maxChartSeries(definition) {
+    const { maxChartSeries: value = 12 } = definition;
+    if (!Number.isInteger(value) || value < 1 || value > 50)
+        throw new Error(`Report '${definition.name}': maxChartSeries must be between 1 and 50.`);
+    return value;
+}
+
 /**
  * Discovers the report schema by probing the definition SQL against SQLite.
  *
@@ -195,6 +203,7 @@ export function discoverSchema(db, definition) {
             maxPageSize: definition.maxPageSize || 1000,
             maxRows: definition.maxRows || 10000,
             maxChartPoints: definition.maxChartPoints || 1000,
+            maxChartSeries: maxChartSeries(definition),
             maxCalendarEvents,
         },
         authorization: {

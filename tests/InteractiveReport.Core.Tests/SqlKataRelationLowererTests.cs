@@ -62,6 +62,38 @@ public sealed class SqlKataRelationLowererTests
         }
     }
 
+    [Theory]
+    [InlineData(ReportDialect.Sqlite)]
+    [InlineData(ReportDialect.SqlServer)]
+    [InlineData(ReportDialect.Postgres)]
+    [InlineData(ReportDialect.Oracle)]
+    [InlineData(ReportDialect.Oracle11g)]
+    public void Chart_groups_and_median_windows_use_the_same_dimensions(ReportDialect dialect)
+    {
+        foreach (var series in new string?[] { null, "CUSTOMER" })
+        {
+            var source = ComposableSqlRelation.Definition(TestFixtures.OrdersDefinition(dialect), Schema);
+            var shape = new TableComposable { Kind = "chart", Type = "area", Label = "STATUS", Series = series,
+                Values = [new() { Id = "ir1", Col = "AMOUNT", Fn = AggregateFn.Median }] };
+            if (series is null) shape.Values.Add(new() { Id = "ir2", Col = "AMOUNT", Fn = AggregateFn.Sum });
+            var spec = CanonicalTableNormalizer.Normalize(new ReportTable { Composables = [shape] });
+            var chart = ShapeBindingRules.BindChart((CanonicalChartShape)spec.Shape!, source.Schema.Lookup, [])!;
+            var relation = ComposableSqlPlanner.Chart(source, "points", chart, dialect);
+            var compiled = DialectSupport.GetCompiler(dialect).Compile(relation.Query);
+            var sql = CanonicalizeSql(compiled.Sql);
+            var dims = source.PhysicalColumns["STATUS"] + (series is null ? "" : ", " + source.PhysicalColumns["CUSTOMER"]);
+            var amount = source.PhysicalColumns["AMOUNT"];
+            Assert.Contains($"GROUP BY {dims}", sql);
+            Assert.Contains($"ROW_NUMBER() OVER (PARTITION BY {dims} ORDER BY CASE WHEN {amount} IS NULL THEN 1 ELSE 0 END, {amount})", sql);
+            Assert.Contains($"COUNT({amount}) OVER (PARTITION BY {dims})", sql);
+            Assert.Contains(dialect == ReportDialect.SqlServer ? "AVG(CAST(CASE" : "AVG(CASE", sql);
+            if (series is null) Assert.Contains($"SUM({amount})", sql);
+            Assert.Empty(compiled.Bindings);
+            Assert.Equal(series is null ? ["STATUS", "ir1", "ir2"] : new[] { "STATUS", "CUSTOMER", "ir1" },
+                relation.Schema.Columns.Select(c => c.Name));
+        }
+    }
+
     private static readonly ReportSchema Schema = ReportSchema.Create(
         "orders",
         [
@@ -237,9 +269,10 @@ public sealed class SqlKataRelationLowererTests
         var chart = new ValidChart(
             ChartType.Bar,
             status.ToColumnModel(),
-            "ir91",
-            amount.ToColumnModel(),
-            AggregateFn.Sum,
+            null,
+            [new("ir91", amount.ToColumnModel(), AggregateFn.Sum)],
+            false,
+            false,
             ChartOrientation.Vertical,
             ChartSortBy.Label,
             SortDir.Asc,
