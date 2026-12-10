@@ -13,7 +13,7 @@ internal static partial class ReportParameters
 {
     private static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
     private static readonly JsonElement Null = JsonSerializer.SerializeToElement<object?>(null);
-    private static readonly string[] PeriodSuffixes = ["From", "To", "Start", "End"];
+    private static readonly string[] PeriodSuffixes = ["From", "To", "Start", "End", "StartSeconds", "EndSeconds"];
 
     [GeneratedRegex(@"\A[A-Za-z][A-Za-z0-9_]{0,29}\z", RegexOptions.CultureInvariant)]
     private static partial Regex NamePattern();
@@ -31,6 +31,7 @@ internal static partial class ReportParameters
         if (declared.Count > 20) Fail("parameters", "at most 20 parameters are allowed");
         var names = new HashSet<string>(definition.ContextParams?.Keys ?? Enumerable.Empty<string>(), StringComparer.OrdinalIgnoreCase);
         if (!names.Add("asOf") && declared.Count > 0) Fail("parameters.asOf", "parameter name conflicts with another binding");
+        if (!names.Add("asOfSeconds") && declared.Count > 0) Fail("parameters.asOfSeconds", "parameter name conflicts with another binding");
         foreach (var (name, spec) in declared)
         {
             var path = "parameters." + name;
@@ -187,6 +188,7 @@ internal static partial class ReportParameters
                     errors.Add(new("parameters." + name, "a value is required"));
             }
             bindings.Add("asOf", new(DbType.DateTimeOffset, cutoff));
+            bindings.Add("asOfSeconds", new(DbType.Int64, cutoff.ToUnixTimeSeconds()));
             if (errors.Count == 0) document.Parameters = resolved;
         }
         if (errors.Count != 0) throw new ReportValidationException(errors);
@@ -243,7 +245,9 @@ internal static partial class ReportParameters
                 }
                 binds[name + "From"] = new(DbType.Date, from?.ToDateTime(TimeOnly.MinValue));
                 binds[name + "To"] = new(DbType.Date, to?.ToDateTime(TimeOnly.MinValue));
-                binds[name + "Start"] = new(DbType.DateTimeOffset, from is { } start ? Midnight(start, zone) : null);
+                DateTimeOffset? begin = from is { } start ? Midnight(start, zone) : null;
+                binds[name + "Start"] = new(DbType.DateTimeOffset, begin);
+                binds[name + "StartSeconds"] = new(DbType.Int64, begin?.ToUnixTimeSeconds());
                 DateTimeOffset? end = null;
                 if (to is { } last)
                 {
@@ -251,6 +255,7 @@ internal static partial class ReportParameters
                     if (end > cutoff) end = cutoff;
                 }
                 binds[name + "End"] = new(DbType.DateTimeOffset, end);
+                binds[name + "EndSeconds"] = new(DbType.Int64, end?.ToUnixTimeSeconds());
                 return from.HasValue && to.HasValue ? Period(from.Value, to.Value) : Null;
             default: throw new InvalidOperationException($"Unknown report parameter type for '{name}'.");
         }

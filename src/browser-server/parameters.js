@@ -5,7 +5,7 @@ import { rawNumberText } from "../shared/report-json.js";
 
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
 const parameterName = /^[A-Za-z][A-Za-z0-9_]{0,29}$/;
-const periodSuffixes = ["From", "To", "Start", "End"];
+const periodSuffixes = ["From", "To", "Start", "End", "StartSeconds", "EndSeconds"];
 const periodDefaults = ["thisMonth", "lastMonth", "lastQuarter"];
 const isObject = value => value !== null && typeof value === "object" && !Array.isArray(value) && rawNumberText(value) === undefined;
 const decimalMax = new Big("79228162514264337593543950335");
@@ -37,6 +37,8 @@ export function validateParameterDefinition(def, now = new Date()) {
     const occupied = new Set(Object.keys(def.contextParams ?? {}).map(key => key.toLowerCase()));
     if (entries.length && occupied.has("asof")) invalid("parameters.asOf", "parameter name conflicts with another binding");
     occupied.add("asof");
+    if (entries.length && occupied.has("asofseconds")) invalid("parameters.asOfSeconds", "parameter name conflicts with another binding");
+    occupied.add("asofseconds");
     for (const [name, spec] of entries) {
         const path = "parameters." + name;
         if (!parameterName.test(name)) invalid(path, "invalid parameter name");
@@ -140,6 +142,8 @@ function cutoff(value, now, invalid) {
     return candidate.slice(0, 23) + candidate.slice(23).replace(/0+$/, "") + "Z";
 }
 
+/** Whole seconds since 1970-01-01 UTC, bound as a SQLite INTEGER like .NET's Int64. */
+const unixSeconds = iso => BigInt(Math.floor(Date.parse(iso) / 1000));
 const sqliteInstant = iso => iso.slice(0, -1).replace("T", " ").replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
 
 /** Mirrors .NET decimal's 96-bit coefficient and scale before choosing SQLite INTEGER or REAL. */
@@ -223,12 +227,15 @@ export function resolveParameters(document, schema, discovery = false, now = new
         bindings.set(key + "to", value?.to ?? null);
         bindings.set(key + "start", value && sqliteInstant(start));
         bindings.set(key + "end", value && sqliteInstant(end));
+        bindings.set(key + "startseconds", value && unixSeconds(start));
+        bindings.set(key + "endseconds", value && unixSeconds(end));
     }
     if (error) throw error;
     if (parameters.length || document.asOf != null) document.asOf = asOf;
     if (parameters.length) {
         document.parameters = resolved;
         bindings.set("asof", sqliteInstant(asOf));
+        bindings.set("asofseconds", unixSeconds(asOf));
     }
     return bindings;
 }

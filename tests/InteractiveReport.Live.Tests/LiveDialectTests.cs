@@ -939,6 +939,32 @@ public class LiveDialectTests
 
     [Theory]
     [MemberData(nameof(Dialects))]
+    public async Task Report_period_and_cutoff_select_as_whole_unix_seconds(ReportDialect dialect)
+    {
+        var live = LiveDb.For(dialect);
+        var definition = live.Definition();
+        definition.Name = $"live-report-seconds-{dialect}";
+        definition.TimeZone = "America/Edmonton";
+        definition.Parameters = new() { ["period"] = new() { Type = ReportParameterType.Period, Label = "Period" } };
+        var m = dialect is ReportDialect.Oracle or ReportDialect.Oracle11g ? ":" : "@";
+        definition.Sql = $"SELECT {m}periodStartSeconds AS START_SECONDS, {m}periodEndSeconds AS END_SECONDS, "
+            + $"{m}asOfSeconds AS AS_OF_SECONDS, ({m}periodEndSeconds - {m}periodStartSeconds) / 3600 AS HOURS "
+            + "FROM IR_TEST_ORDERS WHERE ORDER_ID = 1";
+        var state = Doc();
+        state.Parameters = new() { ["period"] = JsonSerializer.SerializeToElement(new { from = "2024-11-03", to = "2024-11-03" }) };
+        state.AsOf = "2024-11-05T00:00:00Z";
+
+        var result = await live.Executor.Query(definition, state, NoParams, TestContext.Current.CancellationToken);
+
+        var row = Assert.Single(result.Rows);
+        Assert.Equal(1730613600L, Convert.ToInt64(row["START_SECONDS"]));
+        Assert.Equal(1730703600L, Convert.ToInt64(row["END_SECONDS"]));
+        Assert.Equal(1730764800L, Convert.ToInt64(row["AS_OF_SECONDS"]));
+        Assert.Equal(25L, Convert.ToInt64(row["HOURS"]));
+    }
+
+    [Theory]
+    [MemberData(nameof(Dialects))]
     public async Task Context_params_bind_by_name(ReportDialect dialect)
     {
         // Context param appears FIRST in the SQL but is added LAST by CommandBuilder —

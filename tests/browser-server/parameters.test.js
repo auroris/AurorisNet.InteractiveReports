@@ -26,6 +26,10 @@ test("registration rejects invalid declarations, expanded name collisions and in
     invalid({ Period: period, periodend: text }, "parameters.periodend");
     invalid({ a: text, A: text }, "parameters.A");
     invalid({ asOF: text }, "parameters.asOF");
+    invalid({ period, periodStartSeconds: text }, "parameters.periodStartSeconds");
+    invalid({ period, PERIODENDSECONDS: text }, "parameters.PERIODENDSECONDS");
+    invalid({ asOfSeconds: text }, "parameters.asOfSeconds");
+    invalid({ p: text }, "parameters.asOfSeconds", { contextParams: { ASOFSECONDS: {} } });
     invalid({ region: text }, "parameters.region", { contextParams: { ReGiOn: {} } });
     invalid({ p: period }, "parameters.p", { contextParams: { pFrom: {} } });
     invalid({ a: null }, "parameters.a");
@@ -134,6 +138,20 @@ test("period SQL binds use zoned midnight, DST gap advancement and a capped excl
     result = await bounds("Etc/GMT-5", "0001-01-01", "9999-12-31", "2020-06-30T01:00:00Z");
     assert.equal(result.rows[0].A, "0001-01-01 00:00:00");
     assert.equal(result.rows[0].B, "2020-06-30 01:00:00");
+});
+
+test("period bounds and the cutoff bind as INTEGER seconds, NULL without a period and capped like periodEnd", async t => {
+    const { server } = await setup(t);
+    t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2025-01-01T03:00:00Z") });
+    server.registerReport({ name: "r", timeZone: "America/Edmonton", parameters: { period }, sql: `SELECT @periodStartSeconds AS S,
+        @periodEndSeconds AS E, @asOfSeconds AS A, typeof(@asOfSeconds) AS storage, (@periodEndSeconds - @periodStartSeconds) / 3600 AS hours,
+        @periodEnd AS periodEnd` });
+    const seconds = async (value, asOf) => (await server.query("r", { parameters: { period: value }, asOf })).rows[0];
+    assert.deepEqual(await seconds({ from: "2024-11-03", to: "2024-11-03" }, "2024-11-05T00:00:00Z"),
+        { S: 1730613600, E: 1730703600, A: 1730764800, storage: "integer", hours: 25, periodEnd: "2024-11-04 07:00:00" });
+    assert.deepEqual(await seconds(null), { S: null, E: null, A: 1735700400, storage: "integer", hours: null, periodEnd: null });
+    assert.deepEqual(await seconds({ from: "2024-11-03", to: "2024-11-04" }, "2024-11-04T06:59:59.999Z"),
+        { S: 1730613600, E: 1730703599, A: 1730703599, storage: "integer", hours: 24, periodEnd: "2024-11-04 06:59:59.999" });
 });
 
 test("nested compilation binds repeated and mixed-case tokens without treating literals, comments or quoted names as inputs", async t => {

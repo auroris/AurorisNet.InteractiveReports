@@ -28,6 +28,9 @@ public sealed class ReportParametersTests(SqliteE2EFixture database) : IClassFix
     [InlineData("Tenant", "conflicts with another binding")]
     [InlineData("Periodstart", "conflicts with another binding")]
     [InlineData("period", "conflicts with another binding")]
+    [InlineData("periodStartSeconds", "conflicts with another binding")]
+    [InlineData("PERIODENDSECONDS", "conflicts with another binding")]
+    [InlineData("asOfSeconds", "conflicts with another binding")]
     public void Rejects_invalid_and_colliding_names(string name, string reason)
     {
         var def = Definition();
@@ -37,6 +40,17 @@ public sealed class ReportParametersTests(SqliteE2EFixture database) : IClassFix
         var error = Assert.Throws<InvalidOperationException>(() => ReportParameters.ValidateDefinition(def));
         Assert.Contains("parameters." + name, error.Message);
         Assert.Contains(reason, error.Message);
+    }
+
+    [Fact]
+    public void A_context_parameter_named_asOfSeconds_conflicts_with_reader_parameters()
+    {
+        var def = Definition();
+        def.ContextParams = new() { ["ASOFSECONDS"] = new() { Claim = "tenant" } };
+        ReportParameters.ValidateDefinition(def);
+        def.Parameters!["p"] = Spec(ReportParameterType.Text);
+        var error = Assert.Throws<InvalidOperationException>(() => ReportParameters.ValidateDefinition(def));
+        Assert.Contains("parameters.asOfSeconds: parameter name conflicts with another binding", error.Message);
     }
 
     [Fact]
@@ -221,6 +235,29 @@ public sealed class ReportParametersTests(SqliteE2EFixture database) : IClassFix
     }
 
     [Fact]
+    public void Binds_seconds_as_null_without_a_period_and_caps_the_end_like_periodEnd()
+    {
+        var def = Definition();
+        def.Sql = "SELECT :periodStart, :periodEnd, :periodStartSeconds, :periodEndSeconds, :asOf, :asOfSeconds";
+        def.Parameters!["period"] = Spec(ReportParameterType.Period);
+        var (_, empty) = ReportParameters.Bind(def, new(), Now, Context);
+        Assert.Equal(new ReportParameters.BoundValue(DbType.Int64, null), empty["periodStartSeconds"]);
+        Assert.Equal(new ReportParameters.BoundValue(DbType.Int64, null), empty["periodEndSeconds"]);
+        Assert.Equal(new ReportParameters.BoundValue(DbType.Int64, 1735700400L), empty["asOfSeconds"]);
+
+        def.TimeZone = "America/Edmonton";
+        var doc = new ReportState { Parameters = new() { ["period"] = Json("""{"from":"2024-11-03","to":"2024-11-04"}""") },
+            AsOf = "2024-11-04T06:59:59.999Z" };
+        var (_, capped) = ReportParameters.Bind(def, doc, Now, Context);
+        object? Value(string name) => Assert.IsType<ReportParameters.BoundValue>(capped[name]).Value;
+        Assert.Equal(DateTimeOffset.Parse("2024-11-04T06:59:59.999Z"), Value("periodEnd"));
+        Assert.Equal(1730613600L, Value("periodStartSeconds"));
+        Assert.Equal(1730703599L, Value("periodEndSeconds"));
+        Assert.Equal(1730703599L, Value("asOfSeconds"));
+        Assert.Equal(((DateTimeOffset)Value("periodEnd")!).ToUnixTimeSeconds(), Value("periodEndSeconds"));
+    }
+
+    [Fact]
     public void A_parameterless_report_normalizes_only_an_explicit_cutoff()
     {
         var def = Definition();
@@ -320,6 +357,29 @@ public sealed class ReportParametersTests(SqliteE2EFixture database) : IClassFix
         Assert.Equal(9007199254740993L, row["id"]);
         Assert.Equal("integer", row["small_type"]);
         Assert.Equal("real", row["fraction_type"]);
+    }
+
+    [Fact]
+    public async Task Sqlite_selects_period_bounds_and_cutoff_as_integer_seconds()
+    {
+        var def = Definition();
+        def.Sql = """
+            SELECT @periodStartSeconds AS start_seconds, @periodEndSeconds AS end_seconds, @asOfSeconds AS as_of_seconds,
+                typeof(@asOfSeconds) AS storage, (@periodEndSeconds - @periodStartSeconds) / 3600 AS hours
+            """;
+        def.Parameters!["period"] = Spec(ReportParameterType.Period);
+        var state = new ReportState { Parameters = new() { ["period"] = Json("""{"from":"2024-11-03","to":"2024-11-03"}""") },
+            AsOf = "2024-11-05T00:00:00Z" };
+        var executor = new ReportExecutor(database, new SchemaCache(), timeProvider: new FrozenClock(Now));
+
+        var result = await executor.Query(def, state, Context, TestContext.Current.CancellationToken);
+
+        var row = Assert.Single(result.Rows);
+        Assert.Equal(1730613600L, row["start_seconds"]);
+        Assert.Equal(1730703600L, row["end_seconds"]);
+        Assert.Equal(1730764800L, row["as_of_seconds"]);
+        Assert.Equal("integer", row["storage"]);
+        Assert.Equal(25L, row["hours"]);
     }
 
     [Fact]
