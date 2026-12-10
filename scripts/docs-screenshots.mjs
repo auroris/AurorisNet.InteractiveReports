@@ -152,7 +152,7 @@ await page.locator("interactive-report .ir-popup").waitFor();
 
 // 3. Column header menu, opened on the Amount column.
 {
-    await page.locator("interactive-report .ir-th-button", { hasText: "Amount" }).first().click();
+    await page.locator("interactive-report button[aria-haspopup=menu]", { hasText: "Amount" }).first().click();
     await page.locator("interactive-report .ir-popup").waitFor();
     const box = await page.evaluate(() => {
         const root = document.querySelector("interactive-report").shadowRoot;

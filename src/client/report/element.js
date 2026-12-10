@@ -340,7 +340,7 @@ class ReportController {
         this.els.calendarWrap.hidden = true;
         this.els.pager.hidden = false;
         this.els.tablewrap.hidden = false;
-        this.els.table.replaceChildren();
+        unmountWithin(this, this.els.table);
         unmountWithin(this, this.els.pager);
         unmountWithin(this, this.els.chips);
         this.els.chips.hidden = true;
@@ -901,6 +901,7 @@ class ReportController {
         this.els.calendarWrap.hidden = !calendar;
         this.els.pager.hidden = calendar;
         if (calendar) {
+            unmountWithin(this, this.els.table);
             this.destroyChart();
             this.els.chartWrap.hidden = true;
             this.els.tablewrap.hidden = true;
@@ -919,7 +920,7 @@ class ReportController {
             renderGrid(this, this.els.table);
             return;
         }
-        this.els.table.replaceChildren();
+        unmountWithin(this, this.els.table);
         if (activeShapeLocation(this.doc, "chart")?.composable.type.toLowerCase() === "kpi") {
             this.destroyChart();
             renderKpiView(this, this.els.chartWrap);

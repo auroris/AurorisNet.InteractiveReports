@@ -130,7 +130,7 @@ test("a whitelisted report hides the chrome its features do not cover", async ()
     report.shadowRoot.querySelector("[part~=toolbar] > button[aria-haspopup=menu]").click();
 
     // The header menu only offers what survived: sorting.
-    const headerButton = report.shadowRoot.querySelector("th.ir-th-menu .ir-th-button");
+    const headerButton = report.shadowRoot.querySelector("th button[aria-haspopup=menu]");
     assert.equal(headerButton.getAttribute("aria-haspopup"), "menu");
     headerButton.click();
     assert.equal(headerButton.getAttribute("aria-expanded"), "true");
@@ -207,7 +207,7 @@ test("an empty whitelist yields a static grid: no toolbar chrome, inert headers"
     assert.equal(report.shadowRoot.querySelector("[part~=toolbar] > button[aria-haspopup=menu]").hidden, true, "no surviving entry → no Actions button");
     // Boolean, not the element: a DOM node in a failed assertion makes the
     // reporter serialize the whole happy-dom graph.
-    assert.equal(!report.shadowRoot.querySelector("th.ir-th-menu"), true, "headers stop advertising a menu");
+    assert.equal(!report.shadowRoot.querySelector("th:has(button[aria-haspopup=menu])"), true, "headers stop advertising a menu");
 
     report.remove();
 });

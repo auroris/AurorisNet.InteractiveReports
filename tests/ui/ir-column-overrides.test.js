@@ -1,3 +1,4 @@
+import { grid as gridStyles } from "../../src/client/.generated/styles.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Window } from "happy-dom";
@@ -113,13 +114,13 @@ test("the edit pencil leads every grid row and withholds itself on null keys", a
     const report = await mount();
 
     const headers = [...report.shadowRoot.querySelectorAll("thead th")];
-    assert.equal(headers[0].className, "ir-th-edit");
+    assert.equal(headers[0].className, gridStyles.editHeading);
     assert.equal(headers[0].textContent.trim(), "", "the edit header shows no text");
     assert.equal(headers[0].getAttribute("aria-label"), "Edit row");
 
     const rows = [...report.shadowRoot.querySelectorAll("tbody tr.ir-row")];
     const first = rows[0].children[0];
-    assert.equal(first.className, "ir-td-edit");
+    assert.equal(first.className, gridStyles.editCell);
     const anchor = first.querySelector("a.ir-cell-edit");
     assert.equal(anchor.getAttribute("href"), "/rows/41/edit", "the hidden ID builds the URL");
     assert.equal(anchor.getAttribute("aria-label"), "Edit row");
@@ -128,7 +129,7 @@ test("the edit pencil leads every grid row and withholds itself on null keys", a
     // The grand-total row carries the leading cell too, keeping the Fn label in
     // the first data column.
     const total = report.shadowRoot.querySelector("tr.ir-grand-total");
-    assert.equal(total.children[0].className, "ir-td-edit");
+    assert.equal(total.children[0].className, gridStyles.editCell);
     assert.equal(total.children[0].textContent.trim(), "");
     assert.match(total.children[1].textContent, /^Count:/);
 
@@ -170,11 +171,11 @@ test("hideLabel blanks the header cell but keeps the accessible and menu name", 
     const report = await mount();
 
     const notesTh = [...report.shadowRoot.querySelectorAll("thead th")].at(-1);
-    const button = notesTh.querySelector(".ir-th-button");
+    const button = notesTh.querySelector("button[aria-haspopup=menu]");
     assert.equal(button.textContent.trim(), "", "no visible header text");
     assert.equal(button.getAttribute("aria-label"), "Notes", "the real label stays the accessible name");
     assert.equal(
-        report.shadowRoot.querySelectorAll(".ir-sort-dir").length, 0,
+        report.shadowRoot.querySelectorAll(`.${gridStyles.sortDirection}`).length, 0,
         "the stale sort on the restricted column draws no indicator");
 
     report.remove();
@@ -184,7 +185,7 @@ test("restricted columns lose sort, filter, and break entries but gain the help 
     const report = await mount();
 
     const [, labelTh, notesTh] = [...report.shadowRoot.querySelectorAll("thead th")];
-    notesTh.querySelector(".ir-th-button").click();
+    notesTh.querySelector("button[aria-haspopup=menu]").click();
     const notesMenu = menuLabels(report);
     assert.equal(notesMenu.includes("Sort Ascending"), false);
     assert.equal(notesMenu.includes("Filter…"), false);
@@ -194,7 +195,7 @@ test("restricted columns lose sort, filter, and break entries but gain the help 
         report.shadowRoot.querySelector(".ir-popup .ir-menu-note").textContent,
         "Free-form notes.");
 
-    labelTh.querySelector(".ir-th-button").click();
+    labelTh.querySelector("button[aria-haspopup=menu]").click();
     const labelMenu = menuLabels(report);
     assert.equal(labelMenu.includes("Sort Ascending"), true);
     assert.equal(labelMenu.includes("Filter…"), true);

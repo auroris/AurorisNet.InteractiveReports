@@ -230,7 +230,7 @@ test("column settings write doc.formats and the grid renders mask, alignment, an
     requests.length = 0;
     const report = await mount("orders");
 
-    report.shadowRoot.querySelector("th.ir-th-menu .ir-th-button").click();
+    report.shadowRoot.querySelector("th button[aria-haspopup=menu]").click();
     clickMenuItem(report, "Column Settings");
     const dialog = report.shadowRoot.querySelector(".ir-dialog");
     assert.equal(!!dialog, true);
@@ -285,7 +285,7 @@ test("column settings configure a link renderer with hidden URL and visible text
     requests.length = 0;
     const report = await mount("links");
 
-    report.shadowRoot.querySelector("th.ir-th-menu .ir-th-button").click();
+    report.shadowRoot.querySelector("th button[aria-haspopup=menu]").click();
     clickMenuItem(report, "Column Settings");
     const dialog = report.shadowRoot.querySelector(".ir-dialog");
     const column = fieldControl(dialog, "Column");
@@ -314,7 +314,7 @@ test("column settings configure an image renderer", async () => {
     requests.length = 0;
     const report = await mount("images");
 
-    report.shadowRoot.querySelector("th.ir-th-menu .ir-th-button").click();
+    report.shadowRoot.querySelector("th button[aria-haspopup=menu]").click();
     clickMenuItem(report, "Column Settings");
     const dialog = report.shadowRoot.querySelector(".ir-dialog");
     const column = fieldControl(dialog, "Column");
@@ -379,9 +379,9 @@ test("restyling a grouped metric preserves its inherited mask without parent ren
     requests.length = 0;
     const report = await mount("grouped-metadata");
 
-    const metricHeader = [...report.shadowRoot.querySelectorAll("th.ir-th-menu")]
+    const metricHeader = [...report.shadowRoot.querySelectorAll("th:has(button[aria-haspopup=menu])")]
         .find(header => header.textContent.includes("Sales"));
-    metricHeader.querySelector(".ir-th-button").click();
+    metricHeader.querySelector("button[aria-haspopup=menu]").click();
     clickMenuItem(report, "Column Settings");
     const dialog = report.shadowRoot.querySelector(".ir-dialog");
     assert.equal(fieldControl(dialog, "Column").value, "ir2");
@@ -406,9 +406,9 @@ test("reapplying a generated-column rename keeps the override", async () => {
     const report = await mount("grouped-metadata");
 
     const openRename = () => {
-        const metricHeader = [...report.shadowRoot.querySelectorAll("th.ir-th-menu")]
+        const metricHeader = [...report.shadowRoot.querySelectorAll("th:has(button[aria-haspopup=menu])")]
             .find(header => header.textContent.includes("Sales"));
-        metricHeader.querySelector(".ir-th-button").click();
+        metricHeader.querySelector("button[aria-haspopup=menu]").click();
         clickMenuItem(report, "Rename");
         return report.shadowRoot.querySelector(".ir-dialog input");
     };
@@ -431,7 +431,7 @@ test("column settings reject component-reserved CSS classes without leaking stag
     requests.length = 0;
     const report = await mount("orders");
 
-    report.shadowRoot.querySelector("th.ir-th-menu .ir-th-button").click();
+    report.shadowRoot.querySelector("th button[aria-haspopup=menu]").click();
     clickMenuItem(report, "Column Settings");
     const dialog = report.shadowRoot.querySelector(".ir-dialog");
 
@@ -508,7 +508,7 @@ test("the preset list copies a format code into the mask box and tracks hand-wri
     requests.length = 0;
     const report = await mount("orders");
 
-    report.shadowRoot.querySelector("th.ir-th-menu .ir-th-button").click();
+    report.shadowRoot.querySelector("th button[aria-haspopup=menu]").click();
     clickMenuItem(report, "Column Settings");
     const dialog = report.shadowRoot.querySelector(".ir-dialog");
     const maskInp = fieldControl(dialog, "Format Mask");

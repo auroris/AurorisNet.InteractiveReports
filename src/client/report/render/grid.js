@@ -1,11 +1,13 @@
 // Grid renderer: builds headers with sort indicators and column menus, data rows with control-break
 // groups, per-group aggregates, highlights, and grand totals. It reads controller state but performs no fetching.
 
-import { el } from "../../core/dom.js";
+import { Fragment, h } from "preact";
+import { grid as styles } from "../../.generated/styles.js";
+import { mount, unmountWithin } from "../../core/preact-mount.js";
 import { translate } from "../../core/localization.js";
 import { columnSortable, headerLabelHidden, labelOf } from "../schema.js";
 import { tableContext } from "../table.js";
-import { composableLocations, normalizedHighlightRules, sameColumn } from "../state.js";
+import { composableLocations, normalizedHighlightRules } from "../state.js";
 import { formatAgg, formatInteger, fnLabel, hasFraction, parseReportNumber, FN_ORDER } from "./format.js";
 import { formatForColumn, renderColumnValue, renderTextValue } from "./column-renderers.js";
 import { activeEditLink, renderEditCell } from "./edit-link.js";
@@ -25,7 +27,7 @@ import { presentColumn } from "../embedding.js";
  */
 export function renderGrid(w, table) {
     const result = w.lastResult && { ...w.lastResult, columns: w.lastResult.columns.map(column => presentColumn(w, column)) };
-    if (!result) { table.replaceChildren(); return; }
+    if (!result) { unmountWithin(w, table); return; }
     const ctx = tableContext(w);
     const mode = ctx.mode;
     // The definition's edit pencil leads every grid row. One synthetic cell in front of the
@@ -43,10 +45,14 @@ export function renderGrid(w, table) {
 
     // Per-column display settings from the doc's formats map. Styles go inline on the cells;
     // highlights are applied later and deliberately win over them.
-    const formatFor = col => formatForColumn(w, col);
-    const classesFor = (col, ...builtIn) => [...builtIn, ...columnClasses(formatFor(col)?.classes)]
-        .filter(Boolean).join(" ") || undefined;
-    const alignStyle = col => alignmentStyle(formatFor(col));
+    const formats = new Map(result.columns.map(col => [col.name, formatForColumn(w, col)]));
+    const columnSettings = columns.map(col => {
+        const format = formats.get(col.name);
+        const classes = [col.type === "number" ? "ir-num" : "", ...columnClasses(format?.classes)].filter(Boolean).join(" ");
+        return { col, format: format ?? {}, classes, align: alignmentStyle(format),
+            cellClasses: [classes, col.type === "date" ? styles.date : ""].filter(Boolean).join(" "),
+            cellStyle: format ? presentationStyle(format) : undefined };
+    });
 
     // Protocol contract: labels resolve client-side: the active table's universe already
     // layered its own labels over source labels and rebuilt synthetic metric captions, so the
@@ -62,43 +68,20 @@ export function renderGrid(w, table) {
         .filter(s => columnSortable(w, s.col));
     const sortOrd = new Map(activeSorts.map((s, i) => [s.col.toLowerCase(), { dir: s.dir ?? "asc", ord: i + 1 }]));
     const menuAvailable = headerMenuAvailable(w, mode);
-    const headRow = el("tr", {});
-    if (editLink)
-        headRow.append(el("th", { class: "ir-th-edit", scope: "col", "aria-label": editLink.label ?? translate(w, "grid.edit") }));
-    for (const col of columns) {
-        const interactive = menuAvailable;
+    const headers = columnSettings.map(({ col, classes, align }) => {
         const s = sortOrd.get(col.name.toLowerCase());
-        // HideLabel: no visible header text, accessible name preserved on the interactive
-        // element (menus and dialogs keep showing the real label).
         const hideLabel = headerLabelHidden(w, col.name);
-        const inner = el("span", { class: "ir-th-inner" }, hideLabel ? null : displayLabel(col));
-        if (s) {
-            inner.append(el("span", { class: "ir-sort-dir", "aria-hidden": "true" }, s.dir === "desc" ? "▼" : "▲"));
-            if (activeSorts.length > 1)
-                inner.append(el("span", { class: "ir-sort-ord", "aria-hidden": "true" }, String(s.ord)));
-        }
-        const th = el("th", {
-            class: classesFor(col, col.type === "number" ? "ir-num" : "", interactive ? "ir-th-menu" : ""),
-            scope: "col",
-            style: alignStyle(col),
-            "aria-sort": s ? (s.dir === "desc" ? "descending" : "ascending") : undefined,
-            "aria-label": hideLabel && !interactive ? displayLabel(col) : undefined,
-        });
-        if (interactive) {
-            const button = el("button", {
-                type: "button",
-                class: "ir-th-button",
-                "aria-haspopup": "menu",
-                "aria-expanded": "false",
-                "aria-label": hideLabel ? displayLabel(col) : undefined,
-                onclick: () => openHeaderMenu(w, col.name, button),
-            }, inner);
-            th.append(button);
-        } else {
-            th.append(inner);
-        }
-        headRow.append(th);
-    }
+        const label = displayLabel(col);
+        const inner = h("span", { class: styles.heading },
+            hideLabel ? null : label,
+            s && h("span", { class: styles.sortDirection, "aria-hidden": "true" }, s.dir === "desc" ? "▼" : "▲"),
+            s && activeSorts.length > 1 && h("span", { class: styles.sortOrder, "aria-hidden": "true" }, s.ord));
+        return h("th", { key: col.name, class: [classes, menuAvailable ? styles.menu : ""].filter(Boolean).join(" ") || undefined,
+            scope: "col", style: align, "aria-sort": s ? (s.dir === "desc" ? "descending" : "ascending") : undefined,
+            "aria-label": hideLabel && !menuAvailable ? label : undefined },
+            menuAvailable ? h("button", { type: "button", class: styles.headerButton, "aria-haspopup": "menu", "aria-expanded": "false",
+                "aria-label": hideLabel ? label : undefined, onClick: event => openHeaderMenu(w, col.name, event.currentTarget) }, inner) : inner);
+    });
 
     // Body: data rows with break groups, per-group aggregate rows, highlights.
     const keyOf = source => JSON.stringify(breaks.map(b => source[b] ?? null));
@@ -119,7 +102,7 @@ export function renderGrid(w, table) {
         if (value === null || value === undefined) return translate(w, "grid.blank");
         const col = breakColumns.get(name);
         return col
-            ? renderTextValue(w, row, col, decimalCols.has(name), formatFor(col))
+            ? renderTextValue(w, row, col, decimalCols.has(name), formats.get(name) ?? {})
             : String(value);
     };
 
@@ -138,39 +121,26 @@ export function renderGrid(w, table) {
         { order, style: entry.rule?.style ?? {} },
     ]));
     const hitsByRow = new Map();
-    for (const h of result.highlights ?? []) {
-        if (!hitsByRow.has(h.row)) hitsByRow.set(h.row, []);
-        hitsByRow.get(h.row).push(h);
+    for (const hit of result.highlights ?? []) {
+        const rule = highlightById.get(String(hit.id ?? "").toLowerCase());
+        if (!rule) continue;
+        if (!hitsByRow.has(hit.row)) hitsByRow.set(hit.row, []);
+        hitsByRow.get(hit.row).push({ hit, rule });
     }
 
-    const aggRows = (aggregates, cls) => {
-        const rows = [];
-        const fns = FN_ORDER.filter(fn => Object.values(aggregates ?? {}).some(byFn => fn in byFn));
-        for (const fn of fns) {
-            const tr = el("tr", { class: cls });
-            if (editLink) tr.append(el("td", { class: "ir-td-edit" }));
-            columns.forEach((col, idx) => {
+    const aggRows = (aggregates, cls) => FN_ORDER
+        .filter(fn => Object.values(aggregates ?? {}).some(byFn => fn in byFn))
+        .map(fn => h("tr", { class: cls },
+            editLink && h("td", { class: styles.editCell }),
+            columnSettings.map(({ col, classes, align, format }, idx) => {
                 const has = aggregates[col.name] && fn in aggregates[col.name];
-                const fmt = formatFor(col);
                 const isCount = fn === "count" || fn === "countDistinct";
-                const aggregateType = isCount || fn === "sum" || fn === "avg" || fn === "median" ? "number" : col.type;
-                const aggregateMask = isCount ? null : fmt?.mask;
-                const td = el("td", {
-                    class: classesFor(col, col.type === "number" ? "ir-num" : ""),
-                    style: alignStyle(col),
-                });
-                if (idx === 0) {
-                    td.append(el("span", { class: "ir-agg-fn" }, `${fnLabel(w, fn)}:`));
-                    if (has) td.append(" ", formatAgg(aggregates[col.name][fn], aggregateType, aggregateMask, w));
-                } else if (has) {
-                    td.textContent = formatAgg(aggregates[col.name][fn], aggregateType, aggregateMask, w);
-                }
-                tr.append(td);
-            });
-            rows.push(tr);
-        }
-        return rows;
-    };
+                const type = isCount || fn === "sum" || fn === "avg" || fn === "median" ? "number" : col.type;
+                const text = has ? formatAgg(aggregates[col.name][fn], type, isCount ? null : format.mask, w) : "";
+                return h("td", { key: col.name, class: classes || undefined, style: align },
+                    idx === 0 && h("span", { class: styles.aggregateFunction }, `${fnLabel(w, fn)}:`),
+                    idx === 0 && has ? " " : null, text);
+            })));
 
     const bodyRows = [];
     let currentKey = null;
@@ -190,51 +160,39 @@ export function renderGrid(w, table) {
                     const columnLabel = tableColumnByName.get(b.toLowerCase())?.label ?? labelOf(w, b);
                     return `${columnLabel}: ${breakText(row, b)}`;
                 }).join("  ·  ");
-                bodyRows.push(el("tr", { class: "ir-break-header" },
-                    el("td", { colSpan: Math.max(columns.length, 1) + cellOffset },
-                        el("span", {}, label),
-                        bt ? el("span", { class: "ir-break-count" }, translate(w,
+                bodyRows.push(h("tr", { class: "ir-break-header" },
+                    h("td", { colSpan: Math.max(columns.length, 1) + cellOffset },
+                        h("span", {}, label),
+                        bt ? h("span", { class: styles.breakCount }, translate(w,
                             parseReportNumber(bt.rows)?.eq(1) ? "break.oneRow" : "break.rows",
                             { count: formatInteger(bt.rows, w) })) : null)));
                 currentKey = key;
             }
         }
-        const tr = el("tr", { class: "ir-row" });
-        if (editLink) tr.append(el("td", { class: "ir-td-edit" }, renderEditCell(editLink, row, w)));
-        for (const col of columns) {
-            const fmt = formatFor(col);
-            const cls = classesFor(
-                col,
-                col.type === "number" ? "ir-num" : "",
-                col.type === "date" ? "ir-date" : "");
-            tr.append(el("td", { class: cls, style: presentationStyle(fmt) },
-                renderColumnValue(w, row, col, decimalCols.has(col.name), fmt, true)));
-        }
-        const orderedHits = (hitsByRow.get(r) ?? [])
-            .flatMap(hit => {
-                const rule = highlightById.get(String(hit.id ?? "").toLowerCase());
-                return rule ? [{ hit, rule }] : [];
-            })
-            .sort((left, right) => Number(!!left.hit.col) - Number(!!right.hit.col)
-                || left.rule.order - right.rule.order);
-        for (const { hit, rule } of orderedHits) {
-            const style = rule.style;
-            if (!hit.col) {
-                // On the cells, not the tr: a column format's inline background would beat a
-                // tr-level style, and highlights deliberately win.
-                for (const cell of tr.children) {
-                    if (style.bg) cell.style.backgroundColor = style.bg;
-                    if (style.fg) cell.style.color = style.fg;
-                }
-            } else {
-                const idx = columns.findIndex(c => sameColumn(c.name, hit.col));
-                if (idx >= 0) {
-                    if (style.bg) tr.children[idx + cellOffset].style.backgroundColor = style.bg;
-                    if (style.fg) tr.children[idx + cellOffset].style.color = style.fg;
-                }
+        if (!columns.length) continue;
+        // Row highlights override column presentation; cell highlights then override the row.
+        const hits = hitsByRow.get(r);
+        let rowStyle;
+        const cellStyles = hits ? new Map() : null;
+        if (hits) {
+            hits.sort((left, right) => left.rule.order - right.rule.order);
+            for (const { hit, rule } of hits) {
+                const name = hit.col?.toLowerCase();
+                const style = name ? cellStyles.get(name) ?? {} : rowStyle ?? {};
+                if (rule.style.bg) style.backgroundColor = rule.style.bg;
+                if (rule.style.fg) style.color = rule.style.fg;
+                if (name) cellStyles.set(name, style);
+                else rowStyle = style;
             }
         }
-        if (columns.length) bodyRows.push(tr);
+        bodyRows.push(h("tr", { key: r, class: "ir-row" },
+            editLink && valueCell(null, styles.editCell, rowStyle, renderEditCell(editLink, row, w)),
+            columnSettings.map(({ col, format, cellClasses, cellStyle }) => {
+                const highlight = cellStyles?.get(col.name.toLowerCase());
+                const style = rowStyle || highlight ? { ...cellStyle, ...rowStyle, ...highlight } : cellStyle;
+                return valueCell(col.name, cellClasses, style,
+                    renderColumnValue(w, row, col, decimalCols.has(col.name), format));
+            })));
     }
     if (!result.breakContinues) closeGroup();
 
@@ -249,8 +207,21 @@ export function renderGrid(w, table) {
         bodyRows.push(...aggRows(result.aggregates, "ir-grand-total"));
 
     if (!result.rows.length)
-        bodyRows.push(el("tr", { class: "ir-empty" },
-            el("td", { colSpan: Math.max(columns.length, 1) + cellOffset }, w.host?.getAttribute("empty-message") ?? translate(w, "grid.noData"))));
+        bodyRows.push(h("tr", { class: styles.empty },
+            h("td", { colSpan: Math.max(columns.length, 1) + cellOffset }, w.host?.getAttribute("empty-message") ?? translate(w, "grid.noData"))));
 
-    table.replaceChildren(el("thead", {}, headRow), el("tbody", {}, ...bodyRows));
+    mount(w, table, h(Fragment, {},
+        h("thead", {}, h("tr", {}, editLink && h("th", { class: styles.editHeading, scope: "col",
+            "aria-label": editLink.label ?? translate(w, "grid.edit") }), headers)),
+        h("tbody", { class: styles.body }, bodyRows)));
+}
+
+/** Hands a detached renderer node its own cell. Text cells stay entirely under Preact ownership. */
+function valueCell(name, classes, style, value) {
+    const props = { key: name === null ? "edit-text" : "text:" + name, class: classes || undefined, style };
+    if (typeof value === "string") return h("td", props, value);
+    // A change of content kind replaces the cell, including children owned by the renderer.
+    props.key = name === null ? "edit-node" : "node:" + name;
+    props.ref = cell => { if (cell) cell.replaceChildren(value); };
+    return h("td", props);
 }

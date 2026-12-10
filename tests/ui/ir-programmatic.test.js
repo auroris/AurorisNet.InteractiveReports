@@ -244,7 +244,7 @@ test("client control overrides win over server suggestions and global disabled i
         "a client can expose a control the server did not suggest");
 
     const queriesBeforeLov = requests.filter(request => request.url.endsWith("/query")).length;
-    report.shadowRoot.querySelector("th.ir-th-menu .ir-th-button").click();
+    report.shadowRoot.querySelector("th button[aria-haspopup=menu]").click();
     [...report.shadowRoot.querySelectorAll(".ir-menu-item")]
         .find(item => item.textContent.includes("Filter by Value"))
         .click();

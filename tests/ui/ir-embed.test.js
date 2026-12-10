@@ -350,7 +350,7 @@ test("labels resolve client-side: default report seeds them, rename overrides, c
         for (let attempt = 0; attempt < 40 && !condition(); attempt++)
             await new Promise(resolve => setTimeout(resolve, 5));
     };
-    const headerText = () => report.shadowRoot.querySelector("th.ir-th-menu")?.textContent.trim();
+    const headerText = () => report.shadowRoot.querySelector("th:has(button[aria-haspopup=menu])")?.textContent.trim();
 
     // The server sent neutral column metadata (label "ID"); the friendly name
     // arrived only inside defaultState.labels and is applied by the client.
@@ -358,7 +358,7 @@ test("labels resolve client-side: default report seeds them, rename overrides, c
     assert.equal(headerText(), "Ident", "the default report's labels should drive the header");
 
     const rename = async value => {
-        report.shadowRoot.querySelector("th.ir-th-menu .ir-th-button").click();
+        report.shadowRoot.querySelector("th button[aria-haspopup=menu]").click();
         [...report.shadowRoot.querySelectorAll(".ir-menu-item")]
             .find(item => item.textContent.includes("Rename"))
             .click();

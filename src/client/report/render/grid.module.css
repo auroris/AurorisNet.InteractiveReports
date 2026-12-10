@@ -1,0 +1,49 @@
+:global(.ir-table) th.menu { padding: 0; }
+.headerButton {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    padding: 7px 12px;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-weight: inherit;
+    text-align: inherit;
+    white-space: inherit;
+    cursor: pointer;
+}
+.headerButton:hover { background: var(--ir-th-hover); color: var(--ir-accent); }
+.headerButton:focus-visible { outline: 2px solid var(--ir-accent); outline-offset: -2px; }
+.heading { display: inline-flex; align-items: center; gap: 4px; }
+:global(.ir-table) th:global(.ir-num) .headerButton { justify-content: flex-end; }
+:global(.ir-table) th:global(.ir-num) .heading { justify-content: flex-end; }
+.sortDirection { color: var(--ir-accent); font-size: 8px; }
+.sortOrder { color: var(--ir-text-muted); font-size: 9px; vertical-align: super; }
+:global(.ir-table) td.date { font-variant-numeric: tabular-nums; }
+.body tr:global(.ir-row):hover td { background-color: var(--ir-row-hover); }
+/* The definition's edit link occupies a narrow leading column and uses an icon-only anchor. */
+:global(.ir-table) th.editHeading,
+:global(.ir-table) td.editCell {
+    box-sizing: border-box;
+    width: 32px;
+    min-width: 32px;
+    max-width: 32px;
+}
+:global(.ir-table) td.editCell { text-align: center; padding: 5px 6px; }
+.body tr:global(.ir-break-header) td {
+    background: var(--ir-break-bg);
+    border-top: 1px solid var(--ir-break-border);
+    font-weight: 600;
+    color: var(--ir-break-text);
+}
+.breakCount { float: right; font-weight: 400; color: var(--ir-text-muted); font-size: 12px; }
+
+.body tr:global(.ir-break-total) td { background: var(--ir-break-total-bg); color: var(--ir-break-total-text); font-style: italic; }
+.body tr:global(.ir-grand-total) td {
+    background: var(--ir-grand-total-bg);
+    border-top: 2px solid var(--ir-grand-total-border);
+    font-weight: 600;
+}
+.aggregateFunction { font-style: normal; font-weight: 600; font-size: 12px; color: var(--ir-text-muted); }
+.body tr.empty td { text-align: center; color: var(--ir-text-muted); padding: 26px; }

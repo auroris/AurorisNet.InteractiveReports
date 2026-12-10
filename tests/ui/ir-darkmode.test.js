@@ -85,14 +85,15 @@ test("ir.css component elements use theme variables instead of hardcoded light c
 
     // Table rows and headers
     assert.match(irCss, /\.ir-table th\s*\{[^}]*color:\s*var\(--ir-table-th-color\);/);
-    assert.match(irCss, /\.ir-th-button:hover\s*\{[^}]*background:\s*var\(--ir-th-hover\);/);
+    const gridCss = fs.readFileSync(path.resolve("src/client/report/render/grid.module.css"), "utf8");
+    assert.match(gridCss, /\.headerButton:hover\s*\{[^}]*background:\s*var\(--ir-th-hover\);/);
     assert.match(irCss, /\.ir-table td\s*\{[^}]*border-bottom:\s*1px solid var\(--ir-row-border\);/);
-    assert.match(irCss, /\.ir-table tr\.ir-row:hover td\s*\{\s*background-color:\s*var\(--ir-row-hover\);/);
+    assert.match(gridCss, /\.body tr:global\(\.ir-row\):hover td\s*\{\s*background-color:\s*var\(--ir-row-hover\);/);
 
     // Break headings and totals
-    assert.match(irCss, /\.ir-table tr\.ir-break-header td\s*\{[^}]*background:\s*var\(--ir-break-bg\);/);
-    assert.match(irCss, /\.ir-table tr\.ir-break-total td\s*\{[^}]*background:\s*var\(--ir-break-total-bg\);/);
-    assert.match(irCss, /\.ir-table tr\.ir-grand-total td\s*\{[^}]*background:\s*var\(--ir-grand-total-bg\);/);
+    assert.match(gridCss, /\.body tr:global\(\.ir-break-header\) td\s*\{[^}]*background:\s*var\(--ir-break-bg\);/);
+    assert.match(gridCss, /\.body tr:global\(\.ir-break-total\) td\s*\{[^}]*background:\s*var\(--ir-break-total-bg\);/);
+    assert.match(gridCss, /\.body tr:global\(\.ir-grand-total\) td\s*\{[^}]*background:\s*var\(--ir-grand-total-bg\);/);
 
     // Popups and dialogs
     assert.match(irCss, /\.ir-popup\s*\{[^}]*border:\s*1px solid var\(--ir-popup-border\);/);

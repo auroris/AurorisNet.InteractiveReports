@@ -32,6 +32,14 @@ Object.assign(globalThis, {
 });
 
 const digits = value => value.replace(/\D/g, "");
+
+/** Mount grid fixtures inside the same shadow boundary as the report element. */
+function gridTable() {
+    const table = document.createElement("table");
+    document.createElement("div").attachShadow({ mode: "open" }).append(table);
+    return table;
+}
+
 test("exact numeric strings format without an IEEE-754 conversion", () => {
     assert.equal(parseReportNumber("9.007199254740993e15").toFixed(0), "9007199254740993");
     assert.equal(formatValue("9007199254740993", "number"), "9007199254740993");
@@ -89,6 +97,45 @@ test("link text composes the source column's ordinary formatter", () => {
     assert.equal(rendered.textContent, "9007199254740993.13");
 });
 
+test("grid patches renderer nodes and scalar cells without stale links, highlights or menu headings", () => {
+    const cols = [{ name: "NAME", label: "Name", type: "text" }, { name: "ID", label: "ID", type: "number" }];
+    const events = [];
+    const w = { schema: { features: reportControlNames, columns: cols, editLink: { mode: "event", urlTemplate: "/edit/{ID}" } },
+        doc: reportState({ sorts: [{ col: "NAME", dir: "desc" }],
+            formats: { NAME: { displayAs: "link", urlColumn: "URL" } },
+            highlights: [{ id: "active", scope: "row", enabled: true, style: { bg: "#aabbcc" } }] }),
+        lastResult: { columns: cols, rows: [{ NAME: "First", ID: 8, URL: "/first" }], highlights: [{ row: 0, id: "active" }] },
+        dispatchEvent: event => { events.push(event); return true; } };
+    const table = gridTable();
+    renderGrid(w, table);
+    const row = table.querySelector("tbody tr");
+    const header = table.querySelector('th[aria-sort="descending"]');
+    const firstLink = row.querySelector("a");
+    assert.equal(firstLink.getAttribute("href"), "/first");
+    assert.equal(row.children[0].style.backgroundColor, "#aabbcc");
+    row.querySelector("button").click();
+    assert.equal(events[0].detail.row.ID, 8);
+
+    w.lastResult.rows = [{ NAME: "Second", ID: null, URL: "javascript:ignored" }];
+    w.lastResult.highlights = [];
+    sourceComposableOf(w.doc, "sort").sorts = [{ col: "ID", dir: "asc" }];
+    renderGrid(w, table);
+    assert.equal(table.querySelector("tbody tr"), row);
+    assert.equal(firstLink.parentElement?.closest("table"), null);
+    assert.equal(row.querySelector("a, button"), null);
+    assert.equal(row.children[1].textContent, "Second");
+    assert.equal(row.children[1].style.backgroundColor, "");
+    assert.equal(header.hasAttribute("aria-sort"), false);
+    assert.match(table.querySelector('th[aria-sort="ascending"]').textContent, /ID/);
+
+    w.lastResult.rows = [{ NAME: "Third", ID: 9, URL: "/third" }];
+    renderGrid(w, table);
+    assert.equal(row.children[1].textContent, "Third");
+    assert.equal(row.querySelector("a").getAttribute("href"), "/third");
+    row.querySelector("button").click();
+    assert.equal(events.at(-1).detail.row.ID, 9);
+});
+
 test("computed, group, and pivot values all use the normal mask path", () => {
     const source = reportState({ formats: { AMOUNT: { mask: "0.00" } } });
     const w = {
@@ -112,7 +159,7 @@ test("computed, group, and pivot values all use the normal mask path", () => {
             ],
         },
     };
-    const table = document.createElement("table");
+    const table = gridTable();
     renderGrid(w, table);
     // The metric column inherits the source column's mask through formatSource.
     assert.equal(table.querySelector("tbody tr").children[1].textContent, "9007199254740993.13");
@@ -248,7 +295,7 @@ test("presentation formats compose through intermediate table ancestry", () => {
         },
         schema: { features: [...reportControlNames], columns: [{ name: "AMOUNT", label: "Amount", type: "number" }] },
     };
-    const table = document.createElement("table");
+    const table = gridTable();
 
     renderGrid(w, table);
 
@@ -630,7 +677,7 @@ test("control breaks own their columns and defer subtotal and grand total to log
             highlights: [],
         },
     };
-    const table = document.createElement("table");
+    const table = gridTable();
 
     renderGrid(w, table);
 
@@ -693,7 +740,7 @@ test("highlight rendering normalizes precedence and excludes disabled rules", ()
                 highlights: structuredClone(hitOrder),
             },
         };
-        const table = document.createElement("table");
+        const table = gridTable();
 
         renderGrid(w, table);
 

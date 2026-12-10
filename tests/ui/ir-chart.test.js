@@ -145,6 +145,7 @@ test("chart view renders behind the dialog with an accessible data table, and gr
     await until(() => report.shadowRoot.querySelector("tbody tr"), "the hydrated initial grid");
 
     const root = report.shadowRoot;
+    const gridTable = root.querySelector("[part~=table]");
     assert.ok(root.querySelector('button[data-mode="chart"]'), "the toolbar should offer a Chart view");
 
     // Open the chart dialog from the Actions menu.
@@ -177,6 +178,7 @@ test("chart view renders behind the dialog with an accessible data table, and gr
     assert.match(canvas.getAttribute("aria-label"), /Pie chart of Count by Status/);
     assert.equal(root.querySelector(".ir-tablewrap:not(.ir-chart-data .ir-tablewrap)").hidden, true);
 
+    assert.equal(gridTable.childElementCount, 0, "switching to the chart releases the grid tree");
     const dataTable = root.querySelector(".ir-chart-table");
     assert.ok(dataTable, "the View chart data table should exist");
     assert.deepEqual(
@@ -199,7 +201,8 @@ test("chart view renders behind the dialog with an accessible data table, and gr
     assert.ok(chartStageOf(JSON.parse(requests.at(-1).body)), "the chart table remains in the document");
     await until(() => root.querySelector(".ir-chartwrap").hidden, "the chart region to hide");
     assert.equal(root.querySelector(".ir-chartwrap").children.length, 0, "chart content should be disposed");
-    assert.ok(root.querySelector(".ir-table tbody tr"), "grid rows should render again");
+    assert.equal(root.querySelector("[part~=table]"), gridTable);
+    assert.ok(gridTable.querySelector("tbody tr"), "grid rows should render again");
 
     // Reopening the saved chart restores its gallery selection and fields.
     root.querySelector('button[data-mode="chart"]').click();
