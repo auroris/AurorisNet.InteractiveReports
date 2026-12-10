@@ -23,8 +23,9 @@
             tables: {
                 base: { from: "definition", composables: [] },
                 summary: { from: "base", composables: [
-                    { kind: "group", by: ["STATUS"], values: [{ id: "ir1", col: "ORDER_ID", fn: "count" }] },
-                    { kind: "labels", labels: { ir1: "Orders" } }
+                    { kind: "group", by: ["STATUS"], values: [{ id: "ir1", col: "AMOUNT", fn: "sum" }] },
+                    { kind: "labels", labels: { ir1: "Total amount" } },
+                    { kind: "formats", formats: { ir1: { mask: "currency:CAD" } } }
                 ] }
             }
         };
