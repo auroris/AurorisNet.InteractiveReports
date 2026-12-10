@@ -68,6 +68,36 @@ test("preview and Apply allocate the same table and replace an edited visualizat
     assert.deepEqual(source.tables[id].composables[1].labels, { DATE: "Event date" });
 });
 
+test("converting a customized chart to a calendar keeps supported owner settings and the correct field location", () => {
+    const doc = reportState({}, original);
+    const nodes = doc.tables.chart.composables;
+    nodes.unshift({ kind: "select", columns: ["DATE", "ir7"] }, { kind: "sort", sorts: [{ col: "DATE" }] },
+        { kind: "labels", labels: { DATE: "Starts", ir7: "Revenue" } });
+    nodes.push({ kind: "break", breaks: ["DATE"] }, { kind: "aggregate", aggregates: [{ col: "ir7", fn: "sum" }] },
+        { kind: "highlight", highlights: [] }, { kind: "formats", formats: { DATE: { mask: "YYYY" } } },
+        { kind: "filter", filters: [{ expr: "DATE IS NOT NULL" }] });
+    doc.tables.base.composables.push({ kind: "sort", sorts: [{ col: "TITLE", dir: "asc" }] });
+    const draft = { ...draftFrom("chart", original, columns), type: "calendar", start: "DATE", title: "TITLE" };
+    const location = writeView(doc, draft, { location: { tableId: "chart", composableIndex: 3, composable: original } }, columns);
+    assert.deepEqual(doc.tables.chart.composables.map(node => node.kind), ["labels", "calendar", "formats", "filter"]);
+    assert.deepEqual(doc.tables.chart.composables[0].labels, { DATE: "Starts" });
+    assert.equal(location.composableIndex, 1);
+    assert.deepEqual(doc.tables.base.composables.at(-1).sorts, [{ col: "TITLE", dir: "asc" }]);
+});
+
+test("converting a calendar to a chart removes rules that refer to fields the chart no longer exports", () => {
+    const calendar = { kind: "calendar", start: "DATE", title: "TITLE" };
+    const doc = reportState({}, calendar, { filters: [{ expr: "AMOUNT > 0" }, { expr: "TITLE IS NOT NULL" }],
+        computed: [{ id: "ir6", expr: "AMOUNT * 2" }] });
+    const table = doc.tables.calendar;
+    doc.tables.child = { from: "calendar", composables: [{ kind: "labels", labels: { TITLE: "Category", ir6: "Double" } }] };
+    const draft = { ...draftFrom("calendar", calendar, columns), type: "line", label: "TITLE" };
+    writeView(doc, draft, { location: { tableId: "calendar", composableIndex: 0, composable: calendar } }, columns);
+    assert.deepEqual(table.composables.find(node => node.kind === "filter").filters, [{ expr: "TITLE IS NOT NULL" }]);
+    assert.deepEqual(table.composables.find(node => node.kind === "compute").computed, []);
+    assert.deepEqual(doc.tables.child.composables[0].labels, { TITLE: "Category" });
+});
+
 test("editing the first metric cannot claim an unchanged trailing metric's id or presentation", () => {
     const shape = { ...original, values: [{ id: "ir7", col: "AMOUNT", fn: "sum" }, { id: "ir9", col: "AMOUNT", fn: "avg" }] };
     const doc = reportState({}, shape, { labels: { ir7: "Revenue", ir9: "Average" },

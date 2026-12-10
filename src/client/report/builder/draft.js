@@ -1,4 +1,4 @@
-import { assignShapeMetricIds, createView, pruneRetiredChartOutputs, pruneRetiredMetrics, replaceComposable, sameColumn } from "../state.js";
+import { assignShapeMetricIds, createView, pruneRetiredChartOutputs, replaceComposable, sameColumn } from "../state.js";
 
 /** Restores the editable fields using the source schema's spelling for native option values. */
 export function draftFrom(mode, shape, columns) {
@@ -102,10 +102,15 @@ export function writeView(doc, draft, target, columns) {
     const location = target.location ? replaceComposable(doc, target.location, shape)
         : createView(doc, shape.kind, shape, target.baseTableId);
     doc.activeTable = location.tableId;
-    if (previous?.kind.trim().toLowerCase() === "chart") {
-        if (shape.kind === "calendar") pruneRetiredMetrics(doc, location.tableId, previous.values.map(metric => metric.id));
-        else pruneRetiredChartOutputs(doc, location.tableId, previous, shape);
+    if (previous && (previous.kind.trim().toLowerCase() === "chart" || shape.kind === "chart")) {
+        if (shape.kind === "calendar") {
+            location.table.composables = location.table.composables.filter(node =>
+                !["select", "sort", "break", "aggregate", "highlight"].includes(node.kind.trim().toLowerCase()));
+            location.composableIndex = location.table.composables.indexOf(location.composable);
+        }
+        pruneRetiredChartOutputs(doc, location.tableId, previous, shape, columns);
     }
+    return location;
 }
 
 /** Matches errors to the exact edited table and composable; a metric-level failure applies to its column and function. */

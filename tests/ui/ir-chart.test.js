@@ -137,6 +137,34 @@ async function chooseType(dialog, name) {
     await tick();
 }
 
+test("removing a chart releases every resize observer after overlapping presentation updates", async t => {
+    const observed = new Set();
+    const previousResize = globalThis.ResizeObserver, previousMutation = globalThis.MutationObserver;
+    globalThis.ResizeObserver = class {
+        observe() { observed.add(this); }
+        disconnect() { observed.delete(this); }
+    };
+    globalThis.MutationObserver = window.MutationObserver;
+    t.after(() => { globalThis.ResizeObserver = previousResize; globalThis.MutationObserver = previousMutation; });
+    t.mock.method(window.HTMLCanvasElement.prototype, "getContext", function () {
+        return new Proxy({ canvas: this, measureText: () => ({ width: 10 }) }, {
+            get: (target, key) => key in target ? target[key] : () => {},
+        });
+    });
+    const report = document.createElement("interactive-report");
+    report.setAttribute("report", "orders");
+    report.setAttribute("api-base", "/api");
+    report.initialDocument = reportState({}, { kind: "chart", type: "bar", label: "STATUS", values: [{ id: "ir1", fn: "count" }] });
+    document.body.append(report);
+    t.after(() => report.remove());
+    await until(() => observed.size > 0, "chart observation");
+    report.setAttribute("report-title", "First title");
+    report.setAttribute("report-title", "Second title");
+    await tick();
+    report.remove();
+    assert.equal(observed.size, 0);
+});
+
 test("chart view renders behind the dialog with an accessible data table, and grid returns intact", async () => {
     const report = document.createElement("interactive-report");
     report.setAttribute("report", "orders");

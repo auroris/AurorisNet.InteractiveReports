@@ -109,7 +109,7 @@ export function columnSettingsDialog(w, initialCol) {
     // Resolves terminal column types before falling back to the definition-input schema.
     const columnType = name => byName.get(name)?.type ?? typeOf(w, name);
     const originallyVisible = visibleTableColumnNames(ctx, w);
-    const canHide = featureEnabled(w, "columns");
+    const canHide = ctx.mode !== "calendar" && featureEnabled(w, "columns");
     // Reads the active table's owner-local format map from a particular document snapshot.
     const formatsOf = d => ctx.node(d, "formats")?.formats ?? {};
     const staged = new Map();

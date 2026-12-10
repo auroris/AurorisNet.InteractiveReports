@@ -435,7 +435,6 @@ class ReportController {
             const requestedSaved = this.requestedSavedReportId?.trim();
             const initial = this._initialDocument == null ? null : copyReportDocument(this._initialDocument);
             const size = pageSize(this.host.getAttribute("initial-page-size"));
-            let requestedUnavailable = false;
             const loadRequested = async () => {
                 if (!requestedSaved && initial) {
                     if (size != null) initial.page = { ...initial.page, index: 1, size };
@@ -450,8 +449,8 @@ class ReportController {
                     // the default with a warning, as the in-widget saved-report path does,
                     // instead of leaving an empty shell with nothing to recover from.
                     if (err.status !== 404) throw err;
-                    requestedUnavailable = true;
-                    return api(this.definitionUrl("default"));
+                    const fallback = await api(this.definitionUrl("default"));
+                    return { ...fallback, requestedUnavailable: true };
                 }
             };
             if (this.downloadOnly || this.parameterSource !== null)
@@ -486,7 +485,7 @@ class ReportController {
             await this.acceptLoadedResult(loaded.result, { source: "initial", requestId, revision });
             if (seq !== this._seq) return false;
             this.refreshEmbedding();
-            if (requestedUnavailable) this.notify(this.t("saved.unavailable"), "warn");
+            if (loaded.requestedUnavailable) this.notify(this.t("saved.unavailable"), "warn");
             return seq === this._seq && this.lastResult !== null;
         } catch (err) {
             if (!quiet && err.name !== "AbortError" && seq === this._seq && this.isCurrentStateTransition(revision))
@@ -513,6 +512,8 @@ class ReportController {
                     this.currentSaved = loaded.summary;
                     refreshSavedSelect(this);
                     await this.acceptLoadedResult(loaded.result, { source: "saved-report", requestId: ++this._requestId, revision });
+                    if (loaded.requestedUnavailable && this.isCurrentStateTransition(revision))
+                        this.notify(this.t("saved.unavailable"), "warn");
                 } catch (error) {
                     if (!this.isCurrentStateTransition(revision)) return;
                     this.doc ??= this.normalize(initial);
@@ -1071,11 +1072,11 @@ class ReportController {
      */
     async renderChart() {
         const result = this.lastResult;
-        this.destroyChart();
         try {
-            const module = await loadChartModule();
+            const module = this._chartModule ?? await loadChartModule();
             // The module load is async: bail if the widget moved on meanwhile.
             if (this.lastResult !== result || modeOf(this.doc) !== "chart" || !this.isConnected) return;
+            this.destroyChart();
             this._chartModule = module;
             this._chart = renderChartView(this, this.els.chartWrap, module);
         } catch {

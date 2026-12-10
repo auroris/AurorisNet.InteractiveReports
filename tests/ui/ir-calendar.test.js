@@ -115,6 +115,21 @@ test("a rejected saved calendar range restores the previous grid and selection",
     } finally { rejectRange = false; report.remove(); }
 });
 
+test("calendar column settings can format calendar roles without offering a column projection", async t => {
+    const report = document.createElement("interactive-report");
+    report.setAttribute("report", "orders");
+    report.setAttribute("api-base", "/api");
+    document.body.append(report);
+    t.after(() => report.remove());
+    const root = report.shadowRoot;
+    await until(() => root.querySelector("[data-day]"));
+    [...root.querySelectorAll("button")].find(button => button.textContent === "Actions").click();
+    [...root.querySelectorAll('[role="menuitem"]')].find(item => item.textContent.includes("Column Settings")).click();
+    const dialog = root.querySelector('[role="dialog"]');
+    assert.ok(dialog.querySelector('input[aria-label="Format Mask"]'));
+    assert.ok(![...dialog.querySelectorAll("label")].some(label => label.textContent.trim() === "Visible"));
+});
+
 test("month bars reveal an overflowed entry on its first visible day and timed week bars lead with the time", async () => {
     const report = document.createElement("interactive-report");
     report.setAttribute("report", "orders");

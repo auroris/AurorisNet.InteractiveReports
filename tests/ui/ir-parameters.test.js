@@ -584,3 +584,24 @@ test("saved followers query their saved view with the latest source cutoff and d
     assert.deepEqual(queries[0].doc.parameters, current.parameters);
     assert.equal(queries[0].doc.asOf, current.asOf);
 });
+
+test("a follower warns when a missing saved report falls back to the default view", async t => {
+    await import("../../src/InteractiveReport.Client.Json/Ui/dist/ir.js");
+    const state = reportState();
+    const schema = schemaFor(state, [{ name: "region", type: "text", label: "Region" }]);
+    const sourceState = { ...state, parameters: { region: "NORTH" }, asOf: "2026-02-02T12:00:00.000Z" };
+    t.mock.method(globalThis, "fetch", async (url, options = {}) => {
+        const [family, route] = String(url).split("/").slice(-2);
+        if (route === "schema") return json(schema);
+        if (route === "8") return new Response(null, { status: 404 });
+        if (route === "default") return json({ summary: null, result: hydratedResult(family === "source" ? sourceState : state) });
+        if (route === "query") return json(hydratedResult(parseReportJson(options.body)));
+        return json([]);
+    });
+    const source = newParameterReport(t, "source", { id: "fallback-source" });
+    const follower = newParameterReport(t, "follower", { "parameter-source": source.id, "saved-report": "8" });
+    document.body.append(source, follower);
+    await until(() => follower.shadowRoot.querySelector("tbody tr.ir-row"));
+    assert.equal(follower.getReportDocument().asOf, sourceState.asOf);
+    assert.match(follower.shadowRoot.textContent, /saved report is no longer available/i);
+});

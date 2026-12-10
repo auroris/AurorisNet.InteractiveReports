@@ -1260,6 +1260,7 @@ const shapesReferenceColumn = (locations, column) => locations.some(location => 
         || (shape.rows ?? []).some(name => sameColumn(name, column))
         || (shape.cols ?? []).some(name => sameColumn(name, column))
         || (shape.values ?? []).some(value => sameColumn(value?.col, column))
+        || sameColumn(shape.series, column)
         || sameColumn(shape.label, column);
 });
 
@@ -1272,11 +1273,12 @@ const shapesReferenceColumn = (locations, column) => locations.some(location => 
  *
  * @param {object} range - The contiguous composable range to inspect or update.
  * @param {string} column - The retired column whose direct and transitive references must be removed.
+ * @param {string[]} dropped - View modes that lost a required role.
  * @returns {Array<string>} The requested column plus computed outputs retired transitively.
  *
  * Side effects: removes references from every supported composable in `range` and clears dependent format properties.
  */
-const cleanupColumnReferences = (range, column) => {
+const cleanupColumnReferences = (range, column, dropped) => {
     const retired = [];
     const visited = new Set();
     const nodes = kind => locationsInRange(range, kind).map(location => location.composable);
@@ -1288,6 +1290,18 @@ const cleanupColumnReferences = (range, column) => {
         const matches = name => sameColumn(name, current);
         const expressionMatches = expression => expressionReferencesColumn(expression, current);
 
+        const calendar = locationInRange(range, "calendar");
+        if (calendar) {
+            const spec = calendar.composable;
+            if (matches(spec.start) || matches(spec.title)) {
+                calendar.table.composables.splice(calendar.composableIndex, 1);
+                range.end--;
+                if (!dropped.includes("calendar")) dropped.push("calendar");
+            } else {
+                if (matches(spec.end)) delete spec.end;
+                if (matches(spec.category)) delete spec.category;
+            }
+        }
         const removedComputed = [];
         for (const compute of nodes("compute")) {
             const removed = (compute.computed ?? []).filter(rule =>
@@ -1367,9 +1381,10 @@ function pruneExportedColumns(state, tableId, columns) {
     if (!root || columns.length === 0) return [];
 
     const retiredByTable = new Map();
+    const dropped = [];
     const rootRetired = [];
     for (const column of columns)
-        rootRetired.push(...cleanupColumnReferences(ownRange(state, root.id), column));
+        rootRetired.push(...cleanupColumnReferences(ownRange(state, root.id), column, dropped));
     retiredByTable.set(root.id.toLowerCase(), rootRetired);
 
     const removed = new Set();
@@ -1404,13 +1419,12 @@ function pruneExportedColumns(state, tableId, columns) {
 
             const retired = [];
             for (const column of inherited)
-                retired.push(...cleanupColumnReferences(ownRange(state, id), column));
+                retired.push(...cleanupColumnReferences(ownRange(state, id), column, dropped));
             retiredByTable.set(key, retired);
             changed = true;
         }
     }
 
-    const dropped = [];
     for (const [id] of Object.entries(state.tables ?? {})) {
         if (!removed.has(id.toLowerCase())) continue;
         const mode = modeOf({ ...state, activeTable: id });
@@ -1528,18 +1542,19 @@ const chartOutputColumns = shape => [shape?.label, shape?.series, ...(shape?.val
 // Invariant: chart output names are stable when an edit changes only presentation or keeps the
 // same label/metric identities. Retire only names which disappear.
 /**
- * Removes chart-generated column references retired by a shape change.
+ * Removes output references retired by a chart edit or a switch between chart and calendar.
  *
  * @param {object} state - The report-state document to mutate.
  * @param {string} tableId - The chart table whose output schema changed.
- * @param {object} previous - The chart definition before the edit.
- * @param {object} replacement - The replacement chart definition.
+ * @param {object} previous - The visualization before the edit.
+ * @param {object} replacement - The replacement visualization.
+ * @param {object[]} [inputColumns] - The calendar's input columns when converting between chart and calendar.
  * @returns {object} The same `state` document after dependency pruning.
  */
-export function pruneRetiredChartOutputs(state, tableId, previous, replacement) {
-    const retained = chartOutputColumns(replacement);
-    const retired = chartOutputColumns(previous)
-        .filter(name => !retained.some(candidate => sameColumn(candidate, name)));
+export function pruneRetiredChartOutputs(state, tableId, previous, replacement, inputColumns) {
+    const outputs = node => isKind(node, "calendar") ? inputColumns.map(col => col.name) : chartOutputColumns(node);
+    const retained = new Set(outputs(replacement).map(token));
+    const retired = outputs(previous).filter(name => !retained.has(token(name)));
     pruneExportedColumns(state, tableId, retired);
     return state;
 }

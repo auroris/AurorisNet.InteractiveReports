@@ -1101,6 +1101,23 @@ test("exported computed deletion cleans ordinary descendants and prunes dependen
     assert.equal(state.activeTable, "middle");
 });
 
+test("removing a computed column prunes chart series and calendar roles while preserving a calendar's other table data", () => {
+    const calendar = { kind: "calendar", start: "DATE", title: "TITLE" };
+    const state = normalizeReportState({ activeTable: "base", tables: {
+        base: { from: "definition", composables: [{ kind: "compute", computed: [{ id: "ir1", expr: "DATE" }] }] },
+        series: { from: "base", composables: [{ kind: "chart", type: "line", label: "TITLE", series: "ir1", values: [{ id: "ir2", fn: "count" }] }] },
+        optional: { from: "base", composables: [{ ...calendar, end: "ir1" }] },
+        required: { from: "base", composables: [{ ...calendar, start: "ir1" }, { kind: "labels", labels: { TITLE: "Name" } }] },
+        child: { from: "required", composables: [] },
+    } });
+    const dropped = removeTerminalComputedColumn(state, "ir1", "base");
+    assert.deepEqual(dropped.sort(), ["calendar", "chart"]);
+    assert.equal(state.tables.series, undefined);
+    assert.deepEqual(state.tables.optional.composables, [calendar]);
+    assert.deepEqual(state.tables.required.composables, [{ kind: "labels", labels: { TITLE: "Name" } }]);
+    assert.equal(state.tables.child.from, "required");
+});
+
 test("definition computed deletion strips ordinary descendant references", () => {
     const state = normalizeReportState({
         activeTable: "child",

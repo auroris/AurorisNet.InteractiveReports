@@ -9,7 +9,7 @@ import { CalendarFields } from "../calendar/fields.js";
 import { Calendar } from "../calendar/view.js";
 import { canRenderChart } from "../render/chart-view.js";
 import { KpiView } from "../render/kpi-view.js";
-import { activeShapeLocation, modeOf, nextTableId } from "../state.js";
+import { activeShapeLocation, modeOf } from "../state.js";
 import { featureEnabled } from "../schema.js";
 import { shapeInputColumns, structuralTableColumns } from "../table.js";
 import { Gallery, entries } from "./gallery.js";
@@ -54,9 +54,6 @@ export function visualizationBuilder(w, mode, target) {
             setPreview(current => current.result === result ? { ...current, count } : current);
         }, []);
         const manual = w.schema.visualizationPreview === "manual";
-        const kind = draft.type === "calendar" ? "calendar" : "chart";
-        const table = target.location?.tableId ?? nextTableId(w.doc, kind);
-        const path = `tables.${table}.composables[${target.location?.composableIndex ?? 0}]`;
         const update = next => {
             controller.current?.abort();
             working = next;
@@ -69,13 +66,15 @@ export function visualizationBuilder(w, mode, target) {
             controller.current = ctrl;
             const run = async () => {
                 setPreview({ busy: true });
+                let path;
                 try {
                     const doc = cloneReportJson(w.doc);
-                    writeView(doc, draft, target, fields(draft.type));
+                    const location = writeView(doc, draft, target, fields(draft.type));
+                    path = `tables.${location.tableId}.composables[${location.composableIndex}]`;
                     const result = await w.previewQuery(doc, ctrl.signal);
                     if (!ctrl.signal.aborted) setPreview({ result });
                 } catch (error) {
-                    if (!ctrl.signal.aborted) setPreview({ error });
+                    if (!ctrl.signal.aborted) setPreview({ error, path });
                 }
             };
             let timer;
@@ -86,7 +85,7 @@ export function visualizationBuilder(w, mode, target) {
         const groups = Object.entries(preview.error?.validation ?? {});
         const ids = Object.fromEntries(groups.map(([field], i) => [field, [id + "-error-" + i]]));
         const validity = field => {
-            const messages = fieldMessages(ids, path, field);
+            const messages = fieldMessages(ids, preview.path, field);
             return messages.length ? { "aria-invalid": "true", "aria-describedby": messages.join(" ") } : {};
         };
         const result = preview.result;
