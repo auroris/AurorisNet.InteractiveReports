@@ -416,8 +416,8 @@ Choose **Chart** on the toolbar to open **Visualize**. Select a type from the ga
 The chart draws the **whole filtered result**, never just one page, up to the report's
 point limit. The pager shows how many points the report returned. Hover over a bar or point for
 its value. When several datasets appear, the legend identifies each one. On a line chart,
-dash patterns also distinguish series. Open **View chart data** for a table with one row per
-label and a column for each metric or series value.
+dash patterns also distinguish series. Open **View chart data** for the underlying table. Aggregated charts show one row per
+label and a column for each metric or series value. **Each Row** keeps each returned row, including repeated labels.
 
 ### Calendar
 
