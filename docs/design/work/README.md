@@ -67,7 +67,8 @@ These files are edited by more than one package, in this order. A worker that is
 | `tests/ui/e2e/host-isolation.spec.js` | WP-01, WP-05, WP-11 |
 | `tests/ui/ir-chart.test.js` | WP-08, WP-09, WP-13, WP-14 |
 | `src/client/locales/en.js`, `fr-CA.js` | every feature package, each in its own namespace block; migrations add none |
-| `src/client/ir.css` | feature packages add their own blocks; migrations edit only their component's rules |
+| `src/client/ir.css` | Packages own the shared rules their briefs name. Private Preact styles belong in the component folder, even when the brief lists a block in this file. |
+| Component `*.module.css` and its export in `src/client/styles.js` | Each package owns the private styles for the components it adds or migrates. |
 | `docs/USER-GUIDE.md` | each package edits only the section its brief names |
 | `docs/API.md` | WP-03, WP-04, WP-07, WP-08, WP-10, WP-16 |
 | `docs/EMBEDDING.md` | WP-05, WP-11, any migration that changes a `part`, WP-17, WP-18 |
