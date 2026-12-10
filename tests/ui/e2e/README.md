@@ -14,6 +14,7 @@ Locators use accessible roles and labels through the elements' open shadow roots
 |---|---|
 | `application.spec.js` | Report loading, a configured document, query, search, paging, changes of the element's attributes, CSV download, saved reports, the administration page, and what a non-administrator may do. |
 | `composition-*.spec.js` | The engine through the browser and server together: operation order independent of the order in the document, a parent table's export against a table's own result, highlight precedence, pivots, format inheritance, rollback after a validation error, CSV content, and break totals across pages. |
+| `host-isolation.spec.js` | Report isolation alongside React, a second Preact runtime, and Zone.js in both load orders. |
 | `lov-filter.spec.js` | Filtering through the value picker. |
 | `packaged-pages.spec.js` | The packaged viewer and administration pages. |
 | `support.js` | Helpers that create temporary private saved reports, so a test can load a deep or hostile document through the UI. |

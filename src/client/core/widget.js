@@ -5,6 +5,7 @@
 import cssText from "../ir.css";
 import { apiUrl, defaultApiBase, errorText } from "./api.js";
 import { banner, el, transientBanner } from "./dom.js";
+import { unmountAll } from "./preact-mount.js";
 import { closeMenuOwnedBy } from "./menu.js";
 import { closeDialogsOwnedBy } from "./dialog.js";
 import { resolveLocale, translate } from "./localization.js";
@@ -129,6 +130,7 @@ export function setHostStyleSheet(host, href) {
 export function disposeWidget(host) {
     closeMenuOwnedBy(host);
     closeDialogsOwnedBy(host);
+    unmountAll(host);
 }
 
 // Protocol contract: shared custom-element shell: shadow-root mount, API-base attributes,

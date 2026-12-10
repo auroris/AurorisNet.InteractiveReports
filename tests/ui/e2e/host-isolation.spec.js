@@ -1,0 +1,118 @@
+import { expect, test } from "@playwright/test";
+import { build } from "esbuild";
+
+let fixture;
+test.beforeAll(async () => {
+    const { outputFiles } = await build({
+        entryPoints: ["tests/ui/e2e/host-fixture.js"],
+        bundle: true, write: false, minify: true,
+        alias: { preact: "preact-host" },
+        define: { "process.env.NODE_ENV": '"production"' },
+    });
+    fixture = outputFiles[0].text;
+});
+
+// All probes live in a Playwright handle, so the test adds no globals of its own.
+async function watchHost(page) {
+    return page.evaluateHandle(() => {
+        const globals = new Set(Object.getOwnPropertyNames(window));
+        const head = document.head.innerHTML;
+        const sheets = document.adoptedStyleSheets.length;
+        const listeners = [];
+        const restore = [];
+        for (const [name, target] of [["window", window], ["document", document]]) {
+            const descriptor = Object.getOwnPropertyDescriptor(target, "addEventListener");
+            const add = target.addEventListener;
+            target.addEventListener = function (type, ...args) {
+                listeners.push(name + "." + type);
+                return add.call(this, type, ...args);
+            };
+            restore.push(() => {
+                if (descriptor) Object.defineProperty(target, "addEventListener", descriptor);
+                else delete target.addEventListener;
+            });
+        }
+        const mutations = [];
+        const allowed = document.querySelectorAll("interactive-report, #react-host, #preact-host, #zone-host");
+        const record = records => {
+            for (const { target, type } of records) {
+                if (!Array.from(allowed).some(root => root.contains(target)))
+                    mutations.push(type + " on " + target.nodeName);
+            }
+        };
+        const observer = new MutationObserver(record);
+        observer.observe(document, { childList: true, attributes: true, characterData: true, subtree: true });
+        return () => {
+            record(observer.takeRecords());
+            observer.disconnect();
+            restore.forEach(fn => fn());
+            return {
+                globals: Object.getOwnPropertyNames(window).filter(name => !globals.has(name)),
+                headChanged: document.head.innerHTML !== head,
+                sheetsChanged: document.adoptedStyleSheets.length !== sheets,
+                mutations, listeners,
+            };
+        };
+    });
+}
+
+async function finishWatch(watch) {
+    const { listeners, ...changes } = await watch.evaluate(finish => finish());
+    await watch.dispose();
+    expect(changes).toEqual({ globals: [], headChanged: false, sheetsChanged: false, mutations: [] });
+    return listeners;
+}
+
+async function loadHost(page) {
+    await page.addScriptTag({ content: fixture });
+    await expect(page.getByRole("button", { name: "React 0", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Preact 0", exact: true })).toBeVisible();
+}
+
+async function exerciseReport(page) {
+    await page.getByRole("searchbox", { name: "Search" }).fill("Acme Corp");
+    const queried = page.waitForResponse(r => r.url().endsWith("/orders/query") && r.ok());
+    await page.getByRole("button", { name: "Go", exact: true }).click();
+    await queried;
+    const actions = page.getByRole("button", { name: "Actions", exact: true });
+    await actions.click();
+    await expect(page.getByRole("menu")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await actions.click();
+    await page.getByRole("menuitem", { name: "Filter…", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    await dialog.locator(".ir-dialog-title-draggable").press("Alt+ArrowRight");
+    await page.setViewportSize({ width: 720, height: 720 });
+    await expect.poll(() => dialog.evaluate(el => el.getBoundingClientRect().right)).toBeLessThanOrEqual(721);
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+}
+
+for (const hostFirst of [true, false]) {
+    test(`the report is isolated when the host loads ${hostFirst ? "first" : "last"}`, async ({ page }) => {
+        await page.goto("/isolation.html");
+        if (hostFirst) await loadHost(page);
+        const startup = await watchHost(page);
+        await page.evaluate(() => import("/api/reports/ui/ir.js"));
+        await expect(page.getByRole("table")).toBeVisible();
+        const listeners = await finishWatch(startup);
+        if (!hostFirst) await loadHost(page);
+
+        const meter = page.locator("#zone-host");
+        const before = await meter.evaluate(el => el.tasks);
+        const interaction = await watchHost(page);
+        await exerciseReport(page);
+        for (const name of ["React", "Preact"]) {
+            await page.getByRole("button", { name: name + " 0", exact: true }).click();
+            await expect(page.getByRole("button", { name: name + " 1", exact: true })).toBeVisible();
+        }
+        listeners.push(...await finishWatch(interaction));
+        expect(listeners.sort()).toEqual(["document.keydown", "document.pointermove"]);
+        const scheduled = await meter.evaluate(el => el.tasks) - before;
+        expect(scheduled).toBeGreaterThan(0);
+        // Both load orders scheduled 176 tasks in six Chromium runs on 2026-12-09.
+        expect(scheduled).toBeLessThanOrEqual(192);
+    });
+}

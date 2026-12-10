@@ -5,6 +5,7 @@
 import { errorLines } from "./api.js";
 import { el, icon } from "./dom.js";
 import { errorReference, translate } from "./localization.js";
+import { unmountWithin } from "./preact-mount.js";
 import { closePopups } from "./menu.js";
 import { hidePopover, popoverIsOpen, showPopover } from "./popover.js";
 
@@ -258,6 +259,7 @@ export function openDialog({
             closed = true;
             if (modal && dlg.root.open) dlg.root.close();
             else if (!modal) hidePopover(dlg.root);
+            unmountWithin(owner, dlg.root);
             dlg.root.remove();
             controller.abort();
             removeOpenDialog(dlg);
@@ -368,11 +370,15 @@ export function openDialog({
     });
     else makeDraggable(dlg);
     document.addEventListener("keydown", onKey, { capture: true, signal: controller.signal });
-    window.addEventListener("resize", onResize, { signal: controller.signal });
-    window.visualViewport?.addEventListener("resize", onResize, { signal: controller.signal });
+    (window.visualViewport ?? window).addEventListener("resize", onResize, { signal: controller.signal });
 
-    build(body, dlg);
     mount.append(dlg.root);
+    try {
+        build(body, dlg);
+    } catch (error) {
+        dlg.close();
+        throw error;
+    }
     ownedDialogs?.add(dlg);
     openDialogs.push(dlg);
     dlg.root.style.zIndex = String(++fallbackZ);
