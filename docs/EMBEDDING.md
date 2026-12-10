@@ -80,7 +80,7 @@ Give the summary report an `id` and reference it from each follower. The source 
                     download-only report-title="Download orders CSV"></interactive-report>
 ```
 
-A download-only report loads its schema and prepares its document for export. On its own it shows a parameter bar when the report has parameters. Apply records the choices for the download. As a follower it records the source's choices and cutoff. Selecting the button requests CSV and disables the button until the request finishes. A complete file is saved under the server's filename. If the row limit cuts the file, the status line explains why the download stopped.
+A download-only report loads its schema and prepares its document for export. On its own it shows a parameter bar when the report has parameters. Apply records the choices for the download. As a follower it waits for the source's first choices and cutoff before enabling export. Its JavaScript export format is CSV. Selecting the button requests CSV and disables the button until the request finishes. A complete file is saved under the server's filename. If the row limit cuts the file, the status line explains why the download stopped.
 
 The Workbench example groups the summary by status and shows matching individual orders in the second report. [Open the example source](../samples/Workbench/wwwroot/embedding.html).
 
@@ -134,7 +134,7 @@ All events bubble and cross the shadow boundary.
 
 Visualization previews send `source: "preview"` with their own abort signal. A preview displays its result inside the dialog and leaves the active report document and query lifecycle untouched.
 
-A listener of `ir-before-query` may change `detail.document` during the event: the element sends the changed document. `preventDefault()` cancels the query. The first load and saved-report loads run on the server and fire only `ir-query-complete`, with `submitted` set to `null`.
+A listener of `ir-before-query` may change `detail.document` during the event: the element sends the changed document. `preventDefault()` cancels the query. When the server sends data with a default or saved report, `ir-query-complete` carries `submitted: null`. A parameterized report also publishes its resolved selections and cutoff through `ir-parameters` when they change.
 
 ```js
 report.addEventListener("ir-before-query", event => {
