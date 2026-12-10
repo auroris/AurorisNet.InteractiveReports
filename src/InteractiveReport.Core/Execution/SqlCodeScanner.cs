@@ -4,12 +4,12 @@ namespace InteractiveReport.Core.Execution;
 internal static class SqlCodeScanner
 {
     /// <summary>Yields executable text, excluding SQL comments, strings, and quoted identifiers.</summary>
-    internal static IEnumerable<(int Start, int Length)> CodeSpans(string sql)
+    internal static IEnumerable<(int Start, int Length)> CodeSpans(string sql, bool bracketQuotedIdentifiers = true)
     {
         var start = 0;
         for (var index = 0; index < sql.Length;)
         {
-            var next = SkipLiteral(sql, index);
+            var next = SkipLiteral(sql, index, bracketQuotedIdentifiers);
             if (next == index)
             {
                 index++;
@@ -22,7 +22,7 @@ internal static class SqlCodeScanner
         if (start < sql.Length) yield return (start, sql.Length - start);
     }
 
-    private static int SkipLiteral(string sql, int index)
+    private static int SkipLiteral(string sql, int index, bool bracketQuotedIdentifiers)
     {
         var c = sql[index];
         var next = index + 1 < sql.Length ? sql[index + 1] : '\0';
@@ -69,7 +69,7 @@ internal static class SqlCodeScanner
                 return end < 0 ? throw new InvalidOperationException("Unterminated PostgreSQL dollar-quoted string.") : end + tag.Length;
             }
         }
-        if (c is not ('\'' or '"' or '[' or '`')) return index;
+        if (c is not ('\'' or '"' or '`') && !(bracketQuotedIdentifiers && c == '[')) return index;
         var closer = c == '[' ? ']' : c;
         var escapes = c == '\'' && index > 0 && (sql[index - 1] is 'e' or 'E')
             && (index < 2 || !IsIdentifier(sql[index - 2]));

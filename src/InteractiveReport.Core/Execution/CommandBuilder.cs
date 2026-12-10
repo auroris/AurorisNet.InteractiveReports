@@ -299,13 +299,9 @@ internal static class CommandBuilder
     /// <param name="name">The normalized parameter name without a provider prefix.</param>
     /// <param name="value">The compiled binding value assigned to the parameter.</param>
     /// <param name="dialect">Controls provider-specific value normalization.</param>
-    /// <remarks>Creates and appends one input parameter. SQLite decimal values are converted to its native floating-point representation.</remarks>
+    /// <remarks>Creates and appends one input parameter using the provider's native value representation.</remarks>
     private static void AddParameter(DbCommand cmd, string name, object? value, ReportDialect dialect)
     {
-        // Microsoft.Data.SQLite binds decimal as text; comparisons against
-        // affinity-less expressions (computed columns) then hit SQLite's REAL-always-<-TEXT
-        // cross-type rule and match nothing. Double is exactly SQLite's native numeric storage,
-        // so the conversion is faithful to the engine rather than lossy for it.
         var p = cmd.CreateParameter();
         if (value is ReportParameters.BoundValue bound)
         {
@@ -318,16 +314,19 @@ internal static class CommandBuilder
                 {
                     DateTime date => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                     DateTimeOffset instant => instant.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss.FFFFFFF", CultureInfo.InvariantCulture),
+                    decimal n when n is >= long.MinValue and <= long.MaxValue && decimal.IsInteger(n) => (long)n,
                     _ => value,
                 };
                 p.DbType = bound.Type switch
                 {
+                    DbType.Decimal when value is long => DbType.Int64,
                     DbType.Decimal => DbType.Double,
                     DbType.Date or DbType.DateTimeOffset => DbType.String,
                     _ => bound.Type,
                 };
             }
         }
+        // Microsoft.Data.Sqlite otherwise binds decimals as text, which breaks numeric comparisons.
         if (dialect == ReportDialect.Sqlite && value is decimal dec)
             value = (double)dec;
 

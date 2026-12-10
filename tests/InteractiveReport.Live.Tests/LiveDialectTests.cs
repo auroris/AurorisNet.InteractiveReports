@@ -883,6 +883,27 @@ public class LiveDialectTests
         }
     }
 
+    [Fact]
+    public async Task Postgres_runs_reader_parameters_inside_array_expressions()
+    {
+        var live = LiveDb.For(ReportDialect.Postgres);
+        var definition = live.Definition();
+        definition.Sql = "SELECT (ARRAY['first', @p0])[@slot::integer] AS item";
+        definition.Parameters = new()
+        {
+            ["p0"] = new() { Type = ReportParameterType.Text, Label = "Item" },
+            ["slot"] = new() { Type = ReportParameterType.Number, Label = "Position" },
+        };
+        var state = Doc();
+        state.Parameters = new()
+        {
+            ["p0"] = JsonSerializer.SerializeToElement("second"),
+            ["slot"] = JsonSerializer.SerializeToElement(2),
+        };
+        var result = await live.Executor.Query(definition, state, NoParams, TestContext.Current.CancellationToken);
+        Assert.Equal("second", Assert.Single(result.Rows)["item"]);
+    }
+
     [Theory]
     [MemberData(nameof(Dialects))]
     public async Task Report_period_compares_utc_instants_with_a_stored_timestamp(ReportDialect dialect)

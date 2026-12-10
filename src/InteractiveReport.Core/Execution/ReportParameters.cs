@@ -284,7 +284,8 @@ internal static partial class ReportParameters
         var sql = definition.Sql;
         var rewritten = new StringBuilder(sql.Length);
         var cursor = 0;
-        foreach (var (start, length) in SqlCodeScanner.CodeSpans(sql))
+        // PostgreSQL uses square brackets for array expressions, which may contain bindings.
+        foreach (var (start, length) in SqlCodeScanner.CodeSpans(sql, bracketQuotedIdentifiers: definition.Dialect != ReportDialect.Postgres))
         {
             foreach (Match token in Placeholder().Matches(sql.Substring(start, length)))
             {

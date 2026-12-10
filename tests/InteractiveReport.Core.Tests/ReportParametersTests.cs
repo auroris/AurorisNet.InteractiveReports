@@ -255,6 +255,22 @@ public sealed class ReportParametersTests(SqliteE2EFixture database) : IClassFix
     }
 
     [Fact]
+    public void Postgres_binds_parameters_in_array_constructors_and_subscripts()
+    {
+        var def = Definition();
+        def.Dialect = ReportDialect.Postgres;
+        def.Sql = "SELECT (ARRAY[@p0, '@literal'])[@slot::integer] AS item";
+        def.Parameters!["p0"] = Spec(ReportParameterType.Text, "\"first\"");
+        def.Parameters["literal"] = Spec(ReportParameterType.Text);
+        def.Parameters["slot"] = Spec(ReportParameterType.Number, "1");
+
+        var (bound, binds) = ReportParameters.Bind(def, new(), Now, Context);
+
+        Assert.Equal("SELECT (ARRAY[@ir_prm_0, '@literal'])[@slot::integer] AS item", bound.Sql);
+        Assert.Equal(["ir_prm_0", "slot"], binds.Keys);
+    }
+
+    [Fact]
     public void Reader_names_do_not_capture_a_generated_row_restriction_binding()
     {
         var def = Definition();
@@ -281,6 +297,29 @@ public sealed class ReportParametersTests(SqliteE2EFixture database) : IClassFix
         var (bound, binds) = ReportParameters.Bind(def, new(), Now, Context);
         Assert.Equal("SELECT :ir_prm_0, :ir_prm_1, :ir_prm_0 FROM DUAL", bound.Sql);
         Assert.Equal(["ir_prm_0", "ir_prm_1"], binds.Keys);
+    }
+
+    [Fact]
+    public async Task Sqlite_binds_large_integer_parameters_without_rounding_to_a_different_row()
+    {
+        var def = Definition();
+        def.Sql = """
+            SELECT id, typeof(@small) AS small_type, typeof(@fraction) AS fraction_type FROM (
+                SELECT 9007199254740992 AS id UNION ALL SELECT 9007199254740993
+            ) AS candidates WHERE id = @chosen
+            """;
+        def.Parameters!["chosen"] = Spec(ReportParameterType.Number);
+        def.Parameters["small"] = Spec(ReportParameterType.Number, "1.0");
+        def.Parameters["fraction"] = Spec(ReportParameterType.Number, "1.5");
+        var state = new ReportState { Parameters = new() { ["chosen"] = Json("9007199254740993") } };
+        var executor = new ReportExecutor(database, new SchemaCache(), timeProvider: new FrozenClock(Now));
+
+        var result = await executor.Query(def, state, Context, TestContext.Current.CancellationToken);
+
+        var row = Assert.Single(result.Rows);
+        Assert.Equal(9007199254740993L, row["id"]);
+        Assert.Equal("integer", row["small_type"]);
+        Assert.Equal("real", row["fraction_type"]);
     }
 
     [Fact]
