@@ -1,10 +1,13 @@
 // Shared list-of-values UI for header filtering and the filter expression editor. Every request
 // carries the complete current document and addresses exactly its active table and one column.
 
-import { el } from "../core/dom.js";
+import { createRef, Fragment, h } from "preact";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { lov as styles } from "../.generated/styles.js";
 import { openDialog } from "../core/dialog.js";
+import { mount } from "../core/preact-mount.js";
 import { tableContext } from "./table.js";
-import { expressionColumnToken } from "./dialogs/parts.js";
+import { expressionIdentifier as expressionColumnToken } from "./state.js";
 import { formatForColumn } from "./render/column-renderers.js";
 import { formatValue, parseReportNumber } from "./render/format.js";
 
@@ -81,6 +84,54 @@ function displayValue(w, column, value) {
     return formatValue(value, column.type, false, format?.mask, w);
 }
 
+/** Renders the picker and owns its debounced lookups until the dialog is unmounted. */
+function LovPicker({ w, table, column, dialog, search, onPick }) {
+    const [result, setResult] = useState(null);
+    const request = useRef(null);
+    const timer = useRef(null);
+
+    async function load() {
+        request.current?.abort();
+        const controller = new AbortController();
+        request.current = controller;
+        dialog.setError(null);
+        setResult(null);
+        try {
+            const next = await w.getListOfValues({
+                document: w.serialize(), table, column: column.name, search: search.current.value,
+                signal: controller.signal,
+            });
+            if (!controller.signal.aborted) setResult(next);
+        } catch (error) {
+            if (!controller.signal.aborted && error.name !== "AbortError") dialog.setError(error);
+        }
+    }
+
+    useLayoutEffect(() => {
+        void load();
+        return () => { clearTimeout(timer.current); request.current?.abort(); };
+    }, []);
+    const items = result?.items ?? [];
+    const status = !result ? w.t("lov.loading") : !items.length ? w.t("lov.empty") : result.truncated ? w.t("lov.truncated") : "";
+    return h(Fragment, {},
+        h("input", { ref: search, class: "ir-input ir-input-wide", type: "search", maxLength: 200,
+            placeholder: w.t("lov.search"), "aria-label": w.t("lov.search"), onInput: () => {
+                clearTimeout(timer.current);
+                timer.current = setTimeout(load, LOV_SEARCH_DEBOUNCE_MS);
+            } }),
+        h("p", { class: "ir-dialog-note" }, w.t("lov.matchHelp")),
+        h("p", { class: "ir-dialog-note " + styles.status, "aria-live": "polite" }, status),
+        h("div", { class: styles.items, role: "listbox" }, items.map((value, i) =>
+            h("button", { key: i, type: "button", class: styles.item, role: "option", onClick: async () => {
+                try {
+                    await onPick(value, column, { typed: false });
+                    dialog.close();
+                } catch (error) {
+                    dialog.setError(error);
+                }
+            } }, displayValue(w, column, value)))));
+}
+
 /**
  * Opens a searchable, server-backed list for one column of the current active table.
  * Lookup text is a case-insensitive substring; wildcard rules apply only when the same
@@ -98,81 +149,15 @@ export function lovDialog(w, requestedColumn, { onPick }) {
         : requestedColumn;
     if (!column) throw new TypeError("The LOV column is not available in the current table.");
 
-    const search = el("input", {
-        class: "ir-input ir-input-wide",
-        type: "search",
-        maxLength: 200,
-        placeholder: w.t("lov.search"),
-        "aria-label": w.t("lov.search"),
-    });
-    const status = el("p", { class: "ir-dialog-note ir-lov-status", "aria-live": "polite" });
-    const help = el("p", { class: "ir-dialog-note" }, w.t("lov.matchHelp"));
-    const items = el("div", { class: "ir-lov-items", role: "listbox" });
-    let timer = null;
-    let request = null;
-    let sequence = 0;
-    let dlg;
-
-    const load = async () => {
-        const current = ++sequence;
-        request?.abort();
-        request = new AbortController();
-        dlg?.setError(null);
-        status.textContent = w.t("lov.loading");
-        items.replaceChildren();
-        try {
-            const result = await w.getListOfValues({
-                document: w.serialize(),
-                table: ctx.tableId ?? "definition",
-                column: column.name,
-                search: search.value,
-                signal: request.signal,
-            });
-            if (current !== sequence) return;
-            const buttons = (result.items ?? []).map(value => el("button", {
-                type: "button",
-                class: "ir-lov-item",
-                role: "option",
-                onclick: async () => {
-                    try {
-                        await onPick(value, column, { typed: false });
-                        dlg.close();
-                    } catch (error) {
-                        dlg.setError(error);
-                    }
-                },
-            }, displayValue(w, column, value)));
-            items.replaceChildren(...buttons);
-            status.textContent = buttons.length === 0
-                ? w.t("lov.empty")
-                : result.truncated
-                    ? w.t("lov.truncated")
-                    : "";
-        } catch (error) {
-            if (error.name !== "AbortError" && current === sequence) dlg.setError(error);
-        }
-    };
-
-    search.addEventListener("input", () => {
-        clearTimeout(timer);
-        timer = setTimeout(() => void load(), LOV_SEARCH_DEBOUNCE_MS);
-    });
-    dlg = openDialog({
+    const search = createRef();
+    return openDialog({
         owner: w,
         title: w.t("lov.title", { column: column.label }),
         width: "26rem",
-        build: body => body.append(search, help, status, items),
+        build: (body, dialog) => mount(w, body, h(LovPicker, { w, table: ctx.tableId ?? "definition", column, dialog, search, onPick })),
         applyLabel: w.t("lov.useTyped"),
-        onApply: () => onPick(search.value, column, { typed: true }),
+        onApply: () => onPick(search.current.value, column, { typed: true }),
     });
-    const close = dlg.close.bind(dlg);
-    dlg.close = () => {
-        clearTimeout(timer);
-        request?.abort();
-        close();
-    };
-    void load();
-    return dlg;
 }
 
 /** Opens the current column's LOV and adds the selected value as an enabled filter. */

@@ -248,12 +248,12 @@ test("client control overrides win over server suggestions and global disabled i
     [...report.shadowRoot.querySelectorAll(".ir-menu-item")]
         .find(item => item.textContent.includes("Filter by Value"))
         .click();
-    await settle(() => report.shadowRoot.querySelectorAll(".ir-lov-item").length === 2);
+    await settle(() => report.shadowRoot.querySelectorAll('[role="listbox"] [role="option"]').length === 2);
     const lovRequest = JSON.parse(requests.findLast(request => request.url.endsWith("/lov")).body);
     assert.equal(lovRequest.document.activeTable, "base");
     assert.equal(lovRequest.table, "base");
     assert.equal(lovRequest.column, "ID");
-    report.shadowRoot.querySelector(".ir-lov-item").click();
+    report.shadowRoot.querySelector('[role="listbox"] [role="option"]').click();
     await settle(() => requests.filter(request => request.url.endsWith("/query")).length > queriesBeforeLov);
     assert.equal(
         report.getReportDocument().tables.base.composables

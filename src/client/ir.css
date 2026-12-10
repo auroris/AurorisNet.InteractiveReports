@@ -347,73 +347,20 @@
 }
 
 .ir-toolbar .ir-btn,
-.ir-toolbar .ir-search-input,
+.ir-toolbar input[type="search"],
 .ir-toolbar .ir-select {
     height: max(28px, calc(var(--ir-font-size) * 1.35 + 10px));
 }
 
-.ir-search { display: inline-flex; align-items: stretch; margin: 0; }
-.ir-search .ir-search-scope {
-    border-radius: var(--ir-radius) 0 0 var(--ir-radius);
-    border-right: none;
-    color: var(--ir-text-muted);
-    padding: 4px 7px;
-    gap: 2px;
-}
-.ir-search-input {
-    font: inherit;
-    font-size: var(--ir-font-size);
-    color: var(--ir-text);
-    background: var(--ir-bg);
-    border: 1px solid var(--ir-control-border);
-    padding: 4px 8px;
-    width: clamp(140px, 26vw, 260px); /* Pre-container-query hosts. */
-    width: clamp(140px, 26cqi, 260px);
-}
-.ir-search .ir-go { border-radius: 0 var(--ir-radius) var(--ir-radius) 0; border-left: none; }
-
-.ir-viewbtns { display: inline-flex; }
-.ir-viewbtn { border-radius: 0; border-right-width: 0; color: var(--ir-text-muted); padding: 4px 8px; justify-content: center; }
-.ir-viewbtn:first-child { border-radius: var(--ir-radius) 0 0 var(--ir-radius); }
-.ir-viewbtn:last-child { border-radius: 0 var(--ir-radius) var(--ir-radius) 0; border-right-width: 1px; }
-.ir-viewbtn[aria-pressed="true"] { background: var(--ir-accent-soft); color: var(--ir-accent); }
-
-.ir-actionsbtn { font-weight: 500; }
 /* The definition's create button: an anchor or a button, styled identically. */
-.ir-create { display: inline-flex; }
 .ir-createbtn { font-weight: 500; text-decoration: none; }
 .ir-createbtn:hover { color: #fff; }
 .ir-spacer { flex: 1; }
-.ir-helpbtn { color: var(--ir-text-muted); padding: 4px 7px; justify-content: center; }
-.ir-helpbtn:hover:not(:disabled) { color: var(--ir-accent); }
 
 /* The Help window hosts the generated user guide, which carries its own .ir-help styles. */
 .ir-help-window .ir-dialog-body { padding: 14px 22px 22px; }
 .ir-help-content { outline: none; }
 
-.ir-saved { display: inline-flex; align-items: center; gap: 6px; }
-.ir-saved-label { font-size: 12px; color: var(--ir-text-muted); }
-.ir-saved-select { max-width: 16rem; }
-
-/* Indeterminate progress strip driven by the widget's aria-busy state. */
-
-.ir-busybar { height: 2px; position: relative; overflow: hidden; }
-[aria-busy="true"] .ir-busybar::after {
-    content: "";
-    position: absolute;
-    top: 0; bottom: 0; left: 0;
-    width: 40%;
-    background: var(--ir-accent);
-    animation: ir-busy-slide 1s linear infinite;
-}
-@keyframes ir-busy-slide {
-    from { transform: translateX(-100%); }
-    to { transform: translateX(350%); }
-}
-@media (prefers-reduced-motion: reduce) {
-    /* Busy state stays visible as a static bar instead of a moving one. */
-    [aria-busy="true"] .ir-busybar::after { animation: none; width: 100%; }
-}
 
 /* Inline status and error notices announced through the widget's live regions. */
 
@@ -766,30 +713,6 @@ dialog.ir-dialog::backdrop {
 .ir-value-editor { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .ir-value-and { color: var(--ir-text-muted); font-size: 12px; }
 .ir-value-editor .ir-input { min-width: 9rem; }
-
-.ir-lov-status { min-height: 1.25em; margin: 8px 0 5px; }
-.ir-lov-items {
-    display: flex;
-    flex-direction: column;
-    max-height: 20rem;
-    overflow: auto;
-    border: 1px solid var(--ir-border-light);
-    border-radius: var(--ir-radius);
-    background: var(--ir-bg);
-}
-.ir-lov-item {
-    width: 100%;
-    padding: 7px 9px;
-    border: 0;
-    border-bottom: 1px solid var(--ir-border-light);
-    background: transparent;
-    color: var(--ir-text);
-    font: inherit;
-    text-align: left;
-    cursor: pointer;
-}
-.ir-lov-item:last-child { border-bottom: 0; }
-.ir-lov-item:hover, .ir-lov-item:focus-visible { background: var(--ir-bg-soft); outline: none; }
 
 .ir-users-status { min-height: 1.25em; margin: 6px 0 4px; }
 .ir-users-items {

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { valueFilterExpression } from "../../src/client/report/lov.js";
+import { Window } from "happy-dom";
+import { lovDialog, valueFilterExpression } from "../../src/client/report/lov.js";
+import { reportState } from "./report-state-fixture.js";
 
 test("LOV selections become portable complete filter expressions", () => {
     assert.equal(
@@ -33,4 +35,50 @@ test("LOV selections become portable complete filter expressions", () => {
     assert.equal(
         valueFilterExpression({ name: "AMOUNT", type: "number" }, "not a number", { typed: true }),
         "1 = 0");
+});
+
+test("LOV search debounces edits and ignores superseded responses and work after close", async t => {
+    const win = new Window({ url: "https://host.example/report" });
+    Object.assign(globalThis, { window: win, document: win.document, Node: win.Node, ShadowRoot: win.ShadowRoot });
+    const host = document.body.appendChild(document.createElement("div"));
+    const shadowRoot = host.attachShadow({ mode: "open" });
+    const column = { name: "STATUS", label: "Status", type: "text" };
+    const doc = reportState();
+    const calls = [];
+    const w = { shadowRoot, doc, schema: { columns: [column] }, t: key => key, serialize: () => doc,
+        getListOfValues: options => new Promise(resolve => calls.push({ ...options, resolve })) };
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const dialog = lovDialog(w, column, { onPick: () => {} });
+    t.after(() => dialog.close());
+    const search = dialog.body.querySelector('input[type="search"]');
+    assert.equal(shadowRoot.activeElement, search);
+    assert.equal(calls.length, 1);
+
+    const type = text => {
+        search.value = text;
+        search.dispatchEvent(new win.Event("input", { bubbles: true }));
+    };
+    type("o");
+    t.mock.timers.tick(100);
+    type("open");
+    t.mock.timers.tick(199);
+    assert.equal(calls.length, 1);
+    t.mock.timers.tick(1);
+    assert.equal(calls[0].signal.aborted, true);
+    assert.equal(calls[1].search, "open");
+    calls[1].resolve({ items: ["Open"], truncated: true });
+    calls[0].resolve({ items: ["Closed"] });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual([...dialog.body.querySelectorAll('[role="option"]')].map(item => item.textContent), ["Open"]);
+    assert.equal(dialog.body.querySelector('[aria-live="polite"]').textContent, "lov.truncated");
+
+    type("closed");
+    t.mock.timers.tick(200);
+    type("pending");
+    dialog.close();
+    assert.equal(calls[2].signal.aborted, true);
+    t.mock.timers.tick(200);
+    assert.equal(calls.length, 3);
+    calls[2].resolve({ items: ["Closed"] });
+    assert.equal(shadowRoot.querySelector('[role="dialog"]'), null);
 });
