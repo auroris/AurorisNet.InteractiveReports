@@ -181,7 +181,7 @@ export async function executeReport(db, definition, requestedState, discoveredSc
 
     if (isChartTerminal) {
         if (totalRows > maxChartPoints) {
-            throw new Error(`chart would draw more than ${maxChartPoints} points â€” filter further or aggregate to fewer categories`);
+            throw new Error(`chart would draw more than ${maxChartPoints} points — filter further or aggregate to fewer categories`);
         }
         if (chartComposable.type === "pie") {
             const metricColName = relation.schema[1]?.name;
