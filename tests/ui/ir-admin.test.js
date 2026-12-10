@@ -174,6 +174,35 @@ test("admin import addresses a configured family even when it has no saved docum
     admin.remove();
 });
 
+test("the listing action opens the owner picker and closing it cancels the lookup", async t => {
+    asAdministrator();
+    const admin = await mount();
+    const fetch = globalThis.fetch;
+    let lookup;
+    let finish;
+    t.after(() => {
+        globalThis.fetch = fetch;
+        finish?.(json({ items: [] }));
+        admin.remove();
+    });
+    globalThis.fetch = (url, options) => {
+        if (!String(url).includes("/admin/users")) return fetch(url, options);
+        lookup = options.signal;
+        return new Promise(resolve => { finish = resolve; });
+    };
+
+    const listing = admin.shadowRoot.querySelector("interactive-report");
+    listing.dispatchEvent(new CustomEvent("ir-action", { detail: {
+        command: "reassign", row: { ID: 21, TITLE: "Regional", REPORT_NAME: "orders" },
+    } }));
+    const dialog = admin.shadowRoot.querySelector(".ir-dialog");
+    assert.ok(dialog);
+    assert.equal(lookup.aborted, false);
+    dialog.querySelector(".ir-dialog-x").click();
+    assert.equal(lookup.aborted, true);
+    assert.equal(admin.shadowRoot.querySelector(".ir-dialog"), null);
+});
+
 test("owner reassignment searches the directory and applies the picked value", async () => {
     asAdministrator();
     users = directory;

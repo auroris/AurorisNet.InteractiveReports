@@ -6,8 +6,10 @@
 // dialog, the administrator list editor, and the identity line. The server enforces the
 // authorization matrix; the embedded report simply has no data (404) for non-administrators.
 
+import { createRef, Fragment, h } from "preact";
+import { mount } from "../core/preact-mount.js";
 import { api, apiUrl, downloadFile, saveBlob } from "../core/api.js";
-import { el, banner, labeled, sel } from "../core/dom.js";
+import { banner } from "../core/dom.js";
 import { openDialog, confirmDialog } from "../core/dialog.js";
 import { loadWhoami } from "../core/identity.js";
 import { WidgetElement } from "../core/widget.js";
@@ -15,21 +17,35 @@ import { userPicker } from "./users.js";
 
 const LISTING_REPORT = "__saved-reports";
 
-/**
- * Releases a picker's pending lookup when its dialog closes, whichever control closes it.
- *
- * @param {object} dlg - The dialog controller returned by openDialog.
- * @param {() => object|null} picker - Returns the picker to dispose, or null when none was built.
- * @returns {void} No value.
- *
- * Side effects: wraps the dialog's close method.
- */
-function disposePickerOnClose(dlg, picker) {
-    const close = dlg.close.bind(dlg);
-    dlg.close = () => {
-        picker()?.dispose();
-        close();
-    };
+/** Labels a dialog field while keeping its control inside the native label. */
+function Field({ label, children }) {
+    return h("label", { class: "ir-field" }, h("span", { class: "ir-field-label" }, label), children);
+}
+
+/** Renders the administration toolbar and embeds the saved-report listing. */
+function AdminShell({ w, managed }) {
+    return h(Fragment, null,
+        h("div", { class: "ir-toolbar ir-admin-bar", part: "toolbar" },
+            h("button", { type: "button", class: "ir-btn", onClick: () => w.refresh() }, w.t("admin.refresh")),
+            h("button", { type: "button", class: "ir-btn", onClick: () => w.uploadDocument() }, w.t("admin.uploadJson")),
+            h("button", {
+                type: "button", class: "ir-btn", hidden: managed,
+                onClick: () => { void w.administratorsDialog().catch(error => w.showError(error)); },
+            }, w.t("admin.administrators")),
+            h("span", { class: "ir-spacer" }),
+            h("span", { class: "ir-admin-count" },
+                w.whoami?.identity ? w.t("admin.signedInAs", { identity: w.whoami.identity }) : "")),
+        h("div", { class: "ir-notices", part: "notices" },
+            h("div", { role: "alert", "aria-atomic": "true", ref: node => { w.els.errorSlot = node; } }),
+            h("div", {
+                role: "status", "aria-live": "polite", "aria-atomic": "true",
+                ref: node => { w.els.transientSlot = node; },
+            })),
+        h("interactive-report", {
+            report: LISTING_REPORT, "api-base": w.apiBase, lang: w.locale,
+            ref: node => { w.els.report = node; },
+            "onir-action": event => { void w.onAction(event.detail); },
+        }));
 }
 
 export class InteractiveReportAdminElement extends WidgetElement {
@@ -85,36 +101,15 @@ export class InteractiveReportAdminElement extends WidgetElement {
             availableReports = await api(this.base);
         } catch (error) {
             if (seq !== this._seq || !this.isConnected) return;
-            this._mount.replaceChildren(banner("error", error.message, null, this));
+            mount(this, this._mount, h("div", { class: "ir-banner ir-banner-error" },
+                h("span", { class: "ir-banner-text" }, error.message)));
             return;
         }
         if (seq !== this._seq || !this.isConnected) return;
         this.availableReports = availableReports;
-        const report = el("interactive-report", {
-            report: LISTING_REPORT,
-            "api-base": this.apiBase,
-            lang: this.locale,
-        });
-        report.addEventListener("ir-action", event => { void this.onAction(event.detail); });
-        this.els = {
-            report,
-            identity: el("span", { class: "ir-admin-count" }),
-            errorSlot: el("div", { role: "alert", "aria-atomic": "true" }),
-            transientSlot: el("div", { role: "status", "aria-live": "polite", "aria-atomic": "true" }),
-        };
-        const administratorsButton = el("button", {
-            type: "button", class: "ir-btn",
-            onclick: () => { void this.administratorsDialog().catch(err => this.showError(err)); },
-        }, this.t("admin.administrators"));
-        this._mount.replaceChildren(
-            el("div", { class: "ir-toolbar ir-admin-bar", part: "toolbar" },
-                el("button", { type: "button", class: "ir-btn", onclick: () => this.refresh() }, this.t("admin.refresh")),
-                el("button", { type: "button", class: "ir-btn", onclick: () => this.uploadDocument() }, this.t("admin.uploadJson")),
-                administratorsButton,
-                el("span", { class: "ir-spacer" }),
-                this.els.identity),
-            el("div", { class: "ir-notices", part: "notices" }, this.els.errorSlot, this.els.transientSlot),
-            report);
+        this.els = {};
+        const renderShell = managed => mount(this, this._mount, h(AdminShell, { key: seq, w: this, managed }));
+        renderShell(false);
 
         const [identity, administrators] = await Promise.all([
             loadWhoami(this.base),
@@ -124,9 +119,7 @@ export class InteractiveReportAdminElement extends WidgetElement {
         ]);
         if (seq !== this._seq || !this.isConnected) return;
         this.whoami = identity.whoami;
-        administratorsButton.hidden = administrators?.managedByApplication === true;
-        if (this.whoami?.identity)
-            this.els.identity.textContent = this.t("admin.signedInAs", { identity: this.whoami.identity });
+        renderShell(administrators?.managedByApplication === true);
         // The embedded report answers 404 for non-administrators; when whoami is available,
         // replace that generic denial with precise guidance. When it is not (WhoamiEnabled is
         // off by default), say what this page needs instead of leaving a bare listing error.
@@ -240,33 +233,27 @@ export class InteractiveReportAdminElement extends WidgetElement {
      * Side effects: opens a dialog whose picker looks up accounts and whose apply handler updates the owner, notifies the user, and refreshes the listing.
      */
     async reassign(id, row) {
-        let picker = null;
-        const dlg = openDialog({
+        let picker;
+        openDialog({
             owner: this,
             title: this.t("admin.reassignOwner"),
             width: "28rem",
             applyLabel: this.t("admin.reassign"),
             build: (body, dialog) => {
-                const currentOwner = el("p", { class: "ir-dialog-note" });
-                const describeOwner = () => {
-                    currentOwner.textContent = this.t("admin.currentOwner", {
+                const render = () => mount(this, body, h(Fragment, null,
+                    h("p", { class: "ir-confirm-text" }, `"${row.TITLE}" (${row.REPORT_NAME})`),
+                    h("p", { class: "ir-dialog-note" }, this.t("admin.currentOwner", {
                         owner: this.displayIdentity(row.OWNER ?? ""),
-                    });
-                };
-                describeOwner();
+                    })),
+                    h(Field, { label: this.t("admin.newOwner") }, picker.input),
+                    picker.results,
+                    h("p", { class: "ir-dialog-note" }, this.t("admin.ownerNote"))));
                 picker = userPicker(this, {
-                    // Picking fills the identity field; Reassign then applies whatever it holds,
-                    // so a typed value that the directory does not list works the same way.
                     onPick: user => { picker.value = user.value; dialog.setError(null); },
                     onError: error => dialog.setError(error),
-                    onResults: items => { this.rememberDisplayNames(items); describeOwner(); },
+                    onResults: items => { this.rememberDisplayNames(items); render(); },
                 });
-                body.append(
-                    el("p", { class: "ir-confirm-text" }, `"${row.TITLE}" (${row.REPORT_NAME})`),
-                    currentOwner,
-                    labeled(this.t("admin.newOwner"), picker.input),
-                    picker.results,
-                    el("p", { class: "ir-dialog-note" }, this.t("admin.ownerNote")));
+                render();
             },
             onApply: async () => {
                 const owner = picker.value;
@@ -276,7 +263,6 @@ export class InteractiveReportAdminElement extends WidgetElement {
                 this.refresh();
             },
         });
-        disposePickerOnClose(dlg, () => picker);
     }
 
     /**
@@ -309,28 +295,28 @@ export class InteractiveReportAdminElement extends WidgetElement {
      * @param {Array<string>} configured - Identities from appsettings.json.
      * @param {Array<string>} database - Identities the administration center may remove.
      * @param {(identity: string) => void} remove - Invoked with a database identity to remove.
-     * @returns {HTMLElement} The list, or a note when neither source has entries.
+     * @returns {import("preact").VNode} The list, or a note when neither source has entries.
      */
     identityRows(configured, database, remove) {
         const rows = [];
         for (const identity of configured ?? []) {
-            rows.push(el("div", { class: "ir-auth-row" },
-                el("span", {}, this.displayIdentity(identity)),
-                el("span", { class: "ir-auth-source" }, this.t("admin.sourceConfiguration"))));
+            rows.push(h("div", { class: "ir-auth-row", key: `configured:${identity}` },
+                h("span", {}, this.displayIdentity(identity)),
+                h("span", { class: "ir-auth-source" }, this.t("admin.sourceConfiguration"))));
         }
         for (const identity of database ?? []) {
-            rows.push(el("div", { class: "ir-auth-row" },
-                el("span", {}, this.displayIdentity(identity)),
-                el("span", { class: "ir-auth-source" }, this.t("admin.sourceCenter")),
-                el("button", {
+            rows.push(h("div", { class: "ir-auth-row", key: `database:${identity}` },
+                h("span", {}, this.displayIdentity(identity)),
+                h("span", { class: "ir-auth-source" }, this.t("admin.sourceCenter")),
+                h("button", {
                     type: "button", class: "ir-btn ir-row-x",
                     "aria-label": this.t("common.removeNamed", { name: identity }),
-                    onclick: () => remove(identity),
+                    onClick: () => remove(identity),
                 }, this.t("common.remove"))));
         }
         return rows.length
-            ? el("div", { class: "ir-auth-list" }, rows)
-            : el("p", { class: "ir-dialog-note" }, this.t("admin.noExplicitIdentities"));
+            ? h("div", { class: "ir-auth-list" }, rows)
+            : h("p", { class: "ir-dialog-note" }, this.t("admin.noExplicitIdentities"));
     }
 
     /**
@@ -349,18 +335,27 @@ export class InteractiveReportAdminElement extends WidgetElement {
         const configured = current?.configured ?? [];
         const saved = current?.database ?? [];
         const pending = [...saved];
-        let picker = null;
-        const dlg = openDialog({
+        let picker;
+        openDialog({
             owner: this,
             title: this.t("admin.administratorsTitle"),
             width: "34rem",
             applyLabel: this.t("admin.saveList"),
             build: (body, dialog) => {
-                const listSlot = el("div");
-                const render = () => listSlot.replaceChildren(this.identityRows(configured, pending, identity => {
+                const remove = identity => {
                     pending.splice(pending.indexOf(identity), 1);
                     render();
-                }));
+                };
+                const render = () => mount(this, body, h(Fragment, null,
+                    h("p", { class: "ir-dialog-note" }, this.t("admin.administratorsNote")),
+                    this.identityRows(configured, pending, remove),
+                    h("div", { class: "ir-auth-add" },
+                        h(Field, { label: this.t("admin.addAdministrator") }, picker.input),
+                        h("button", {
+                            type: "button", class: "ir-btn", onClick: () => add(picker.value),
+                        }, this.t("common.add"))),
+                    picker.results,
+                    h("p", { class: "ir-dialog-note" }, this.t("admin.identityNote"))));
                 const add = identity => {
                     const value = String(identity ?? "").trim();
                     if (!value) { dialog.setError(this.t("admin.enterIdentity")); return; }
@@ -374,17 +369,6 @@ export class InteractiveReportAdminElement extends WidgetElement {
                     onError: error => dialog.setError(error),
                     onResults: items => { this.rememberDisplayNames(items); render(); },
                 });
-                body.append(
-                    el("p", { class: "ir-dialog-note" }, this.t("admin.administratorsNote")),
-                    listSlot,
-                    el("div", { class: "ir-auth-add" },
-                        labeled(this.t("admin.addAdministrator"), picker.input),
-                        el("button", {
-                            type: "button", class: "ir-btn",
-                            onclick: () => add(picker.value),
-                        }, this.t("common.add"))),
-                    picker.results,
-                    el("p", { class: "ir-dialog-note" }, this.t("admin.identityNote")));
                 render();
             },
             onApply: async () => {
@@ -404,7 +388,6 @@ export class InteractiveReportAdminElement extends WidgetElement {
                 this.notify(this.t("admin.administratorsSaved"));
             },
         });
-        disposePickerOnClose(dlg, () => picker);
     }
 
     /**
@@ -422,8 +405,8 @@ export class InteractiveReportAdminElement extends WidgetElement {
             owner: this,
             title: this.t("admin.stateDocumentTitle", { title: row.TITLE }),
             width: "36rem",
-            build: body => body.append(
-                el("pre", { class: "ir-state-pre" }, JSON.stringify(doc.state, null, 2))),
+            build: body => mount(this, body,
+                h("pre", { class: "ir-state-pre" }, JSON.stringify(doc.state, null, 2))),
         });
     }
 
@@ -472,27 +455,27 @@ export class InteractiveReportAdminElement extends WidgetElement {
      * Side effects: opens an upload dialog whose apply handler reads and parses the selected file, imports it, displays a notice, and refreshes the listing.
      */
     uploadDocument() {
-        const reportInp = sel((this.availableReports ?? [])
-            .filter(report => report.name !== LISTING_REPORT)
-            .map(report => ({ value: report.name, label: report.title })));
-        reportInp.required = true;
-        const fileInp = el("input", {
-            class: "ir-input", type: "file", accept: ".json,application/json", required: true,
-        });
+        const reportInput = createRef();
+        const fileInput = createRef();
         openDialog({
             owner: this,
             title: this.t("admin.uploadTitle"),
             width: "30rem",
             applyLabel: this.t("admin.upload"),
-            build: body => body.append(
-                labeled(this.t("admin.reportName"), reportInp),
-                labeled(this.t("admin.reportDocumentJson"), fileInp),
-                el("p", { class: "ir-dialog-note" },
-                    this.t("admin.uploadNote"))),
+            build: body => mount(this, body, h(Fragment, null,
+                h(Field, { label: this.t("admin.reportName") },
+                    h("select", { class: "ir-select", required: true, ref: reportInput },
+                        (this.availableReports ?? []).filter(report => report.name !== LISTING_REPORT)
+                            .map(report => h("option", { key: report.name, value: report.name }, report.title)))),
+                h(Field, { label: this.t("admin.reportDocumentJson") },
+                    h("input", {
+                        class: "ir-input", type: "file", accept: ".json,application/json", required: true, ref: fileInput,
+                    })),
+                h("p", { class: "ir-dialog-note" }, this.t("admin.uploadNote")))),
             onApply: async () => {
-                const reportName = reportInp.value;
+                const reportName = reportInput.current.value;
                 if (!reportName) throw new Error(this.t("admin.enterReportName"));
-                const file = fileInp.files?.[0];
+                const file = fileInput.current.files?.[0];
                 if (!file) throw new Error(this.t("admin.chooseJson"));
 
                 let document;
