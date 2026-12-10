@@ -4,10 +4,11 @@
 
 import { el } from "../../core/dom.js";
 import { resolveLocale, translate } from "../../core/localization.js";
-import { labelOf } from "../schema.js";
-import { activeShapeLocation, composedLabels, lookupValue } from "../state.js";
-import { fnLabel, hasFraction } from "./format.js";
-import { formatForColumn, renderTextValue } from "./column-renderers.js";
+import { columnSortable, labelOf } from "../schema.js";
+import { activeShapeLocation, composedLabels, lookupValue, sameColumn, tableEntry } from "../state.js";
+import { applyMask, fnLabel, formatValue, hasFraction } from "./format.js";
+import { formatForColumn } from "./column-renderers.js";
+import { fillBuckets, formatBucketLabel } from "./chart-buckets.js";
 
 /**
  * Resolves the active chart's label and metric roles against the returned result columns.
@@ -56,6 +57,18 @@ function metricLabel(w, view) {
         : fnLabel(w, metric.fn);
 }
 
+/** Breaks and explicit table sorts take precedence over chart ordering. Stale columns are ignored. */
+function bucketSortBy(w, view) {
+    const table = tableEntry(w.doc, w.doc.activeTable)?.table;
+    const columns = w.lastResult.availableColumns ?? table?.schema ?? w.lastResult.columns;
+    const sortable = name => columns.some(col => sameColumn(col.name, name)) && columnSortable(w, name);
+    const nodes = table?.composables ?? [];
+    const breaks = nodes.flatMap(node => node.kind.trim().toLowerCase() === "break" ? node.breaks ?? [] : []);
+    const sorts = nodes.flatMap(node => node.kind.trim().toLowerCase() === "sort" ? node.sorts ?? [] : []);
+    const primary = breaks.find(sortable) ?? sorts.find(sort => sortable(sort.col))?.col;
+    return primary ? (sameColumn(primary, view.label) ? "label" : "value") : view.sort?.by?.toLowerCase() ?? "label";
+}
+
 /**
  * Renders a described canvas plus a "View chart data" disclosure holding the
  * same label/value dataset as a real table. Returns the Chart.js instance via the lazily loaded
@@ -84,14 +97,19 @@ export function renderChartView(w, container, chartModule) {
     const [labelCol, valueCol] = chartColumns;
     const labelFormat = formatForColumn(w, labelCol);
     const valueFormat = formatForColumn(w, valueCol);
-    const labels = result.rows.map(r => {
-        const value = r[labelCol.name];
-        return value === null || value === undefined
-            ? translate(w, "chart.blank")
-            : renderTextValue(w, r, labelCol, hasFraction(value), labelFormat);
+    const locale = resolveLocale(w);
+    const raw = result.rows.map(row => ({ label: row[labelCol.name], value: row[valueCol.name] }));
+    const limit = w.schema?.limits?.maxChartPoints ?? 1000;
+    const { points, reason } = view.bucket
+        ? fillBuckets(raw, view.bucket, view.weekStart, view.values[0].fn, limit, bucketSortBy(w, view))
+        : { points: raw };
+    const labels = points.map(({ label }) => {
+        if (label == null) return translate(w, "chart.blank");
+        if (view.bucket)
+            return applyMask(label, labelCol.type, labelFormat?.mask, w) ?? formatBucketLabel(view.bucket, label, locale);
+        return formatValue(label, labelCol.type, hasFraction(label), labelFormat?.mask, w);
     });
-    const values = result.rows.map(r => {
-        const value = r[valueCol.name];
+    const values = points.map(({ value }) => {
         if (value === null || value === undefined) return null;
         // Protocol contract: chart.js ultimately needs an IEEE-754 coordinate. Conversion
         // happens only at that pixel boundary; the response and accessible data table stay
@@ -99,13 +117,12 @@ export function renderChartView(w, container, chartModule) {
         const coordinate = Number(value);
         return Number.isFinite(coordinate) ? coordinate : null;
     });
-    const decimal = result.rows.some(r => hasFraction(r[valueCol.name]));
+    const decimal = points.some(({ value }) => hasFraction(value));
     // Invariant: one canonical display string per point, shared by the data table and the
     // chart's tooltips. Exact values and masks never pass through the lossy coordinate.
-    const displayValues = result.rows.map(r => {
-        const value = r[valueCol.name];
+    const displayValues = points.map(({ value }) => {
         if (value === null || value === undefined) return null;
-        return renderTextValue(w, r, valueCol, decimal, valueFormat);
+        return formatValue(value, valueCol.type, decimal, valueFormat?.mask, w);
     });
 
     const heading = metricLabel(w, view);
@@ -120,12 +137,13 @@ export function renderChartView(w, container, chartModule) {
         el("thead", {}, el("tr", {},
             el("th", { scope: "col" }, labelOf(w, labelCol.name)),
             el("th", { scope: "col", class: "ir-num" }, heading))),
-        el("tbody", {}, ...result.rows.map((r, i) => el("tr", {},
-            el("td", {}, labels[i]),
+        el("tbody", {}, ...labels.map((label, i) => el("tr", {},
+            el("td", {}, label),
             el("td", { class: "ir-num" }, displayValues[i] ?? "")))));
 
     container.replaceChildren(
         el("div", { class: "ir-chart-region" }, canvas),
+        ...(reason === "limit" ? [el("p", { class: "ir-dialog-note" }, translate(w, "chart.gapLimit", { limit }))] : []),
         el("details", { class: "ir-chart-data" },
             el("summary", {}, translate(w, "chart.viewData")),
             el("div", { class: "ir-tablewrap" }, table)));
@@ -143,6 +161,6 @@ export function renderChartView(w, container, chartModule) {
         metricLabel: heading,
         labelAxisTitle: view.labelAxisTitle ?? null,
         valueAxisTitle: view.valueAxisTitle ?? null,
-        locale: resolveLocale(w),
+        locale,
     });
 }

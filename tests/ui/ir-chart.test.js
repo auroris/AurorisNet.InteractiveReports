@@ -3,6 +3,9 @@ import test from "node:test";
 import { Window } from "happy-dom";
 import { hydratedResult, reportState } from "./report-state-fixture.js";
 import { reportControlNames } from "../../src/client/report/schema.js";
+import { translate } from "../../src/client/core/localization.js";
+import { chartDialog } from "../../src/client/report/dialogs/view.js";
+import { renderChartView } from "../../src/client/report/render/chart-view.js";
 
 const window = new Window({ url: "https://host.example/dashboard" });
 function Option(text = "", value = "", defaultSelected = false, selected = false) {
@@ -220,4 +223,145 @@ test("reapplying a case-varied saved metric keeps its identity and output settin
     assert.deepEqual(chartStageOf(doc).values, [{ id: "ir1", col: "AMOUNT", fn: "sum" }]);
     for (const [field, value] of Object.entries(terminal))
         assert.deepEqual(doc.tables.chart.composables.find(c => c[field])[field], value);
+});
+
+test("the chart editor restores and submits only the date and orientation fields for the selected type", async t => {
+    const w = document.body.appendChild(document.createElement("div"));
+    w.attachShadow({ mode: "open" });
+    const opener = w.shadowRoot.appendChild(document.createElement("button"));
+    t.after(() => w.remove());
+    const columns = [{ name: "START", label: "Start", type: "date" }, { name: "TITLE", label: "Title", type: "text" }];
+    w.schema = { columns, capabilities: {} };
+    w.doc = reportState({}, { kind: "chart", type: "bar", label: "START",
+        values: [{ id: "ir1", fn: "count" }], bucket: "week", weekStart: "sunday" });
+    w.doc.tables.base.schema = columns;
+    w.apply = edit => edit(w.doc);
+    w.t = (key, values) => translate("en", key, values);
+    const open = () => {
+        opener.focus();
+        chartDialog(w);
+        return w.shadowRoot.querySelector(".ir-dialog");
+    };
+    const field = (dialog, text) => [...dialog.querySelectorAll("label")].find(f => f.firstElementChild?.textContent === text);
+    const choose = (dialog, label, value) => {
+        const control = field(dialog, label).querySelector("select");
+        control.value = value;
+        control.dispatchEvent(new window.Event("change", { bubbles: true }));
+    };
+    const apply = async dialog => {
+        dialog.querySelector(".ir-btn-primary").click();
+        await until(() => !dialog.isConnected, "the field changes to apply");
+        return chartStageOf(w.doc);
+    };
+    let dialog = open();
+    assert.equal(field(dialog, "Group dates by").querySelector("select").value, "week");
+    assert.equal(field(dialog, "Week starts on").querySelector("select").value, "sunday");
+    assert.deepEqual([...field(dialog, "Group dates by").querySelectorAll("option")].map(o => o.text),
+        ["None", "Day", "Week", "Month", "Quarter", "Year"]);
+    choose(dialog, "Chart Type", "line");
+    assert.equal(field(dialog, "Orientation").hidden, true);
+    field(dialog, "Label Axis Title").querySelector("input").value = "When";
+    const line = await apply(dialog);
+    assert.equal(line.orientation, undefined);
+    assert.equal(line.labelAxisTitle, "When");
+    assert.equal(line.weekStart, "sunday");
+    dialog = open();
+    choose(dialog, "Chart Type", "area");
+    choose(dialog, "Group dates by", "quarter");
+    assert.equal(field(dialog, "Week starts on").hidden, true);
+    const area = await apply(dialog);
+    assert.equal(area.orientation, undefined);
+    assert.equal(area.labelAxisTitle, "When");
+    assert.equal(area.bucket, "quarter");
+    assert.equal(area.weekStart, undefined);
+    dialog = open();
+    choose(dialog, "Chart Type", "bar");
+    assert.equal(field(dialog, "Orientation").hidden, false);
+    choose(dialog, "Orientation", "horizontal");
+    choose(dialog, "Group dates by", "week");
+    assert.equal(field(dialog, "Week starts on").querySelector("select").value, "monday");
+    choose(dialog, "Label", "TITLE");
+    assert.equal(field(dialog, "Week starts on").hidden, true);
+    assert.equal(field(dialog, "Group dates by").hidden, true);
+    const bar = await apply(dialog);
+    assert.equal(bar.bucket, undefined);
+    assert.equal(bar.weekStart, undefined);
+    assert.equal(bar.orientation, "horizontal");
+    dialog = open();
+    choose(dialog, "Chart Type", "pie");
+    choose(dialog, "Label", "START");
+    const pie = await apply(dialog);
+    assert.equal(pie.bucket, undefined);
+    assert.equal(pie.orientation, undefined);
+    assert.equal(pie.labelAxisTitle, undefined);
+});
+
+test("the chart canvas and data table share bucket labels, scalar masks and bounded gaps in effective order", t => {
+    const canvas = window.HTMLCanvasElement.prototype;
+    const oldContext = canvas.getContext;
+    canvas.getContext = () => ({});
+    t.after(() => { canvas.getContext = oldContext; });
+    const container = document.createElement("div");
+    const chart = { kind: "chart", type: "line", label: "START", bucket: "month", values: [{ id: "ir1", col: "AMOUNT", fn: "sum" }] };
+    const w = { schema: { limits: { maxChartPoints: 3 } },
+        doc: reportState({}, chart, { formats: { ir1: { mask: "0.00" } } }),
+        lastResult: {
+            columns: [{ name: "ir1", type: "number" }, { name: "START", type: "date" }],
+            rows: [{ START: "2025-12-01T00:00:00", ir1: "9007199254740993.25" }, { START: "2026-02-01", ir1: 9 }],
+        } };
+    const render = () => {
+        const data = renderChartView(w, container, { renderChart: (_, dataset) => dataset });
+        const cells = [...container.querySelectorAll("tbody tr")].map(r => [...r.children].map(td => td.textContent));
+        assert.deepEqual(cells, data.labels.map((label, i) => [label, data.displayValues[i] ?? ""]));
+        return data;
+    };
+    let data = render();
+    assert.deepEqual(data.labels, ["Dec 2025", "Jan 2026", "Feb 2026"]);
+    assert.deepEqual(data.displayValues, ["9007199254740993.25", "0.00", "9.00"]);
+    assert.equal(data.values[1], 0);
+    assert.match(container.querySelector("canvas").getAttribute("aria-label"), /3 data points/);
+    const nodes = w.doc.tables.chart.composables;
+    nodes.find(n => n.kind === "formats").formats.START = { mask: "yyyy-mm-dd" };
+    chart.values[0].fn = "avg";
+    chart.sort = { by: "value", dir: "asc" };
+    assert.deepEqual(render().labels, ["2025-12-01", "2026-02-01"]);
+    assert.equal(container.querySelector("p"), null);
+    nodes.push({ kind: "sort", sorts: [{ col: "MISSING" }, { col: "start", dir: "desc" }] });
+    w.lastResult.rows.reverse();
+    data = render();
+    assert.deepEqual(data.labels, ["2026-02-01", "2026-01-01", "2025-12-01"]);
+    assert.equal(data.values[1], null);
+    assert.equal(data.displayValues[1], null);
+    w.schema.limits.maxChartPoints = 2;
+    assert.equal(render().labels.length, 2);
+    assert.match(container.querySelector("p").textContent, /limit of 2 points/);
+    nodes.push({ kind: " break ", breaks: ["ir1"] });
+    assert.equal(render().labels.length, 2);
+    assert.equal(container.querySelector("p"), null);
+    nodes.pop();
+    nodes.pop();
+    chart.sort = { by: "label" };
+    nodes.push({ kind: " sort ", sorts: [{ col: "ir1" }] });
+    assert.equal(render().labels.length, 2);
+    assert.equal(container.querySelector("p"), null);
+});
+
+test("masked buckets retain early years, skipped civil days and the report's wall-clock time", t => {
+    const previous = process.env.TZ;
+    process.env.TZ = "Pacific/Apia";
+    t.after(() => { if (previous === undefined) delete process.env.TZ; else process.env.TZ = previous; });
+    assert.equal(new Date(2011, 11, 30).getDate(), 31);
+    const w = { doc: reportState({}, { kind: "chart", type: "line", label: "START", bucket: "day",
+        values: [{ id: "ir1", fn: "count" }] }, { formats: { START: { mask: "yyyy-mm-dd hh:mm:ss dddd" } } }),
+        lastResult: { columns: [{ name: "START", type: "date" }, { name: "ir1", type: "number" }] } };
+    const container = document.createElement("div");
+    const labels = dates => {
+        w.lastResult.rows = dates.map(START => ({ START, ir1: 1 }));
+        renderChartView(w, container, { renderChart: () => null });
+        return [...container.querySelectorAll("tbody tr td:first-child")].map(cell => cell.textContent);
+    };
+    assert.deepEqual(labels(["0099-01-01"]), ["0099-01-01 00:00:00 Thursday"]);
+    assert.deepEqual(labels(["2011-12-29T15:43:17-10:00", "2011-12-31"]), [
+        "2011-12-29 15:43:17 Thursday", "2011-12-30 00:00:00 Friday", "2011-12-31 00:00:00 Saturday",
+    ]);
 });

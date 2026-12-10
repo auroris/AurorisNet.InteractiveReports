@@ -402,13 +402,15 @@ sorted, hidden, or formatted like an ordinary column.
 |---|---|
 | **Chart Type** | Bar, Line, Line with Area, or Pie. |
 | **Label** | The column whose values appear along the label axis (or as pie slices). |
+| **Group dates by** | For a date label, choose None, Day, Week, Month, Quarter, or Year. In label order, missing periods appear as zero for counts and sums or as gaps for other values. If filling the gaps would exceed the point limit, the chart shows the returned dates and a note. |
+| **Week starts on** | For weekly groups, choose Monday (default) or Sunday. |
 | **Value** | *Function of Column*: what each bar or point measures. **— Row Count —** counts rows per label. A numeric column also offers **— Each Row —**, which plots every row without summarising. |
-| **Orientation** | Vertical or Horizontal (not for pie). |
+| **Orientation** | For a Bar chart, choose Vertical or Horizontal. |
 | **Sort** | Order the labels by Label or by Value, ascending or descending. |
 | **Label Axis Title / Value Axis Title** | Optional axis captions (not for pie). |
 
 The chart draws the **whole filtered result**, never just one page, up to the report's
-point limit; the pager shows how many points were drawn. Hover over a bar or point for
+point limit. The pager shows how many points the report returned. Hover over a bar or point for
 its value. **View chart data** under the chart opens the same numbers as a table, which
 is also what screen readers and copy-and-paste use.
 

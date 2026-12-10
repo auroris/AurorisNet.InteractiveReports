@@ -186,17 +186,20 @@ function exactNumber(value, { minimum = 0, maximum = minimum } = {}, context = n
 }
 
 /**
- * Dates travel as session-local text (YYYY-MM-DD[ T]HH:MM:SS…). Parse the parts and build a local
- * Date. new Date("YYYY-MM-DD") would read UTC and can shift a day.
+ * Dates travel as session-local text (YYYY-MM-DD[ T]HH:MM:SS…). UTC holds the displayed civil
+ * fields for Intl formatting, including dates or times skipped by the viewer's time zone.
  *
  * @param {unknown} value - A value whose leading text may match `YYYY-MM-DD[ T]HH:MM[:SS]`.
- * @returns {{date: Date, text: string, time: string, timeSeconds: string}|null} Parsed local date and canonical display fragments, or `null`.
+ * @returns {{date: Date, text: string, time: string, timeSeconds: string}|null} UTC-backed civil fields and canonical display fragments, or `null`.
  */
 export const parseDateText = value => {
     const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?/.exec(String(value));
     if (!m) return null;
+    const date = new Date(0);
+    date.setUTCFullYear(+m[1], +m[2] - 1, +m[3]);
+    date.setUTCHours(+(m[4] ?? 0), +(m[5] ?? 0), +(m[6] ?? 0));
     return {
-        date: new Date(+m[1], +m[2] - 1, +m[3], +(m[4] ?? 0), +(m[5] ?? 0), +(m[6] ?? 0)),
+        date,
         text: `${m[1]}-${m[2]}-${m[3]}`,
         time: `${m[4] ?? "00"}:${m[5] ?? "00"}`,
         timeSeconds: `${m[4] ?? "00"}:${m[5] ?? "00"}:${m[6] ?? "00"}`,
@@ -480,7 +483,7 @@ function dateNameFormat(locale, part, style) {
     const key = `${locale}:${part}:${style}`;
     let format = dateNameFormats.get(key);
     if (!format) {
-        format = new Intl.DateTimeFormat(locale, { [part]: style });
+        format = new Intl.DateTimeFormat(locale, { [part]: style, timeZone: "UTC" });
         dateNameFormats.set(key, format);
     }
     return format;
@@ -513,29 +516,29 @@ function formatDateCode(value, code, context) {
     for (const t of tokens) {
         if ("literal" in t) { result += t.literal; continue; }
         switch (t.token) {
-            case "y": result += t.width <= 2 ? pad(date.getFullYear() % 100, 2) : pad(date.getFullYear(), 4); break;
+            case "y": result += t.width <= 2 ? pad(date.getUTCFullYear() % 100, 2) : pad(date.getUTCFullYear(), 4); break;
             case "m":
-                result += t.width === 1 ? String(date.getMonth() + 1)
-                    : t.width === 2 ? pad(date.getMonth() + 1, 2)
+                result += t.width === 1 ? String(date.getUTCMonth() + 1)
+                    : t.width === 2 ? pad(date.getUTCMonth() + 1, 2)
                     : t.width === 3 ? dateNameFormat(locale, "month", "short").format(date)
                     : t.width === 4 ? dateNameFormat(locale, "month", "long").format(date)
                     : dateNameFormat(locale, "month", "long").format(date).slice(0, 1).toLocaleUpperCase(locale);
                 break;
             case "d":
-                result += t.width === 1 ? String(date.getDate())
-                    : t.width === 2 ? pad(date.getDate(), 2)
+                result += t.width === 1 ? String(date.getUTCDate())
+                    : t.width === 2 ? pad(date.getUTCDate(), 2)
                     : t.width === 3 ? dateNameFormat(locale, "weekday", "short").format(date)
                     : dateNameFormat(locale, "weekday", "long").format(date);
                 break;
             case "h": {
-                const hours = twelveHour ? (date.getHours() % 12 || 12) : date.getHours();
+                const hours = twelveHour ? (date.getUTCHours() % 12 || 12) : date.getUTCHours();
                 result += t.width === 1 ? String(hours) : pad(hours, 2);
                 break;
             }
-            case "minute": result += t.width === 1 ? String(date.getMinutes()) : pad(date.getMinutes(), 2); break;
-            case "s": result += t.width === 1 ? String(date.getSeconds()) : pad(date.getSeconds(), 2); break;
+            case "minute": result += t.width === 1 ? String(date.getUTCMinutes()) : pad(date.getUTCMinutes(), 2); break;
+            case "s": result += t.width === 1 ? String(date.getUTCSeconds()) : pad(date.getUTCSeconds(), 2); break;
             case "ampm": {
-                const text = date.getHours() < 12 ? "AM" : "PM";
+                const text = date.getUTCHours() < 12 ? "AM" : "PM";
                 const shown = t.width === 3 ? text[0] : text;
                 result += t.upper ? shown : shown.toLowerCase();
                 break;

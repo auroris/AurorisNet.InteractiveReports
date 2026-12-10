@@ -6,6 +6,7 @@
 
 import { el, labeled, sel } from "../../core/dom.js";
 import { openDialog } from "../../core/dialog.js";
+import { formatDate } from "../../core/localization.js";
 import {
     assignShapeMetricIds,
     createView,
@@ -279,6 +280,21 @@ export function chartDialog(w) {
         ...chartable.map(c => ({ value: c.name, label: c.computed ? `ƒ ${c.label}` : c.label })),
     ], sourceColumn(active?.label)?.name ?? "");
     labelSel.required = true;
+    const bucketSel = sel(["", "day", "week", "month", "quarter", "year"].map(value => ({
+        value, label: w.t("chart.bucketUnit", { unit: value || "none" }),
+    })), active?.bucket ?? "");
+    const weekStartSel = sel(["monday", "sunday"].map((value, i) => ({
+        value, label: formatDate(w, new Date(Date.UTC(2026, 0, 5 - i)), { weekday: "long", timeZone: "UTC" }),
+    })), active?.weekStart ?? "monday");
+    const bucketField = labeled(w.t("chart.groupDatesBy"), bucketSel);
+    const weekStartField = labeled(w.t("calendar.weekStart"), weekStartSel);
+    const updateBucketFields = () => {
+        bucketField.hidden = sourceColumn(labelSel.value)?.type !== "date";
+        weekStartField.hidden = bucketField.hidden || bucketSel.value !== "week";
+    };
+    labelSel.addEventListener("change", updateBucketFields);
+    bucketSel.addEventListener("change", updateBucketFields);
+    updateBucketFields();
     const valueSel = sel([
         { value: "", label: w.t("chart.rowCount") },
         ...inputColumns.map(c => ({ value: c.name, label: c.computed ? `ƒ ${c.label}` : c.label })),
@@ -319,6 +335,9 @@ export function chartDialog(w) {
     const valueTitleInp = el("input", { class: "ir-input", type: "text", value: active?.valueAxisTitle ?? "", placeholder: w.t("common.optional") });
 
     const orientField = labeled(w.t("chart.orientation"), orientSel);
+    const updateOrientation = () => { orientField.hidden = typeSel.value !== "bar"; };
+    typeSel.addEventListener("change", updateOrientation);
+    updateOrientation();
     const labelTitleField = labeled(w.t("chart.labelAxisTitle"), labelTitleInp);
     const valueTitleField = labeled(w.t("chart.valueAxisTitle"), valueTitleInp);
     for (const field of [orientField, labelTitleField, valueTitleField])
@@ -336,6 +355,8 @@ export function chartDialog(w) {
                     rowField(w.t("common.function"), fnSel),
                     el("span", { class: "ir-row-of", "aria-hidden": "true" }, w.t("common.of")),
                     rowField(w.t("common.column"), valueSel))),
+            bucketField,
+            weekStartField,
             orientField,
             fieldGroup(w.t("chart.sort"),
                 el("div", { class: "ir-dlgrow" },
@@ -352,10 +373,14 @@ export function chartDialog(w) {
                 sort: { by: sortBySel.value, dir: sortDirSel.value },
             };
             const metric = {};
+            if (sourceColumn(labelSel.value)?.type === "date" && bucketSel.value) {
+                shape.bucket = bucketSel.value;
+                if (shape.bucket === "week") shape.weekStart = weekStartSel.value;
+            }
             if (valueSel.value) metric.col = valueSel.value;
             if (fnSel.value) metric.fn = fnSel.value;
+            if (typeSel.value === "bar") shape.orientation = orientSel.value;
             if (typeSel.value !== "pie") {
-                shape.orientation = orientSel.value;
                 if (labelTitleInp.value.trim()) shape.labelAxisTitle = labelTitleInp.value.trim();
                 if (valueTitleInp.value.trim()) shape.valueAxisTitle = valueTitleInp.value.trim();
             }
