@@ -31,7 +31,7 @@ function supportedLocale(value) {
  * @param {Element|object|string|null} context - A possible DOM element from which to begin walking ancestors and shadow hosts.
  * @returns {string|null} The nearest non-empty `lang` attribute, or `null`.
  */
-function nearestLanguage(context) {
+export function nearestLanguage(context) {
     let current = context?.nodeType === 1 ? context : null;
     while (current) {
         const language = current.getAttribute?.("lang");

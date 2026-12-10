@@ -42,7 +42,8 @@ export function buildSkeleton(w) {
         viewBtn("grid", "grid", w.t("toolbar.grid")),
         viewBtn("groupBy", "group", w.t("toolbar.groupBy")),
         viewBtn("pivot", "pivot", w.t("toolbar.pivot")),
-        viewBtn("chart", "chart", w.t("toolbar.chart")));
+        viewBtn("chart", "chart", w.t("toolbar.chart")),
+        viewBtn("calendar", "calendar", w.t("calendar.label")));
 
     const actionsBtn = el("button", {
         type: "button", class: "ir-btn ir-actionsbtn",
@@ -79,6 +80,7 @@ export function buildSkeleton(w) {
         chips: el("div", { class: "ir-chips", part: "chips", hidden: true }),
         table: el("table", { class: "ir-table", part: "table" }),
         chartWrap: el("div", { class: "ir-chartwrap", part: "chart-container", hidden: true }),
+        calendarWrap: el("div", { part: "calendar-container", hidden: true }),
         pager: el("div", { class: "ir-pager", part: "pager" }),
     };
     w.els.tablewrap = el("div", { class: "ir-tablewrap", part: "table-container" }, w.els.table);
@@ -95,6 +97,7 @@ export function buildSkeleton(w) {
         w.els.chips,
         w.els.tablewrap,
         w.els.chartWrap,
+        w.els.calendarWrap,
         w.els.pager);
 }
 

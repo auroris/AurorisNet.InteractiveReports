@@ -25,6 +25,8 @@ import { renderChips } from "./render/chips.js";
 import { renderGrid } from "./render/grid.js";
 import { canRenderChart, renderChartView } from "./render/chart-view.js";
 import { renderPager } from "./render/pager.js";
+import { calendarDialog } from "./calendar/fields.js";
+import { calendarRange, renderCalendar } from "./calendar/view.js";
 import { openViewDialog } from "./dialogs/view.js";
 import { retrieveExport } from "./export.js";
 import { controlList, pageSize, columnPresentation, linkSettings, validateEditProjection } from "./embedding.js";
@@ -68,7 +70,7 @@ const invalidDocument = cause => new TypeError(
 function copyReportDocument(value) {
     if (!value || typeof value !== "object" || Array.isArray(value)) throw invalidDocument();
     try {
-        return serializeReportState(value);
+        return JSON.parse(JSON.stringify(value));
     } catch (error) {
         throw invalidDocument(error);
     }
@@ -299,6 +301,7 @@ class ReportController {
     resetReportContext() {
         this.cancelCoalescedQueries();
         this._stateRevision++;
+        this.calendarAnchor = null;
         this.schema = null;
         this.doc = null;
         this.lastResult = null;
@@ -318,9 +321,13 @@ class ReportController {
      */
     clearReportView() {
         this.els.search.value = "";
+        this._calendarUnmount?.();
+        this._calendarUnmount = null;
         this.destroyChart();
         this.els.chartWrap.replaceChildren();
         this.els.chartWrap.hidden = true;
+        this.els.calendarWrap.hidden = true;
+        this.els.pager.hidden = false;
         this.els.tablewrap.hidden = false;
         this.els.table.replaceChildren();
         this.els.pager.replaceChildren();
@@ -401,6 +408,7 @@ class ReportController {
             const loadRequested = async () => {
                 if (!requestedSaved && initial) {
                     if (size != null) initial.page = { ...initial.page, index: 1, size };
+                    if (modeOf(initial) === "calendar") initial.range = calendarRange(this, initial);
                     return { summary: null, result: await api(this.definitionUrl("query"), { method: "POST", body: initial }) };
                 }
                 if (!requestedSaved) return api(withQuery(this.definitionUrl("default"), size == null ? {} : { pageSize: size }));
@@ -425,7 +433,8 @@ class ReportController {
             validateEditProjection(this);
             this.currentSaved = loaded.summary;
             applyFeatureChrome(this);
-            this.acceptResult(loaded.result, { source: "initial", requestId, revision });
+            await this.acceptLoadedResult(loaded.result, { source: "initial", requestId, revision });
+            if (seq !== this._seq) return false;
             this.refreshEmbedding();
             if (requestedUnavailable) this.notify(this.t("saved.unavailable"), "warn");
             return seq === this._seq && this.lastResult !== null;
@@ -766,6 +775,7 @@ class ReportController {
                 requestId,
                 signal: ctrl.signal,
             };
+            if (modeOf(this.doc) === "calendar") detail.document.range = calendarRange(this, this.doc);
             const EventType = this.ownerDocument?.defaultView?.CustomEvent ?? globalThis.CustomEvent;
             const proceed = this.dispatchEvent(new EventType("ir-before-query", {
                 bubbles: true,
@@ -799,6 +809,27 @@ class ReportController {
         } finally {
             if (ctrl === this._abort) this._abort = null;
             finishBusy();
+        }
+    }
+
+    /** Loads the current visible period when a saved calendar arrives with an unbounded hydration result. */
+    async acceptLoadedResult(result, options) {
+        if (modeOf(result.document) !== "calendar" || result.document.range) {
+            this.acceptResult(result, options);
+            return;
+        }
+        const previous = this.doc;
+        this.doc = structuredClone(result.document);
+        const priorAnchor = this.calendarAnchor;
+        this.calendarAnchor = null;
+        let accepted;
+        try {
+            accepted = await this.runQuery({ source: options.source, quiet: true });
+        } finally {
+            if (!accepted && this.isCurrentStateTransition(options.revision)) {
+                this.calendarAnchor = priorAnchor;
+                this.restoreLastGood(previous);
+            }
         }
     }
 
@@ -842,7 +873,20 @@ class ReportController {
      * Side effects: updates the rendered DOM.
      */
     renderView() {
-        const chartMode = modeOf(this.doc) === "chart";
+        const mode = modeOf(this.doc);
+        const calendar = mode === "calendar";
+        this.els.calendarWrap.hidden = !calendar;
+        this.els.pager.hidden = calendar;
+        if (calendar) {
+            this.destroyChart();
+            this.els.chartWrap.hidden = true;
+            this.els.tablewrap.hidden = true;
+            this._calendarUnmount = renderCalendar(this);
+            return;
+        }
+        this._calendarUnmount?.();
+        this._calendarUnmount = null;
+        const chartMode = mode === "chart";
         const chartRenderable = chartMode && canRenderChart(this);
         this.els.tablewrap.hidden = chartRenderable;
         this.els.chartWrap.hidden = !chartRenderable;
@@ -1126,7 +1170,7 @@ class ReportController {
             return;
         }
         if (resolution.status === "ambiguous") {
-            const name = this.t(mode === "groupBy" ? "group.label" : `toolbar.${mode}`);
+            const name = this.t(mode === "calendar" ? "calendar.label" : mode === "groupBy" ? "group.label" : `toolbar.${mode}`);
             this.showError(new Error(this.t("view.ambiguous", {
                 mode: name,
                 tables: resolution.candidates.map(candidate => candidate.tableId).join(", "),
@@ -1137,7 +1181,8 @@ class ReportController {
             this.showError(new Error(this.t("view.baseUnavailable")));
             return;
         }
-        openViewDialog(this, mode);
+        if (mode === "calendar") calendarDialog(this);
+        else openViewDialog(this, mode);
     }
 }
 

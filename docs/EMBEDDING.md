@@ -207,7 +207,7 @@ interactive-report::part(toolbar) {
 | Colours | `--ir-accent`, `--ir-accent-soft`, `--ir-border`, `--ir-border-light`, `--ir-bg`, `--ir-bg-soft`, `--ir-bg-header`, `--ir-text`, `--ir-text-muted`, `--ir-danger` |
 | Shape and type | `--ir-radius`, `--ir-font`, `--ir-font-size` |
 | Charts | `--ir-chart-1` to `--ir-chart-8` (series colours; the first is the single-series colour), `--ir-chart-grid`, `--ir-chart-text` |
-| Parts | `surface`, `heading`, `toolbar`, `notices`, `chips`, `table-container`, `table`, `chart-container`, `pager`, `menu`, `submenu`, `dialog` |
+| Parts | `surface`, `heading`, `toolbar`, `notices`, `chips`, `table-container`, `table`, `chart-container`, `calendar-container`, `pager`, `menu`, `submenu`, `dialog` |
 
 ### Dark mode
 

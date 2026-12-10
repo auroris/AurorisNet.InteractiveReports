@@ -47,7 +47,9 @@ export function normalizeReportState(raw, defaultPageSize = 50, defaults = null,
  * @returns {object} A detached JSON-compatible document with undefined object properties omitted.
  */
 export function serializeReportState(source) {
-    return JSON.parse(JSON.stringify(source));
+    const copy = JSON.parse(JSON.stringify(source));
+    delete copy.range;
+    return copy;
 }
 
 /**
@@ -742,6 +744,7 @@ export function replaceComposable(doc, location, replacement) {
  */
 export function modeOf(doc) {
     const kinds = ownShapeLocations(doc).map(location => kindOf(location.composable));
+    if (terminalComposableLocation(doc, "calendar")) return kinds.length ? "custom" : "calendar";
     if (kinds.length === 0) {
         const active = tableEntry(doc, doc?.activeTable);
         return token(active?.table?.from) === "definition"
@@ -768,6 +771,7 @@ const isViewCandidate = (doc, id, mode) => {
     const chain = activeChain(doc, id);
     if (!entry || !chain.length) return false;
     const shapes = ownShapeLocations(doc, id);
+    if (terminalComposableLocation(doc, "calendar", id)) return mode === "calendar" && shapes.length === 0;
     if (mode === "grid")
         return shapes.length === 0
             && token(entry.table?.from) === "definition";
@@ -821,6 +825,7 @@ export function resolveView(doc, mode) {
 export function resolveCreationBase(doc) {
     const root = activeChain(doc)[0];
     const isDefinitionBase = candidate => candidate
+        && !terminalComposableLocation(doc, "calendar", candidate.id)
         && ownShapeLocations(doc, candidate.id).length === 0
         && token(candidate.table?.from) === "definition";
     if (isDefinitionBase(root))
@@ -884,6 +889,7 @@ export function createView(doc, mode, shape, fromTableId) {
     if (mode === "grid") throw new Error("A base table cannot be created as a shaped view.");
     const source = tableEntry(doc, fromTableId);
     if (!source
+        || terminalComposableLocation(doc, "calendar", source.id)
         || ownShapeLocations(doc, source.id).length !== 0
         || token(source.table?.from) !== "definition")
         throw new Error("The selected base table is unavailable.");

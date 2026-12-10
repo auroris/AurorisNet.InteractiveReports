@@ -192,7 +192,7 @@ function exactNumber(value, { minimum = 0, maximum = minimum } = {}, context = n
  * @param {unknown} value - A value whose leading text may match `YYYY-MM-DD[ T]HH:MM[:SS]`.
  * @returns {{date: Date, text: string, time: string, timeSeconds: string}|null} Parsed local date and canonical display fragments, or `null`.
  */
-const parseDateText = value => {
+export const parseDateText = value => {
     const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?/.exec(String(value));
     if (!m) return null;
     return {

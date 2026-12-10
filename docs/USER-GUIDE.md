@@ -12,7 +12,7 @@ Contents
 4. [Settings chips](#settings-chips)
 5. [Column header menu](#column-header-menu)
 6. [The Actions menu](#the-actions-menu)
-7. [Views: Grid, Group By, Pivot, Chart](#views)
+7. [Views: Grid, Group By, Pivot, Chart, Calendar](#views)
 8. [Writing expressions](#writing-expressions)
 9. [Saved reports](#saved-reports)
 10. [Downloading](#downloading)
@@ -60,7 +60,7 @@ a new record the same way.
 | 1 | **Search scope** | Opens a menu to choose what the search box searches: *All Text Columns* (the default) or one specific column. |
 | 2 | **Search box** | Type the text or value to search for. The placeholder shows the current scope, for example *Search: Customer Name*. |
 | 3 | **Go** | Runs the search. Pressing Enter in the search box does the same. |
-| 4 | **View buttons** | Switch between Grid, Group By, Pivot, and Chart. The active view is tinted. Views that the report does not offer are hidden. |
+| 4 | **View buttons** | Switch between Grid, Group By, Pivot, Chart, and Calendar. The active view is tinted. Views that the report does not offer are hidden. |
 | 5 | **Actions** | Opens the menu of everything you can do to the report. See [The Actions menu](#the-actions-menu). |
 | 6 | **Saved Report** | Loads one of the report's saved layouts. Hidden when the report has no saved reports. See [Saved reports](#saved-reports). |
 | 7 | **Help** | Opens this guide in a window you can keep open, and move aside, while you work. |
@@ -357,9 +357,9 @@ count).
 
 ## Views
 
-The four view buttons on the toolbar switch between ways of looking at the same data.
-The first time you open Group By, Pivot, or Chart, its dialog asks how to shape the data;
-afterwards the button switches straight to the view you set up, and the **view chip**
+The view buttons on the toolbar switch between ways of looking at the same data.
+The first time you open Group By, Pivot, Chart, or Calendar, its dialog asks which columns to show.
+Afterwards the button switches straight to the view you set up, and the **view chip**
 reopens the dialog. Each view keeps its own column selection, sorting, filters,
 formats, and computed columns. Remove the view chip, or press the Grid button, to return
 to the detail rows.
@@ -411,6 +411,16 @@ The chart draws the **whole filtered result**, never just one page, up to the re
 point limit; the pager shows how many points were drawn. Hover over a bar or point for
 its value. **View chart data** under the chart opens the same numbers as a table, which
 is also what screen readers and copy-and-paste use.
+
+### Calendar
+
+Choose **Calendar** on the toolbar. Select a **Start date** and an **Entry title**. Add an **End date** for events spanning several days, or a **Category** to label and colour related entries. Use the view chip to edit these choices later.
+
+**Month** shows up to three entries per day. Select **+N more** to open the rest. **Week** places timed entries side by side when they overlap. **List** groups entries by day. **Previous**, **Today** and **Next** change the visible period. A saved calendar remembers its layout and opens on the current date.
+
+In the grid, use the arrow keys to move between days. **Home** and **End** move to the edges of the week. **Page Up** and **Page Down** change the period. Press **Enter** to reach a day’s entries, **Tab** or **Shift+Tab** to move between them, and **Escape** to return to the day. If the report offers edit links, select an entry to open its record.
+
+The footer counts the entries loaded for this period. When the report reaches its calendar limit, the notice gives the matching total. Filter the report to see entries on days marked **Not loaded**.
 
 ---
 

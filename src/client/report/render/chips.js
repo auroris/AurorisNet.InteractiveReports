@@ -13,9 +13,10 @@ import { el, icon } from "../../core/dom.js";
 import { formatList } from "../../core/localization.js";
 import { featureEnabled, labelOf } from "../schema.js";
 import { fnLabel } from "./format.js";
+import { calendarDialog } from "../calendar/fields.js";
 import { chartSummary } from "./chart-view.js";
 import {
-    activeShapeLocation,
+    activeShapeLocation, terminalComposableLocation,
     composableLocations,
     modeOf,
     normalizedHighlightRules,
@@ -34,7 +35,7 @@ import { tableContext } from "../table.js";
  * @param {string} mode - The canonical terminal mode.
  * @returns {string} The mode label.
  */
-const modeLabel = (w, mode) => w.t(mode === "groupBy" ? "group.label" : `toolbar.${mode}`);
+const modeLabel = (w, mode) => w.t(mode === "calendar" ? "calendar.label" : mode === "groupBy" ? "group.label" : `toolbar.${mode}`);
 
 const nodeFields = {
     filter: "filters",
@@ -157,7 +158,7 @@ function chipEdit(w, kind, index, location) {
         case "aggregate": aggregateDialog(w); break;
         case "computed": computeDialog(w, index); break;
         case "highlight": highlightDialog(w, index); break;
-        case "view": openViewDialog(w, modeOf(w.doc)); break;
+        case "view": modeOf(w.doc) === "calendar" ? calendarDialog(w) : openViewDialog(w, modeOf(w.doc)); break;
     }
 }
 
@@ -255,6 +256,7 @@ const orderedHighlights = locations => {
  * @returns {string} The shape summary.
  */
 function shapeSummary(w, mode) {
+    if (mode === "calendar") return labelOf(w, terminalComposableLocation(w.doc, "calendar").composable.start);
     const shape = activeShapeLocation(w.doc)?.composable ?? {};
     if (mode === "chart") {
         return shape.kind === "chart" ? chartSummary(w, shape) : w.t("toolbar.chart");
@@ -340,7 +342,7 @@ export function renderChips(w, container) {
             w,
             controls(entry.location, "highlight"))(entry));
 
-    if (mode !== "grid" && mode !== "custom" && activeShapeLocation(d)) {
+    if (mode !== "grid" && mode !== "custom" && (mode === "calendar" || activeShapeLocation(d))) {
         // Remove (back to grid) survives the feature lock; see the module design comment.
         const viewLock = featureEnabled(w, mode) ? {} : { editable: false };
         chips.push(chip({

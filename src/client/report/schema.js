@@ -12,7 +12,7 @@ import { presentColumn } from "./embedding.js";
 // API one canonical spelling and validation path.
 export const reportControlNames = Object.freeze([
     "search", "columns", "rename", "columnSettings", "filter", "sort", "pagination",
-    "controlBreak", "highlight", "aggregate", "compute", "groupBy", "pivot", "chart",
+    "controlBreak", "highlight", "aggregate", "compute", "groupBy", "pivot", "chart", "calendar",
     "savedReports", "download",
 ]);
 

@@ -93,6 +93,14 @@ async function exerciseReport(page) {
 for (const hostFirst of [true, false]) {
     test(`the report is isolated when the host loads ${hostFirst ? "first" : "last"}`, async ({ page }) => {
         await page.goto("/isolation.html");
+        // Host configuration uses the public document seed so the measured UI can switch to a real dated table.
+        await page.evaluate(() => {
+            document.querySelector("interactive-report").initialDocument = { activeTable: "base", tables: {
+                base: { from: "definition", composables: [{ kind: "compute",
+                    computed: [{ id: "ir1", expr: "TO_DATE(ORDER_DATE)" }] }] },
+                dates: { from: "base", composables: [{ kind: "calendar", start: "ir1", title: "CUSTOMER" }] },
+            } };
+        });
         if (hostFirst) await loadHost(page);
         const startup = await watchHost(page);
         await page.evaluate(() => import("/api/reports/ui/ir.js"));
@@ -114,5 +122,18 @@ for (const hostFirst of [true, false]) {
         expect(scheduled).toBeGreaterThan(0);
         // Both load orders scheduled 176 tasks in six Chromium runs on 2026-12-09.
         expect(scheduled).toBeLessThanOrEqual(192);
+
+        const calendarWatch = await watchHost(page);
+        const calendarTasks = await meter.evaluate(el => el.tasks);
+        await page.getByRole("button", { name: "Calendar", exact: true }).click();
+        const grid = page.getByRole("grid");
+        await expect(grid).toBeVisible();
+        const current = grid.locator('[tabindex="0"][data-day]');
+        await current.focus();
+        await current.press("PageDown");
+        await expect(page.locator('[part~="surface"]')).toHaveAttribute("aria-busy", "false");
+        await expect(grid.locator('[tabindex="0"][data-day]')).toBeFocused();
+        expect(await finishWatch(calendarWatch)).toEqual([]);
+        expect(await meter.evaluate(el => el.tasks) - calendarTasks).toBeLessThanOrEqual(192);
     });
 }

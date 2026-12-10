@@ -150,7 +150,7 @@ export async function loadSavedById(w, id) {
         if (!w.isCurrentStateTransition(transition)) return;
         w.currentSaved = loaded.summary;
         refreshSavedSelect(w);
-        w.acceptResult(loaded.result, { source: "saved-report", requestId, revision: transition });
+        await w.acceptLoadedResult(loaded.result, { source: "saved-report", requestId, revision: transition });
     } catch (err) {
         if (!w.isCurrentStateTransition(transition)) return;
         // Invariant: nothing validated: put doc, selection, and search back on the last
