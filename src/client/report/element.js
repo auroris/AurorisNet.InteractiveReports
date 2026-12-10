@@ -14,6 +14,7 @@ import { closeWidgetOverlays, createWidgetRoot, disposeWidget, setHostStyleSheet
 import { applyFeatureChrome, buildSkeleton } from "./skeleton.js";
 import { canonicalControlName, featureEnabled } from "./schema.js";
 import {
+    activeShapeLocation,
     invalidateChangedSchemas,
     modeOf,
     normalizeReportState,
@@ -25,6 +26,7 @@ import { loadSavedList, refreshSavedSelect } from "./saved.js";
 import { renderChips } from "./render/chips.js";
 import { renderGrid } from "./render/grid.js";
 import { canRenderChart, renderChartView } from "./render/chart-view.js";
+import { renderKpiView } from "./render/kpi-view.js";
 import { renderPager } from "./render/pager.js";
 import { calendarRange, renderCalendar } from "./calendar/view.js";
 import { openViewDialog } from "./dialogs/view.js";
@@ -329,6 +331,7 @@ class ReportController {
      */
     clearReportView() {
         this.els.search.value = "";
+        unmountWithin(this, this.els.chartWrap);
         this._calendarUnmount?.();
         this._calendarUnmount = null;
         this.destroyChart();
@@ -892,6 +895,7 @@ class ReportController {
      * Side effects: updates the rendered DOM.
      */
     renderView() {
+        unmountWithin(this, this.els.chartWrap);
         const mode = modeOf(this.doc);
         const calendar = mode === "calendar";
         this.els.calendarWrap.hidden = !calendar;
@@ -916,7 +920,10 @@ class ReportController {
             return;
         }
         this.els.table.replaceChildren();
-        this.renderChart();
+        if (activeShapeLocation(this.doc, "chart")?.composable.type.toLowerCase() === "kpi") {
+            this.destroyChart();
+            renderKpiView(this, this.els.chartWrap);
+        } else this.renderChart();
     }
 
     /**

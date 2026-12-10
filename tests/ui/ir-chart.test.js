@@ -5,6 +5,7 @@ import { hydratedResult, reportState } from "./report-state-fixture.js";
 import { reportControlNames } from "../../src/client/report/schema.js";
 import { translate } from "../../src/client/core/localization.js";
 import { openViewDialog } from "../../src/client/report/dialogs/view.js";
+import { draftFrom, ready, shapeFrom, switchType, writeView } from "../../src/client/report/builder/draft.js";
 import { renderChartView } from "../../src/client/report/render/chart-view.js";
 
 const window = new Window({ url: "https://host.example/dashboard" });
@@ -573,4 +574,157 @@ test("Chart.js draws stable colors and dashes, an informational legend, stacked 
     assert.equal(chart.options.cutout, "50%");
     assert.match(container.querySelector("canvas").getAttribute("aria-label"), /Donut chart/);
     assert.equal(typeof chart.options.plugins.legend.onClick, "function");
+});
+
+test("point and KPI drafts preserve role ids, stage-specific fields, and retire dimensions on a KPI switch", () => {
+    const columns = ["Label", "Series", "X", "Y", "Size"].map((name, i) => ({ name, type: i < 2 ? "text" : "number" }));
+    const chart = { kind: "chart", type: "Bubble", label: "Label", series: "Series", labelAxisTitle: "Amount",
+        values: [{ id: "ir5", col: "X", fn: "sum" }, { id: "ir7", col: "Y", fn: "avg" }, { id: "ir8", col: "Size", fn: "max" }] };
+    const doc = reportState({}, chart, { labels: { ir7: "Average", Series: "Region" }, formats: { Series: { mask: "0" } },
+        sorts: [{ col: "Series", dir: "asc" }, { col: "ir7", dir: "desc" }] });
+    const draft = draftFrom("chart", chart, columns);
+    const shape = (type, change = {}) => shapeFrom(doc, { ...switchType(draft, type), ...change }, chart, columns);
+    assert.deepEqual(shape("bubble"), { ...chart, type: "bubble" });
+    assert.deepEqual(shape("scatter").values, chart.values.slice(0, 2));
+    const raw = shape("bubble", { label: "" });
+    assert.equal(raw.series, "Series");
+    assert.equal(raw.label, undefined);
+    assert.ok(raw.values.every(m => !m.fn));
+    assert.equal(ready({ ...draft, label: "", values: [{ col: "Label" }, { col: "Y" }, { col: "Size" }] }, columns), false);
+    assert.deepEqual(shape("kpi"), { kind: "chart", type: "kpi", values: chart.values });
+    writeView(doc, switchType(draft, "kpi"), { location: { tableId: "chart", composableIndex: 0, composable: chart } }, columns);
+    const nodes = doc.tables.chart.composables;
+    assert.deepEqual(nodes.find(n => n.kind === "labels").labels, { ir7: "Average" });
+    assert.ok(!nodes.find(n => n.kind === "formats")?.formats.Series);
+    assert.deepEqual(nodes.find(n => n.kind === "sort").sorts, [{ col: "ir7", dir: "desc" }]);
+});
+
+test("the point gallery uses two numeric inputs and switches between required raw roles and grouped functions", async t => {
+    const w = document.body.appendChild(document.createElement("div"));
+    w.attachShadow({ mode: "open" });
+    t.after(() => w.remove());
+    const columns = [{ name: "L", type: "text" }, { name: "A", type: "number" }, { name: "B", type: "number" }];
+    w.schema = { columns, features: ["chart"], visualizationPreview: "manual",
+        capabilities: { chartAggregateFunctions: { number: ["count", "sum", "avg"], text: ["count"] } } };
+    w.doc = reportState();
+    w.doc.tables.base.schema = columns;
+    w.t = (key, values) => translate("en", key, values);
+    let applied;
+    w.apply = mutate => { mutate(w.doc); applied = chartStageOf(w.doc); };
+    const open = () => { openViewDialog(w, "chart"); return w.shadowRoot.querySelector('[role="dialog"]'); };
+    let dialog = open();
+    await chooseType(dialog, "Bubble");
+    const group = name => [...dialog.querySelectorAll("fieldset")].find(f => f.querySelector("legend").textContent === name);
+    assert.deepEqual([...dialog.querySelectorAll("legend")].map(l => l.textContent), ["X", "Y", "Size"]);
+    assert.equal(field(dialog, "Function"), undefined);
+    assert.deepEqual([...group("X").querySelectorAll("option")].map(o => o.value), ["", "A", "B"]);
+    dialog.querySelector("form").dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
+    assert.ok(w.shadowRoot.activeElement === field(group("X"), "Column").querySelector("select"), "incomplete Apply focuses X");
+    await chooseField(group("Size"), "Column", "B");
+    await chooseField(group("Y"), "Column", "B");
+    await chooseField(group("X"), "Column", "A");
+    await chooseField(dialog, "Label", "L");
+    await chooseField(group("X"), "Function", "sum");
+    await chooseType(dialog, "Scatter");
+    assert.equal(group("Size"), undefined);
+    assert.equal(field(dialog, "By"), undefined);
+    await chooseType(dialog, "KPI tiles");
+    assert.equal(field(dialog, "Label"), undefined);
+    assert.equal(field(dialog, "Series"), undefined);
+    assert.equal(dialog.querySelector("details"), null);
+    await chooseType(dialog, "Bubble");
+    assert.equal(field(group("X"), "Function").querySelector("select").value, "sum");
+    assert.equal(field(group("Size"), "Column").querySelector("select").value, "B");
+    await chooseField(dialog, "Label", "");
+    dialog.querySelector(".ir-btn-primary").click(); await tick();
+    assert.deepEqual(applied.values.map(m => m.col), ["A", "B", "B"]);
+    assert.ok(applied.values.every(m => !m.fn));
+    assert.equal(applied.sort, undefined);
+    w.doc = reportState();
+    w.doc.tables.base.schema = columns.slice(0, 2);
+    dialog = open();
+    const names = [...dialog.querySelectorAll('[role="radio"]')].map(r => r.textContent);
+    assert.ok(!names.includes("Scatter") && !names.includes("Bubble") && names.includes("KPI tiles"));
+    dialog.querySelector(".ir-dialog-x").click();
+    const saved = { kind: "chart", type: "bubble", label: "L", values: [{ id: "ir1", fn: "count" },
+        { id: "ir2", col: "L", fn: "countDistinct" }, { id: "ir3", col: "L", fn: "count" }] };
+    w.doc = reportState({}, saved);
+    w.doc.tables.base.schema = columns.slice(0, 1);
+    dialog = open();
+    assert.equal(dialog.querySelector('[role="radio"][aria-checked="true"]').textContent, "Bubble");
+    assert.ok(![...dialog.querySelectorAll('[role="radio"]')].some(r => r.textContent === "Scatter"));
+    dialog.querySelector(".ir-btn-primary").click(); await tick();
+    assert.deepEqual(JSON.parse(JSON.stringify(applied)), saved);
+});
+
+test("point charts keep row identity, exact table and tooltip coordinates, numeric axes and area-scaled bubble sizes", async t => {
+    const { renderChart } = await import("../../src/client/chart/render.js");
+    t.mock.method(window.HTMLCanvasElement.prototype, "getContext", function () {
+        return new Proxy({ canvas: this, measureText: () => ({ width: 10 }) }, {
+            get: (target, key) => key in target ? target[key] : () => {},
+        });
+    });
+    const view = { kind: "chart", type: "Bubble", label: "L", series: "S", labelAxisTitle: "Amount", valueAxisTitle: "Units",
+        values: [{ id: "ir5", col: "X", fn: "sum" }, { id: "ir2", col: "Y", fn: "avg" }, { id: "ir8", col: "N", fn: "sum" }] };
+    const w = { doc: reportState({}, view, { labels: { ir5: "Net", ir2: "Cases", ir8: "Weight" }, formats: { ir5: { mask: "0.00" } } }),
+        lastResult: { columns: [{ name: "ir8", type: "number" }, { name: "ir2", type: "number" }, { name: "s", type: "text" },
+            { name: "ir5", type: "number" }, { name: "l", type: "text" }], rows: [
+            { l: "Q", s: "Z", ir5: "9007199254740993.25", ir2: 4, ir8: 16 },
+            { l: "R", s: "A", ir5: 7, ir2: 8, ir8: 4 },
+            { l: "R", s: "Z", ir5: 5, ir2: null, ir8: 9 },
+            { l: "S", s: "A", ir5: 7, ir2: 10, ir8: 0 },
+        ] } };
+    const container = document.createElement("div");
+    const module = { renderChart: (_, spec) => spec };
+    const data = renderChartView(w, container, module);
+    assert.match(container.querySelector("canvas").getAttribute("aria-label"), /Bubble chart.*3 data points/);
+    assert.deepEqual([...container.querySelectorAll("th")].map(th => th.textContent), ["l", "s", "X (Net)", "Y (Cases)", "Size (Weight)"]);
+    assert.deepEqual([...container.querySelectorAll("tbody tr")].map(r => [...r.children].map(c => c.textContent)), [
+        ["Q", "Z", "9007199254740993.25", "4", "16"], ["R", "A", "7.00", "8", "4"],
+        ["R", "Z", "5.00", "", "9"], ["S", "A", "7.00", "10", "0"],
+    ]);
+    assert.deepEqual(data.datasets.map(d => [d.label, d.values]), [
+        ["A", [{ x: 7, y: 8, r: 10 }, { x: 7, y: 10, r: 0 }]],
+        ["Z", [{ x: Number("9007199254740993.25"), y: 4, r: 20 }]],
+    ]);
+    const bubble = renderChart(container.querySelector("canvas"), { ...data, preview: true });
+    t.after(() => bubble.destroy());
+    assert.equal(bubble.config.type, "bubble");
+    assert.equal(bubble.scales.x.type, "linear");
+    assert.equal(bubble.scales.y.type, "linear");
+    assert.equal(bubble.scales.x.options.title.text, "Amount");
+    assert.equal(bubble.scales.y.options.title.text, "Units");
+    assert.deepEqual(bubble.options.plugins.tooltip.callbacks.label({ datasetIndex: 1, dataIndex: 0 }),
+        ["l: Q", "s: Z", "X (Net): 9007199254740993.25", "Y (Cases): 4", "Size (Weight): 16"]);
+    delete view.label; delete view.series; view.type = "Scatter"; view.values = view.values.slice(0, 2).map(m => ({ id: m.id, col: m.col }));
+    w.lastResult.rows[2].ir2 = "unavailable";
+    const scatter = renderChartView(w, container, { renderChart: (canvas, spec) => renderChart(canvas, { ...spec, preview: true }) });
+    t.after(() => scatter.destroy());
+    assert.equal(scatter.config.type, "scatter");
+    assert.deepEqual([...container.querySelectorAll("th")].map(th => th.textContent), ["X (Net)", "Y (Cases)"]);
+    assert.deepEqual(scatter.data.datasets[0].data.map(p => p.x), [Number("9007199254740993.25"), 7, 7]);
+    assert.equal(scatter.scales.x.type, "linear");
+});
+
+test("a preview rewritten to a partially projected KPI produces zero tiles and never requests Chart.js", async t => {
+    const w = document.body.appendChild(document.createElement("div"));
+    w.attachShadow({ mode: "open" });
+    t.after(() => w.remove());
+    const columns = [{ name: "L", type: "text" }];
+    w.schema = { columns, features: ["chart"], visualizationPreview: "manual" };
+    w.doc = reportState();
+    w.doc.tables.base.schema = columns;
+    w.t = (key, values) => translate("en", key, values);
+    let chartLoads = 0;
+    w.drawPreviewChart = () => { chartLoads++; return Promise.resolve(); };
+    const kpi = { kind: "chart", type: "kpi", values: [{ id: "ir4", fn: "count" }, { id: "ir5", fn: "count" }] };
+    w.previewQuery = async () => ({ document: reportState({}, kpi), columns: [{ name: "ir5", type: "number" }], rows: [{ ir5: 4 }] });
+    openViewDialog(w, "chart");
+    const dialog = w.shadowRoot.querySelector('[role="dialog"]');
+    await chooseField(dialog, "Label", "L");
+    [...dialog.querySelectorAll("button")].find(b => b.textContent === "Preview").click();
+    await until(() => dialog.querySelector('[role="status"]').textContent === "0 tiles", "a partial KPI projection");
+    assert.equal(chartLoads, 0);
+    assert.equal(dialog.querySelector("dl, canvas"), null);
+    dialog.querySelector(".ir-dialog-x").click();
 });

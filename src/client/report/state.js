@@ -1496,7 +1496,7 @@ export function pruneRetiredPivotOutputs(
  * @param {object} shape - The chart definition whose label and metric output names are derived.
  * @returns {Array<string>} Nonblank generated output column names for the chart.
  */
-const chartOutputColumns = shape => [shape?.label, ...(shape?.values ?? []).map(metric => metric.id)]
+const chartOutputColumns = shape => [shape?.label, shape?.series, ...(shape?.values ?? []).map(metric => metric.id)]
     .filter(name => typeof name === "string" && name.length > 0);
 
 // Invariant: chart output names are stable when an edit changes only presentation or keeps the

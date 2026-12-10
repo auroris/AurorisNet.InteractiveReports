@@ -6,11 +6,14 @@ import { mount } from "../../core/preact-mount.js";
 import { errorLines } from "../../core/api.js";
 import { CalendarFields } from "../calendar/fields.js";
 import { Calendar } from "../calendar/view.js";
-import { modeOf, nextTableId } from "../state.js";
+import { canRenderChart } from "../render/chart-view.js";
+import { KpiView } from "../render/kpi-view.js";
+import { activeShapeLocation, modeOf, nextTableId } from "../state.js";
+import { featureEnabled } from "../schema.js";
 import { shapeInputColumns, structuralTableColumns } from "../table.js";
 import { Gallery, entries } from "./gallery.js";
 import { ChartFields } from "./chart-fields.js";
-import { draftFrom, fieldMessages, ready, switchType, writeView } from "./draft.js";
+import { draftFrom, fieldMessages, isPointChart, ready, switchType, writeView } from "./draft.js";
 
 /** Owns the Chart.js instance and releases its observers when a preview is superseded or closed. */
 function ChartPreview({ w, result, onCount }) {
@@ -33,12 +36,14 @@ export function visualizationBuilder(w, mode, target) {
     const chartColumns = shapeInputColumns(w, target.location, target.baseTableId);
     const calendarColumns = mode === "calendar" && target.location
         ? structuralTableColumns(w, target.location.tableId) : chartColumns;
-    const available = entries.filter(entry => entry.available(w, calendarColumns));
     const fields = type => type === "calendar" ? calendarColumns : chartColumns;
     let working = draftFrom(mode, target.location?.composable, fields(mode));
+    // A saved point chart can use one numeric column twice or aggregate counts from text columns.
+    const savedPoint = target.location && isPointChart(working.type) && featureEnabled(w, "chart") ? working.type : null;
+    const available = entries.filter(entry => entry.id === savedPoint || entry.available(w, fields(entry.id)));
     if (!available.some(entry => entry.id === working.type))
         working = switchType(working, available[0]?.id ?? "");
-    const canSubmit = draft => !!draft.type && ready(draft);
+    const canSubmit = draft => !!draft.type && ready(draft, fields(draft.type));
     function Editor({ id }) {
         const [draft, setDraft] = useState(working);
         const [request, setRequest] = useState(null);
@@ -85,8 +90,11 @@ export function visualizationBuilder(w, mode, target) {
         };
         const result = preview.result;
         const resultMode = result && modeOf(result.document);
+        const shape = resultMode === "chart" && activeShapeLocation(result.document, "chart")?.composable;
+        const kpi = shape?.type?.toLowerCase() === "kpi";
+        const kpiRenderable = kpi && canRenderChart({ doc: result.document, lastResult: result });
         return h("div", { class: styles.builder },
-            h(Gallery, { w, columns: calendarColumns, type: draft.type, validity, onChange: type => update(switchType(draft, type)) }),
+            h(Gallery, { w, visible: available, type: draft.type, validity, onChange: type => update(switchType(draft, type)) }),
             draft.type && h(draft.type === "calendar" ? CalendarFields : ChartFields, { w, columns: fields(draft.type),
                 value: draft, onChange: update, validity }),
             h("section", { class: styles.preview, "aria-label": w.t("builder.preview"), "aria-busy": String(!!preview.busy) },
@@ -97,9 +105,11 @@ export function visualizationBuilder(w, mode, target) {
                     : preview.error ? groups.length ? groups.map(([key, messages], i) =>
                         h("p", { id: id + "-error-" + i, key }, messages.join(" "))) : errorLines(preview.error, w).join(" ")
                     : resultMode === "calendar" ? w.t("calendar.entries", { count: result.rows.length })
+                    : kpi ? w.t("builder.tiles", { count: kpiRenderable && result.rows.length ? shape.values.length : 0 })
                     : resultMode === "chart" && preview.count != null ? w.t("builder.points", { count: preview.count }) : null),
                 resultMode === "calendar" && h(Calendar, { w, result, preview: true }),
-                resultMode === "chart" && h(ChartPreview, { w, result, onCount })));
+                kpiRenderable && h(KpiView, { w, result }),
+                resultMode === "chart" && !kpi && h(ChartPreview, { w, result, onCount })));
     }
     openDialog({ owner: w, title: w.t("builder.title"), width: "64rem",
         build: (body, dialog) => mount(w, body, h(Editor, { id: dialog.root.getAttribute("aria-labelledby") })),

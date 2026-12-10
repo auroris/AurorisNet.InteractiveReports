@@ -1,10 +1,11 @@
 // Chart.js assembly boundary. This is the only module that knows Chart.js, which is tree-shaken down
-// to the four forms the state document allows (bar, line, area, pie).
+// to the chart forms the state document allows.
 
 import {
     ArcElement,
     BarController,
     BarElement,
+    BubbleController,
     CategoryScale,
     Chart,
     Filler,
@@ -14,6 +15,7 @@ import {
     LinearScale,
     PieController,
     PointElement,
+    ScatterController,
     Tooltip,
 } from "chart.js";
 import { readTheme, withAlpha, sliceColors } from "./theme.js";
@@ -22,6 +24,7 @@ Chart.register(
     ArcElement,
     BarController,
     BarElement,
+    BubbleController,
     CategoryScale,
     Filler,
     Legend,
@@ -30,6 +33,7 @@ Chart.register(
     LinearScale,
     PieController,
     PointElement,
+    ScatterController,
     Tooltip);
 
 /**
@@ -55,6 +59,7 @@ export function renderChart(canvas, spec) {
     const theme = readTheme(canvas);
     const font = theme.font;
     const pie = spec.type === "pie";
+    const point = spec.type === "scatter" || spec.type === "bubble";
     const horizontal = !pie && spec.horizontal;
     const colors = sliceColors(1 + Math.max(...spec.datasets.map(dataset => dataset.slot)), theme.palette);
     const datasets = spec.datasets.map(({ label, values, slot }) => {
@@ -65,6 +70,8 @@ export function renderChart(canvas, spec) {
             dataset.backgroundColor = sliceColors(values.length, theme.palette);
             dataset.borderColor = theme.surface;
             dataset.borderWidth = 2;
+        } else if (point) {
+            dataset.backgroundColor = color;
         } else if (spec.type === "bar") {
             dataset.backgroundColor = color;
             dataset.borderRadius = 4;
@@ -96,7 +103,7 @@ export function renderChart(canvas, spec) {
     const valueAxis = {
         stacked: spec.stacked,
         // Bars and filled areas encode magnitude from zero; a cut axis would lie.
-        beginAtZero: spec.type !== "line",
+        beginAtZero: spec.type === "bar" || spec.type === "area",
         grid: { color: theme.grid, drawTicks: false },
         border: { display: false },
         ticks: { color: theme.text, font, callback: value => formatNumber(value, spec.locale), padding: 6 },
@@ -108,7 +115,7 @@ export function renderChart(canvas, spec) {
         : horizontal ? ctx.parsed.x : ctx.parsed.y;
 
     return new Chart(canvas, {
-        type: pie ? "pie" : spec.type === "bar" ? "bar" : "line",
+        type: spec.type === "area" ? "line" : spec.type,
         data: { labels: spec.labels, datasets },
         options: {
             ...(pie && spec.hole ? { cutout: "50%" } : {}),
@@ -119,10 +126,10 @@ export function renderChart(canvas, spec) {
                 ? false
                 : { duration: 300 },
             indexAxis: horizontal ? "y" : "x",
-            interaction: pie || spec.type === "bar"
+            interaction: point || pie || spec.type === "bar"
                 ? { mode: "nearest", intersect: true }
                 : { mode: "index", intersect: false },
-            scales: pie ? {} : horizontal
+            scales: pie ? {} : point ? { x: { ...valueAxis, type: "linear", title: axisTitle(spec.labelAxisTitle) }, y: valueAxis } : horizontal
                 ? { x: valueAxis, y: categoryAxis }
                 : { x: categoryAxis, y: valueAxis },
             plugins: {
@@ -132,8 +139,9 @@ export function renderChart(canvas, spec) {
                     enabled: !spec.preview,
                     callbacks: {
                         label: ctx => {
-                            const value = tooltipValue(ctx);
                             const metric = spec.datasets[ctx.datasetIndex];
+                            if (point) return metric.displayValues[ctx.dataIndex];
+                            const value = tooltipValue(ctx);
                             const display = metric.displayValues[ctx.dataIndex] ?? formatNumber(value, spec.locale);
                             if (!pie) return `${metric.label}: ${display}`;
                             const total = metric.values.reduce((sum, v) => sum + (v ?? 0), 0);
