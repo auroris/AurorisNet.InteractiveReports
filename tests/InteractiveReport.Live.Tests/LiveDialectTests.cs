@@ -900,7 +900,7 @@ public class LiveDialectTests
         };
         var marker = dialect is ReportDialect.Oracle or ReportDialect.Oracle11g ? ":" : "@";
         definition.Sql = $"SELECT ORDER_ID FROM IR_TEST_ORDERS WHERE ORDER_INSTANT >= {marker}{period}Start "
-            + $"AND ORDER_INSTANT < {marker}{period}End AND ORDER_ID >= {marker}select /* {marker}{period}To */";
+            + $"AND ORDER_INSTANT < {marker}{period}End AND ORDER_ID >= {marker}select /* {marker}asOf */";
         var state = Doc();
         state.Parameters = new()
         {
