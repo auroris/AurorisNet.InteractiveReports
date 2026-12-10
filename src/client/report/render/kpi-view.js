@@ -24,8 +24,8 @@ export function KpiView({ w, result }) {
 }
 
 /** Mounts tiles in a dedicated child of the shared chart surface. */
-export function renderKpiView(w, container, result = w.lastResult) {
+export function renderKpiView(w, container) {
     const root = container.ownerDocument.createElement("div");
     container.replaceChildren(root);
-    mount(w, root, h(KpiView, { w, result }));
+    mount(w, root, h(KpiView, { w, result: w.lastResult }));
 }
