@@ -85,7 +85,7 @@ export async function executeReport(db, definition, requestedState, discoveredSc
     activeHighlights.forEach((hl, idx) => {
         try {
             const ast = parseExpression(hl.expr);
-            const { sql, bindings } = emitSqlite(ast, relation.physicalColumns, relation.schema);
+            const { sql, bindings } = emitSqlite(ast, relation.physicalColumns);
             const markerName = `__irh_${idx}`;
             highlightMarkers.push(`(CASE WHEN ${sql} THEN 1 ELSE 0 END) AS "${markerName}"`);
             highlightBindings.push(...bindings);
