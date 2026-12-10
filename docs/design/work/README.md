@@ -1,6 +1,6 @@
-# Work plan: visualizations and Preact
+# Work plan: visualizations, Preact and report parameters
 
-This folder turns [the visualization specification](../VISUALIZATIONS.md) into work packages that independent workers can implement. Each worker receives three things: [RULES.md](RULES.md), its own brief, and the specification. Reviewers receive [REVIEW.md](REVIEW.md), the brief, and the diff.
+This folder turns the [visualization specification](../VISUALIZATIONS.md) and [report parameters specification](../PARAMETERS.md) into work packages that independent workers can implement. Each worker receives [RULES.md](RULES.md), its own brief, and the corresponding specification. Reviewers receive [REVIEW.md](REVIEW.md), the brief, and the diff.
 
 The project keeps no backward compatibility. Old report documents, old configured files and older servers are not supported, and no package writes migrations or fallbacks.
 
@@ -29,6 +29,9 @@ Feature packages (WP) and Preact migrations (M) run side by side. Each wave pair
 | 8 | [WP-14 Scatter, bubble and KPI in the view](WP-14-scatter-kpi-client.md), [M-07 List-of-values dialog, toolbar, and removal of `parts.js`](M-07-lov-toolbar.md) | |
 | 9 | [M-08 Grid renderer](M-08-grid.md) | Last migration; has a performance check. |
 | 10 | [WP-15 Screenshots and documentation pass](WP-15-docs.md) | After the grid, so screenshots show the final markup. |
+| 11 | [WP-16 Report parameters engine](WP-16-parameters-engine.md) | Parameter binding, schema payload and demo engine. |
+| 12 | [WP-17 Parameter bar](WP-17-parameter-bar.md) | Apply, Reset and period presets. |
+| 13 | [WP-18 Shared parameters and download-only](WP-18-shared-parameters.md) | Followers share the source report's parameters and cutoff. |
 
 Each brief's first line repeats its wave and dependencies.
 
@@ -38,21 +41,23 @@ These files are edited by more than one package, in this order. A worker that is
 
 | File | Packages, in order |
 |---|---|
-| `src/InteractiveReport.Core/Model/ReportState.cs` | WP-03, WP-06, WP-08, WP-10, WP-12 |
-| `src/InteractiveReport.Core/Model/ReportDefinition.cs`, `src/InteractiveReport.AspNetCore/ConfigurationReportDefinitionStore.cs`, `src/InteractiveReport.AspNetCore/InteractiveReportApiModels.cs` | WP-03, WP-07, WP-10 |
-| `src/InteractiveReport.AspNetCore/InteractiveReportServer.cs` | WP-03, WP-04, WP-07, WP-10 |
-| `src/InteractiveReport.Core/Validation/ReportStateResolver.cs`, `StateStructureValidator.cs` | WP-03, WP-06, WP-08, WP-10, WP-12 |
+| `src/InteractiveReport.Core/Model/ReportState.cs` | WP-03, WP-06, WP-08, WP-10, WP-12, WP-16 |
+| `src/InteractiveReport.Core/Model/ReportDefinition.cs`, `src/InteractiveReport.AspNetCore/ConfigurationReportDefinitionStore.cs`, `src/InteractiveReport.AspNetCore/InteractiveReportApiModels.cs` | WP-03, WP-07, WP-10, WP-16 |
+| `src/InteractiveReport.AspNetCore/InteractiveReportServer.cs` | WP-03, WP-04, WP-07, WP-10, WP-16 |
+| `src/InteractiveReport.Core/Validation/ReportStateResolver.cs`, `StateStructureValidator.cs` | WP-03, WP-06, WP-08, WP-10, WP-12, WP-16 |
 | `src/InteractiveReport.Core/Validation/ShapeBindingRules.cs` | WP-06, WP-08, WP-10, WP-12 |
 | `src/InteractiveReport.Core/Composition/ComposableSqlPlanner.cs` | WP-06, WP-08, WP-10, WP-12 |
 | `src/InteractiveReport.Core/Composition/ComposableTerminalQueryComposer.cs`, `src/InteractiveReport.Core/Execution/ReportExecutor.cs` | WP-03, WP-04, WP-08, WP-10, WP-12 |
 | `src/InteractiveReport.Client.FileDownload/*Presentation.cs` | WP-04, WP-08, WP-10, WP-12 |
-| `schemas/report-document.schema.json` | WP-03, WP-06, WP-08, WP-10, WP-12 |
-| `src/browser-server/compiler.js`, `executor.js`, `presentation.js` | WP-03, WP-04, WP-06, WP-08, WP-10, WP-12 |
-| `src/browser-server/schema.js` | WP-03, WP-07, WP-08, WP-10 |
+| `schemas/report-document.schema.json` | WP-03, WP-06, WP-08, WP-10, WP-12, WP-16 |
+| `src/browser-server/compiler.js`, `presentation.js` | WP-03, WP-04, WP-06, WP-08, WP-10, WP-12 |
+| `src/browser-server/executor.js` | WP-03, WP-04, WP-06, WP-08, WP-10, WP-12, WP-16 |
+| `src/browser-server/schema.js` | WP-03, WP-07, WP-08, WP-10, WP-16 |
+| `src/browser-server/saved-reports.js` | WP-04, WP-16 |
 | `src/client/core/dom.js` | WP-01, WP-05 |
-| `src/client/report/state.js` | WP-05, WP-08, WP-11 |
-| `src/client/report/element.js` | WP-05, WP-11, WP-14 |
-| `src/client/report/skeleton.js` | WP-05, WP-11, M-07 |
+| `src/client/report/state.js` | WP-05, WP-08, WP-11, WP-17, WP-18 |
+| `src/client/report/element.js` | WP-05, WP-11, WP-14, WP-17, WP-18 |
+| `src/client/report/skeleton.js` | WP-05, WP-11, M-07, WP-17, WP-18 |
 | `src/client/report/render/chips.js` | WP-05, M-05 |
 | `src/client/report/dialogs/view.js` | WP-08, WP-09, WP-11, M-04 |
 | `src/client/report/render/chart-view.js` | WP-08, WP-09, WP-13, WP-14 |
@@ -64,8 +69,8 @@ These files are edited by more than one package, in this order. A worker that is
 | `src/client/locales/en.js`, `fr-CA.js` | every feature package, each in its own namespace block; migrations add none |
 | `src/client/ir.css` | feature packages add their own blocks; migrations edit only their component's rules |
 | `docs/USER-GUIDE.md` | each package edits only the section its brief names |
-| `docs/API.md` | WP-03, WP-04, WP-07, WP-08, WP-10 |
-| `docs/EMBEDDING.md` | WP-05, WP-11, and any migration that changes a `part` |
+| `docs/API.md` | WP-03, WP-04, WP-07, WP-08, WP-10, WP-16 |
+| `docs/EMBEDDING.md` | WP-05, WP-11, any migration that changes a `part`, WP-17, WP-18 |
 
 ## Definition of done for every package
 

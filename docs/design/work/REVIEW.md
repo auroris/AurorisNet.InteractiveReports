@@ -1,6 +1,6 @@
 # Review checklist
 
-Each reviewer receives this file, the package's brief, [RULES.md](RULES.md), [the specification](../VISUALIZATIONS.md) and the diff. Run three reviewers per package, one per lens below, so each reads the diff with one question in mind. A fourth reviewer for packages that change SQL (WP-02, WP-03, WP-06, WP-08, WP-10, WP-12) checks only the SQL lens.
+Each reviewer receives this file, the package's brief, [RULES.md](RULES.md), the applicable [visualization](../VISUALIZATIONS.md) or [parameter](../PARAMETERS.md) specification, and the diff. Run three reviewers per package, one per lens below, so each reads the diff with one question in mind. A fourth reviewer for packages that change SQL or parameter binding (WP-02, WP-03, WP-06, WP-08, WP-10, WP-12, WP-16) checks only the SQL lens.
 
 Review the diff against the brief, not against what you would have built. Something the brief does not ask for is a finding even if it is good.
 
