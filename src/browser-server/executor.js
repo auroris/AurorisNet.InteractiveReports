@@ -12,14 +12,10 @@ import { parseExpression } from "./expressions/parser.js";
  * @param {object} definition
  * @param {object} requestedState
  * @param {object} discoveredSchema
+ * @param {boolean} [forDownload] Apply the unpaged download limit across all calendar dates.
  * @returns {Promise<object>} ReportResult matching the protocol contract
  */
-export function executeReport(db, definition, requestedState, discoveredSchema) {
-    return executeReportQuery(db, definition, requestedState, discoveredSchema, false);
-}
-
-/** Executes a report or file request using its delivery limit and visible period. */
-export async function executeReportQuery(db, definition, requestedState, discoveredSchema, forDownload) {
+export async function executeReport(db, definition, requestedState, discoveredSchema, forDownload = false) {
     const startTime = Date.now();
     const document = resolveReportState(definition.defaultState, requestedState, definition.defaultPageSize);
     if (forDownload) delete document.range;
@@ -185,7 +181,7 @@ export async function executeReportQuery(db, definition, requestedState, discove
 
     if (isChartTerminal) {
         if (totalRows > maxChartPoints) {
-            throw new Error(`chart would draw more than ${maxChartPoints} points — filter further or aggregate to fewer categories`);
+            throw new Error(`chart would draw more than ${maxChartPoints} points â€” filter further or aggregate to fewer categories`);
         }
         if (chartComposable.type === "pie") {
             const metricColName = relation.schema[1]?.name;

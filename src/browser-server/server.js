@@ -4,7 +4,7 @@
 
 import { CalendarValidationError } from "./compiler.js";
 import { discoverSchema } from "./schema.js";
-import { executeReportQuery, executeLov, exportCsv } from "./executor.js";
+import { executeReport, executeLov, exportCsv } from "./executor.js";
 import { renderCsvTable } from "./presentation.js";
 import { renderHtmlReport, HtmlExportLimitError } from "./html.js";
 import {
@@ -146,7 +146,7 @@ export class InteractiveReportServer {
         }
 
         const schema = this.getSchema(reportName);
-        return await executeReportQuery(this.db, def, reportState, schema, forDownload);
+        return await executeReport(this.db, def, reportState, schema, forDownload);
     }
 
     /**
