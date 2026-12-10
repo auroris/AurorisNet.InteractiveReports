@@ -47,13 +47,18 @@ public static class ServiceCollectionExtensions
                     child.Key.Equals(nameof(ReportDefinition.VisualizationPreview), StringComparison.OrdinalIgnoreCase));
                 if (setting is not null && (setting.Value is not ("auto" or "manual") || setting.GetChildren().Any()))
                     throw new InvalidOperationException($"Report '{report.Key}': visualizationPreview must be auto or manual.");
-                var seriesLimit = report.GetChildren().FirstOrDefault(child =>
-                    child.Key.Equals(nameof(ReportDefinition.MaxChartSeries), StringComparison.OrdinalIgnoreCase));
-                if (seriesLimit is not null && (!int.TryParse(seriesLimit.Value, System.Globalization.NumberStyles.Integer,
-                        System.Globalization.CultureInfo.InvariantCulture, out var maxSeries) || maxSeries is < 1 or > 50 || seriesLimit.GetChildren().Any()))
-                    throw new InvalidOperationException($"Report '{report.Key}': maxChartSeries must be between 1 and 50.");
+                ValidateLimit(report, "maxChartSeries", 50);
+                ValidateLimit(report, "maxCalendarEvents", 10_000);
             }
         });
+        static void ValidateLimit(IConfigurationSection report, string key, int maximum)
+        {
+            var setting = report.GetChildren().FirstOrDefault(child => child.Key.Equals(key, StringComparison.OrdinalIgnoreCase));
+            if (setting is not null && (!int.TryParse(setting.Value, System.Globalization.NumberStyles.Integer,
+                    System.Globalization.CultureInfo.InvariantCulture, out var limit) || limit < 1 || limit > maximum || setting.GetChildren().Any()))
+                throw new InvalidOperationException($"Report '{report.Key}': {key} must be between 1 and {maximum}.");
+        }
+
         services.Configure<InteractiveReportOptions>(section);
         services.Configure<InteractiveReportOptions>(options => ParameterConfiguration.Bind(configuration, section, options));
         services.TryAddSingleton(TimeProvider.System);

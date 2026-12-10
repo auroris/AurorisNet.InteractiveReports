@@ -78,6 +78,8 @@ Configured under the `InteractiveReport` section (validated at startup).
 
 Each entry under `InteractiveReport:Reports:<name>` configures `sql` (trusted base `SELECT`, no trailing `ORDER BY`), `dataSource`/`provider` or `connection`, `authorization` (`allowAnonymous` defaults to `false`; optional ASP.NET Core `policy`), `contextParams`, `features`, `defaultState`, `maxRows` (`100000`), `defaultPageSize` (`50`), `maxPageSize` (`1000`), `commandTimeoutSeconds` (`30`), `columns`, `editLink`, and `createLink`.
 
+Use `parameters` for reader-selected SQL values and `timeZone` for their civil dates. Chart settings include `maxChartPoints` (1,000), `maxChartSeries` (12) and `visualizationPreview` (`auto`). Calendar queries default to 2,000 events through `maxCalendarEvents`.
+
 See [Integration API](docs/API.md#report-definitions) and [Saved reports](docs/SAVED-REPORTS.md) for every setting and default.
 
 ## Documentation

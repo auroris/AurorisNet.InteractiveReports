@@ -75,8 +75,8 @@ internal sealed class ParameterConfiguration
             if (paths.Contains(declared.Path))
             {
                 if (source.Kind(declared) != JsonValueKind.Object) throw Error("parameters", "parameters must be an object");
-                definition.Parameters = new(StringComparer.Ordinal);
-                foreach (var entry in source.Children(declared))
+                definition.Parameters = new(StringComparer.OrdinalIgnoreCase);
+                foreach (var entry in source.Children(declared, report.Key))
                 {
                     var path = "parameters." + entry.Key;
                     if (source.Kind(entry) != JsonValueKind.Object) throw Error(path, "a parameter specification is required");
@@ -127,13 +127,22 @@ internal sealed class ParameterConfiguration
         }
     }
 
-    private IEnumerable<IConfigurationSection> Children(IConfigurationSection section)
+    private IEnumerable<IConfigurationSection> Children(IConfigurationSection section, string reportName)
     {
         var children = section.GetChildren().ToDictionary(c => c.Key, StringComparer.OrdinalIgnoreCase);
         foreach (var provider in _providers)
-            if (_originals.TryGetValue((provider, section.Path.ToUpperInvariant()), out var node) && node.ValueKind == JsonValueKind.Object)
-                foreach (var p in node.EnumerateObject())
-                    if (children.Remove(p.Name, out var child)) yield return child;
+        {
+            if (!_originals.TryGetValue((provider, section.Path.ToUpperInvariant()), out var node) || node.ValueKind != JsonValueKind.Object)
+                continue;
+            // IConfiguration merges case variants. A single JSON object must still declare each name only once.
+            var declared = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var property in node.EnumerateObject())
+            {
+                if (!declared.Add(property.Name))
+                    throw new InvalidOperationException($"Report '{reportName}': parameters.{property.Name}: parameter name conflicts with another binding");
+                if (children.Remove(property.Name, out var child)) yield return child;
+            }
+        }
         foreach (var child in children.Values) yield return child;
     }
 

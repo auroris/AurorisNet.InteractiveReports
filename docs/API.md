@@ -69,7 +69,7 @@ A convention on the route group and a report's own `authorization` setting are s
 
 ## Report definitions
 
-A report definition is one entry under `InteractiveReport:Reports`. Its key is the report name used in every route. The [settings table](../README.md#report-definitions) lists each property with its default. This section explains the properties that need more than a line.
+A report definition is one entry under `InteractiveReport:Reports`. Its key is the report name used in every route. The following sections explain how the settings affect report execution.
 
 The server validates every definition when the host starts and again when configuration reloads. A validation failure at startup stops the host. After a reload it produces a coded `500` response for requests to that report.
 

@@ -65,6 +65,22 @@ public sealed class ReportParameterConfigurationTests
         Assert.Equal(token, definition.Parameters!["amount"].Default!.Value.GetRawText());
     }
 
+    [Fact]
+    public void Flattened_default_state_matches_numeric_parameter_names_case_insensitively()
+    {
+        using var stream = Json("""{"minAmount":{"type":"number","label":"Minimum amount"}}""");
+        var definition = Read(new ConfigurationBuilder().AddJsonStream(stream).AddInMemoryCollection(
+            new Dictionary<string, string?> { ["InteractiveReport:Reports:orders:defaultState:parameters:MINAMOUNT"] = "24.75" }));
+        Assert.Equal(24.75m, definition.DefaultState!.Parameters!["MINAMOUNT"].GetDecimal());
+    }
+
+    [Fact]
+    public void JSON_parameter_names_differing_only_by_case_cannot_merge_their_fields()
+    {
+        var error = Assert.Throws<InvalidOperationException>(() => Read("""{"Unit":{"type":"text"},"unit":{"label":"Unit"}}"""));
+        Assert.Contains("parameter name conflicts with another binding", error.Message);
+    }
+
     private static MemoryStream Json(string parameters) => new(Encoding.UTF8.GetBytes(
         """{"InteractiveReport":{"Reports":{"orders":{"connection":"db","dialect":"Sqlite","sql":"SELECT 1","parameters":""" + parameters + "}}}}"));
 

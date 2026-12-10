@@ -827,7 +827,10 @@ public sealed class ConfigurationReportDefinitionStoreTests
     [InlineData("maxChartSeries", "many")]
     [InlineData("maxChartSeries", null)]
     [InlineData("maxChartSeries:child", "12")]
-    public async Task Startup_rejects_invalid_chart_series_limit(string setting, string? value)
+    [InlineData("maxCalendarEvents", "many")]
+    [InlineData("maxCalendarEvents", null)]
+    [InlineData("maxCalendarEvents:child", "12")]
+    public async Task Startup_rejects_invalid_visualization_limits(string setting, string? value)
     {
         var builder = Host.CreateApplicationBuilder();
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
@@ -839,7 +842,9 @@ public sealed class ConfigurationReportDefinitionStoreTests
         builder.Services.AddInteractiveReports(builder.Configuration, "ReportsConfig");
         using var host = builder.Build();
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => host.StartAsync(TestContext.Current.CancellationToken));
-        Assert.Contains("Report 'orders': maxChartSeries must be between 1 and 50", error.Message);
+        var expected = setting.StartsWith("maxCalendarEvents", StringComparison.Ordinal)
+            ? "maxCalendarEvents must be between 1 and 10000" : "maxChartSeries must be between 1 and 50";
+        Assert.Contains($"Report 'orders': {expected}", error.Message);
     }
 
     [Fact]
