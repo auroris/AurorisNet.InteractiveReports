@@ -157,6 +157,49 @@ public class ExprEmitterTests
             Emit("DATE_TRUNC('MONTH', NOW())", ReportDialect.Sqlite).Sql);
     }
 
+    [Theory]
+    [InlineData(ReportDialect.Oracle11g, "DAY", "TRUNC(?, 'DD')")]
+    [InlineData(ReportDialect.Oracle11g, "MONTH", "TRUNC(?, 'MM')")]
+    [InlineData(ReportDialect.Oracle11g, "YEAR", "TRUNC(?, 'YYYY')")]
+    [InlineData(ReportDialect.Postgres, "DAY", "DATE_TRUNC('day', ?)")]
+    [InlineData(ReportDialect.Postgres, "YEAR", "DATE_TRUNC('year', ?)")]
+    [InlineData(ReportDialect.Sqlite, "DAY", "datetime(?, 'start of day')")]
+    [InlineData(ReportDialect.Sqlite, "YEAR", "datetime(?, 'start of year')")]
+    public void Existing_date_trunc_units_keep_their_sql(ReportDialect dialect, string unit, string expected)
+        => Assert.Equal(expected, Emit($"DATE_TRUNC('{unit}', NOW())", dialect).Sql);
+
+    [Theory]
+    [InlineData(ReportDialect.SqlServer,
+        "DATEADD(day, -((DATEDIFF(day, '19000101', CAST(? AS date)) % 7 + 7) % 7), CAST(? AS date))",
+        "DATEFROMPARTS(YEAR(?), (DATEPART(quarter, ?) - 1) * 3 + 1, 1)")]
+    [InlineData(ReportDialect.Oracle,
+        "TRUNC(CAST(CAST(? AS TIMESTAMP WITH LOCAL TIME ZONE) AS DATE), 'IW')",
+        "TRUNC(CAST(CAST(? AS TIMESTAMP WITH LOCAL TIME ZONE) AS DATE), 'Q')")]
+    [InlineData(ReportDialect.Oracle11g,
+        "TRUNC(CAST(CAST(? AS TIMESTAMP WITH LOCAL TIME ZONE) AS DATE), 'IW')",
+        "TRUNC(CAST(CAST(? AS TIMESTAMP WITH LOCAL TIME ZONE) AS DATE), 'Q')")]
+    [InlineData(ReportDialect.Postgres, "DATE_TRUNC('week', ?)", "DATE_TRUNC('quarter', ?)")]
+    [InlineData(ReportDialect.Sqlite, "datetime(date(?, 'weekday 0', '-6 days'))",
+        "datetime(date(?, 'start of month', printf('-%d months', (CAST(strftime('%m', ?) AS INTEGER) - 1) % 3)))")]
+    public void Week_and_quarter_emit_positional_bindings_for_each_operand(ReportDialect dialect, string week, string quarter)
+    {
+        foreach (var (unit, expected) in new[] { ("week", week), ("quarter", quarter) })
+        {
+            var (sql, bindings) = Emit($"DATE_TRUNC('{unit}', NOW())", dialect);
+            Assert.Equal(expected, sql);
+            Assert.Equal(Enumerable.Repeat<object>(RequestUtcNow, expected.Count(c => c == '?')), bindings);
+        }
+    }
+
+    [Theory]
+    [InlineData(ReportDialect.SqlServer, "DATEADD(day, -((DATEDIFF(day, '18991231', CAST(d AS date)) % 7 + 7) % 7), CAST(d AS date))")]
+    [InlineData(ReportDialect.Oracle, "(TRUNC(CAST(CAST(d AS TIMESTAMP WITH LOCAL TIME ZONE) AS DATE) + 1, 'IW') - 1)")]
+    [InlineData(ReportDialect.Oracle11g, "(TRUNC(CAST(CAST(d AS TIMESTAMP WITH LOCAL TIME ZONE) AS DATE) + 1, 'IW') - 1)")]
+    [InlineData(ReportDialect.Postgres, "(DATE_TRUNC('week', d + INTERVAL '1 day') - INTERVAL '1 day')")]
+    [InlineData(ReportDialect.Sqlite, "date(d, 'weekday 6', '-6 days')")]
+    public void Week_buckets_can_start_on_sunday(ReportDialect dialect, string expected)
+        => Assert.Equal(expected, ExprFunctionEmitter.EmitDateBucket(dialect, "d", DateBucketUnit.Week, DayOfWeek.Sunday));
+
     [Fact]
     public void Date_arithmetic_is_whole_days_in_each_idiom()
     {

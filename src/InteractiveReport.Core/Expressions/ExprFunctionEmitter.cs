@@ -341,31 +341,62 @@ internal static class ExprFunctionEmitter
             return;
         }
 
-        switch (context.Dialect)
+        // Visit each occurrence independently so positional bindings repeat with the operand.
+        const string operand = "{date}";
+        var sql = EmitDateBucket(context.Dialect, operand, unit, DayOfWeek.Monday);
+        if (context.Dialect == ReportDialect.Sqlite && unit is DateBucketUnit.Week or DateBucketUnit.Quarter)
+            sql = $"datetime({sql})"; // DATE_TRUNC comparands use SQLite's full midnight timestamp.
+        var parts = sql.Split(operand, StringSplitOptions.None);
+        context.Append(parts[0]);
+        for (var i = 1; i < parts.Length; i++)
+        {
+            context.Visit(date);
+            context.Append(parts[i]);
+        }
+    }
+
+    /// <summary>Returns the first date of a bucket for an already-emitted SQL operand.</summary>
+    internal static string EmitDateBucket(ReportDialect dialect, string date, DateBucketUnit unit, DayOfWeek weekStart)
+    {
+        var sunday = weekStart == DayOfWeek.Sunday;
+        switch (dialect)
         {
             case ReportDialect.SqlServer:
-                EmitSqlServerDateTrunc(context, unit, date);
-                break;
-            case ReportDialect.Oracle or ReportDialect.Oracle11g:
-                context.Append("TRUNC(");
-                context.Visit(date);
-                context.Append(unit switch
+                var anchor = sunday ? "18991231" : "19000101";
+                return unit switch
                 {
-                    "DAY" => ", 'DD')",
-                    "MONTH" => ", 'MM')",
-                    _ => ", 'YYYY')",
-                });
-                break;
+                    DateBucketUnit.Day => $"CAST(CAST({date} AS DATE) AS DATETIME2)",
+                    DateBucketUnit.Week => $"DATEADD(day, -((DATEDIFF(day, '{anchor}', CAST({date} AS date)) % 7 + 7) % 7), CAST({date} AS date))",
+                    DateBucketUnit.Month => $"CAST(DATEFROMPARTS(YEAR({date}), MONTH({date}), 1) AS DATETIME2)",
+                    DateBucketUnit.Quarter => $"DATEFROMPARTS(YEAR({date}), (DATEPART(quarter, {date}) - 1) * 3 + 1, 1)",
+                    DateBucketUnit.Year => $"CAST(DATEFROMPARTS(YEAR({date}), 1, 1) AS DATETIME2)",
+                    _ => throw new ArgumentOutOfRangeException(nameof(unit)),
+                };
+            case ReportDialect.Oracle or ReportDialect.Oracle11g:
+                var localDate = $"CAST(CAST({date} AS TIMESTAMP WITH LOCAL TIME ZONE) AS DATE)";
+                return unit switch
+                {
+                    DateBucketUnit.Day => $"TRUNC({date}, 'DD')",
+                    DateBucketUnit.Week when sunday => $"(TRUNC({localDate} + 1, 'IW') - 1)",
+                    DateBucketUnit.Week => $"TRUNC({localDate}, 'IW')",
+                    DateBucketUnit.Month => $"TRUNC({date}, 'MM')",
+                    DateBucketUnit.Quarter => $"TRUNC({localDate}, 'Q')",
+                    DateBucketUnit.Year => $"TRUNC({date}, 'YYYY')",
+                    _ => throw new ArgumentOutOfRangeException(nameof(unit)),
+                };
             case ReportDialect.Postgres:
-                context.Append("DATE_TRUNC('").Append(unit.ToLowerInvariant()).Append("', ");
-                context.Visit(date);
-                context.Append(')');
-                break;
+                return unit == DateBucketUnit.Week && sunday
+                    ? $"(DATE_TRUNC('week', {date} + INTERVAL '1 day') - INTERVAL '1 day')"
+                    : $"DATE_TRUNC('{unit.ToString().ToLowerInvariant()}', {date})";
+            case ReportDialect.Sqlite:
+                return unit switch
+                {
+                    DateBucketUnit.Week => $"date({date}, 'weekday {(sunday ? 6 : 0)}', '-6 days')",
+                    DateBucketUnit.Quarter => $"date({date}, 'start of month', printf('-%d months', (CAST(strftime('%m', {date}) AS INTEGER) - 1) % 3))",
+                    _ => $"datetime({date}, 'start of {unit.ToString().ToLowerInvariant()}')",
+                };
             default:
-                context.Append("datetime(");
-                context.Visit(date);
-                context.Append(", 'start of ").Append(unit.ToLowerInvariant()).Append("')");
-                break;
+                throw new ArgumentOutOfRangeException(nameof(dialect));
         }
     }
 
@@ -516,36 +547,6 @@ internal static class ExprFunctionEmitter
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(context), context.Dialect, null);
-        }
-    }
-
-    /// <summary>
-    /// Emits SQL Server date truncation without relying on version-specific <c>DATETRUNC</c> support.
-    /// </summary>
-    /// <param name="context">The mutable SQL and binding accumulator.</param>
-    /// <param name="unit">The validated <c>DAY</c>, <c>MONTH</c>, or <c>YEAR</c> token.</param>
-    /// <param name="date">The bound date expression to truncate.</param>
-    private static void EmitSqlServerDateTrunc(EmitContext context, string unit, ExprNode date)
-    {
-        switch (unit)
-        {
-            case "DAY":
-                context.Append("CAST(CAST(");
-                context.Visit(date);
-                context.Append(" AS DATE) AS DATETIME2)");
-                break;
-            case "MONTH":
-                context.Append("CAST(DATEFROMPARTS(YEAR(");
-                context.Visit(date);
-                context.Append("), MONTH(");
-                context.Visit(date);
-                context.Append("), 1) AS DATETIME2)");
-                break;
-            default:
-                context.Append("CAST(DATEFROMPARTS(YEAR(");
-                context.Visit(date);
-                context.Append("), 1, 1) AS DATETIME2)");
-                break;
         }
     }
 

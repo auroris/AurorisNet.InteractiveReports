@@ -3,6 +3,8 @@ using InteractiveReport.Core.Model;
 
 namespace InteractiveReport.Core.Expressions;
 
+internal enum DateBucketUnit { Day, Week, Month, Quarter, Year }
+
 /// <summary>
 /// Owns the portable DATE_TRUNC units and TO_STRING format vocabulary. Binding validates
 /// this vocabulary; emission translates the same parsed representation per dialect.
@@ -19,16 +21,19 @@ internal static class ExprDateRules
     /// Validates and returns a DATE_TRUNC unit literal.
     /// </summary>
     /// <param name="argument">The bound argument value supplied to the expression function.</param>
-    /// <returns>The validated uppercase DATE_TRUNC unit.</returns>
-    /// <exception cref="ExprError">Thrown when <paramref name="argument"/> is not a DAY, MONTH, or YEAR string literal.</exception>
-    public static string TruncUnit(ExprNode argument)
+    /// <returns>The validated DATE_TRUNC unit.</returns>
+    /// <exception cref="ExprError">Thrown when <paramref name="argument"/> is not a supported unit literal.</exception>
+    public static DateBucketUnit TruncUnit(ExprNode argument)
     {
-        if (argument is StringLit literal)
+        return (argument as StringLit)?.Value.ToUpperInvariant() switch
         {
-            var unit = literal.Value.ToUpperInvariant();
-            if (unit is "DAY" or "MONTH" or "YEAR") return unit;
-        }
-        throw new ExprError("DATE_TRUNC unit must be the literal 'DAY', 'MONTH', or 'YEAR'");
+            "DAY" => DateBucketUnit.Day,
+            "WEEK" => DateBucketUnit.Week,
+            "MONTH" => DateBucketUnit.Month,
+            "QUARTER" => DateBucketUnit.Quarter,
+            "YEAR" => DateBucketUnit.Year,
+            _ => throw new ExprError("DATE_TRUNC unit must be the literal 'DAY', 'WEEK', 'MONTH', 'QUARTER', or 'YEAR'"),
+        };
     }
 
     /// <summary>

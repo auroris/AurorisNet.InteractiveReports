@@ -204,17 +204,15 @@ export class SqliteExprEmitter {
             case "DATE_TRUNC": {
                 if (args.length !== 2) throw new ExprError("DATE_TRUNC takes 2 arguments");
                 const unit = args[0].type === "string" ? args[0].value.toLowerCase() : "";
-                const dateSql = this.emit(args[1]);
-                if (unit === "year") {
-                    return `strftime('%Y-01-01', ${dateSql})`;
+                switch (unit) {
+                    case "day": return `strftime('%Y-%m-%d', ${this.emit(args[1])})`;
+                    case "week": return `date(${this.emit(args[1])}, 'weekday 0', '-6 days')`;
+                    case "month": return `strftime('%Y-%m-01', ${this.emit(args[1])})`;
+                    case "quarter":
+                        return `date(${this.emit(args[1])}, 'start of month', printf('-%d months', (CAST(strftime('%m', ${this.emit(args[1])}) AS INTEGER) - 1) % 3))`;
+                    case "year": return `strftime('%Y-01-01', ${this.emit(args[1])})`;
+                    default: throw new ExprError("DATE_TRUNC unit must be the literal 'DAY', 'WEEK', 'MONTH', 'QUARTER', or 'YEAR'");
                 }
-                if (unit === "month") {
-                    return `strftime('%Y-%m-01', ${dateSql})`;
-                }
-                if (unit === "day") {
-                    return `strftime('%Y-%m-%d', ${dateSql})`;
-                }
-                return `strftime('%Y-%m-%d', ${dateSql})`;
             }
             case "TO_STRING": {
                 if (args.length < 1 || args.length > 2) throw new ExprError("TO_STRING takes 1 or 2 arguments");

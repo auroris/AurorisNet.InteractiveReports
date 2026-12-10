@@ -476,7 +476,7 @@ show a condition, wrap it in `CASE`.
 | `CASE REGION WHEN 'EAST' THEN 1 WHEN 'WEST' THEN 2 ELSE 9 END` | A value chosen by matching one column |
 | `YEAR(ORDER_DATE)`, `MONTH(ORDER_DATE)`, `DAY(ORDER_DATE)` | Parts of a date as numbers |
 | `ORDER_DATE + 30` | A date moved by whole days |
-| `DATE_TRUNC('MONTH', ORDER_DATE)` | Start of the day, month, or year |
+| `DATE_TRUNC('MONTH', ORDER_DATE)` | Start of the day, week, month, quarter, or year. Weeks start on Monday. |
 | `TO_STRING(ORDER_DATE, 'YYYY-MM')` | A date as text. Tokens: `YYYY MM DD HH24 MI SS`; separators: space, `-`, `/`, `:`, `T`. Without a format, `YYYY-MM-DD`. |
 | `NOW()` | The current date and time (UTC) when the report runs |
 

@@ -130,10 +130,12 @@ Column order in results:
 
 | Dialect | Week starting Monday | Week starting Sunday | Quarter |
 |---|---|---|---|
-| SQL Server | `DATEADD(day, -(DATEDIFF(day, '19000101', d) % 7), CAST(d AS date))` | `DATEADD(day, -(DATEDIFF(day, '18991231', d) % 7), CAST(d AS date))` | `DATEFROMPARTS(YEAR(d), (DATEPART(quarter, d) - 1) * 3 + 1, 1)` |
-| Oracle 11g+ | `TRUNC(d, 'IW')` | `TRUNC(d + 1, 'IW') - 1` | `TRUNC(d, 'Q')` |
+| SQL Server | `DATEADD(day, -((DATEDIFF(day, '19000101', CAST(d AS date)) % 7 + 7) % 7), CAST(d AS date))` | `DATEADD(day, -((DATEDIFF(day, '18991231', CAST(d AS date)) % 7 + 7) % 7), CAST(d AS date))` | `DATEFROMPARTS(YEAR(d), (DATEPART(quarter, d) - 1) * 3 + 1, 1)` |
+| Oracle 11g+ | `TRUNC(local_date, 'IW')` | `TRUNC(local_date + 1, 'IW') - 1` | `TRUNC(local_date, 'Q')` |
 | PostgreSQL | `date_trunc('week', d)` | `date_trunc('week', d + interval '1 day') - interval '1 day'` | `date_trunc('quarter', d)` |
 | SQLite | `date(d, 'weekday 0', '-6 days')` | `date(d, 'weekday 6', '-6 days')` | `date(d, 'start of month', printf('-%d months', (CAST(strftime('%m', d) AS INTEGER) - 1) % 3))` |
+
+SQL Server takes the local date before counting days and normalizes negative remainders for dates before the anchor. On Oracle, `local_date` is `CAST(CAST(d AS TIMESTAMP WITH LOCAL TIME ZONE) AS DATE)` so zoned timestamps use the session calendar.
 
 Do not use `DATEPART(weekday)` or `DATETRUNC` on SQL Server, or `TRUNC(d, 'DAY')` or `'D'` on Oracle: they depend on session settings or newer versions. Day, month and year use the existing `DATE_TRUNC` emitters. The live tests are the authority on these formulas: if one disagrees with a test case on a real database, fix the formula and record the change here.
 

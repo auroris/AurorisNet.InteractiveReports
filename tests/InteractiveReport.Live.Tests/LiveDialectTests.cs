@@ -1,10 +1,13 @@
 using System.Collections.Concurrent;
 using System.Data;
 using System.Data.Common;
+using InteractiveReport.Core.Composition;
 using InteractiveReport.Core.Execution;
+using InteractiveReport.Core.Expressions;
 using InteractiveReport.Core.Model;
 using InteractiveReport.Core.Schema;
 using Microsoft.Data.SqlClient;
+using Microsoft.Data.Sqlite;
 using Npgsql;
 using Oracle.ManagedDataAccess.Client;
 using static InteractiveReport.Core.Tests.TestFixtures;
@@ -487,6 +490,73 @@ public class LiveDialectTests
         Assert.Equal(10m, Convert.ToDecimal(result.Aggregates["ir7"]["sum"]));
         Assert.All(result.Rows, r =>
             Assert.Equal(((string)r["ORDER_DATE_TEXT"]!)[..7], (string)r["ir4"]!));
+    }
+
+    [Theory]
+    [InlineData(ReportDialect.Sqlite)]
+    [MemberData(nameof(Dialects))]
+    public async Task Week_and_quarter_follow_the_local_calendar(ReportDialect dialect)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using DbConnection connection = dialect == ReportDialect.Sqlite
+            ? new SqliteConnection("Data Source=:memory:")
+            : LiveDb.For(dialect).CreateConnection("live");
+        await connection.OpenAsync(ct);
+        await using var command = connection.CreateCommand();
+        var oracle = dialect is ReportDialect.Oracle or ReportDialect.Oracle11g;
+        if (oracle || dialect == ReportDialect.Postgres)
+        {
+            command.CommandText = oracle ? "ALTER SESSION SET TIME_ZONE = '+00:00'" : "SET TIME ZONE 'UTC'";
+            await command.ExecuteNonQueryAsync(ct);
+        }
+
+        var schema = OrdersSchema.ToDictionary(c => c.Name, StringComparer.OrdinalIgnoreCase);
+        var (ast, error) = ExprParser.Parse("DATE_TRUNC('WEEK', ORDER_DATE)", schema);
+        Assert.Null(error);
+        var (expression, _) = ExprEmitter.Emit(ast!, dialect, DateTime.UnixEpoch);
+        var monday = ExprFunctionEmitter.EmitDateBucket(dialect, "[ORDER_DATE]", DateBucketUnit.Week, DayOfWeek.Monday);
+        var sunday = ExprFunctionEmitter.EmitDateBucket(dialect, "[ORDER_DATE]", DateBucketUnit.Week, DayOfWeek.Sunday);
+        var quarter = ExprFunctionEmitter.EmitDateBucket(dialect, "[ORDER_DATE]", DateBucketUnit.Quarter, DayOfWeek.Monday);
+        string DisplayDate(string sql) => dialect switch
+        {
+            ReportDialect.SqlServer => $"CONVERT(varchar(10), {sql}, 23)",
+            ReportDialect.Sqlite => $"date({sql})",
+            _ => $"TO_CHAR({sql}, 'YYYY-MM-DD')",
+        };
+
+        foreach (var (day, mondayStart, sundayStart, quarterStart) in new[]
+        {
+            ("1899-03-31", "1899-03-27", "1899-03-26", "1899-01-01"),
+            ("2023-12-31", "2023-12-25", "2023-12-31", "2023-10-01"),
+            ("2024-01-01", "2024-01-01", "2023-12-31", "2024-01-01"),
+            ("2024-03-31", "2024-03-25", "2024-03-31", "2024-01-01"),
+            ("2024-04-01", "2024-04-01", "2024-03-31", "2024-04-01"),
+        })
+        {
+            // Zoned samples straddle midnight. SQL Server keeps the supplied local date,
+            // whereas Oracle and PostgreSQL use the next day's date in the UTC session.
+            var previous = DateOnly.ParseExact(day, "yyyy-MM-dd").AddDays(-1);
+            string[] inputs = dialect switch
+            {
+                ReportDialect.Sqlite => [$"'{day} 12:30:00'"],
+                ReportDialect.SqlServer => [$"CAST('{day}' AS date)", $"CAST('{day}T00:30:00+14:00' AS datetimeoffset)"],
+                ReportDialect.Postgres => [$"DATE '{day}'", $"TIMESTAMP '{day} 12:30:00'", $"TIMESTAMPTZ '{previous:yyyy-MM-dd} 20:30:00-04:00'"],
+                _ => [$"DATE '{day}'", $"TIMESTAMP '{day} 12:30:00'", $"TO_TIMESTAMP_TZ('{previous:yyyy-MM-dd} 20:30:00 -04:00', 'YYYY-MM-DD HH24:MI:SS TZH:TZM')"],
+            };
+            foreach (var input in inputs)
+            {
+                var query = new SqlKata.Query()
+                    .FromRaw($"(SELECT {input} AS [ORDER_DATE]{(oracle ? " FROM DUAL" : "")}) src")
+                    .SelectRaw(string.Join(", ", new[] { expression, monday, sunday, quarter }.Select(DisplayDate)));
+                command.CommandText = DialectSupport.GetCompiler(dialect).Compile(query).Sql;
+                await using var reader = await command.ExecuteReaderAsync(ct);
+                Assert.True(await reader.ReadAsync(ct));
+                Assert.Equal(mondayStart, reader.GetString(0));
+                Assert.Equal(mondayStart, reader.GetString(1));
+                Assert.Equal(sundayStart, reader.GetString(2));
+                Assert.Equal(quarterStart, reader.GetString(3));
+            }
+        }
     }
 
     [Theory]
