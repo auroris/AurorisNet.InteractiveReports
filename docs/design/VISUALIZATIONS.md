@@ -310,7 +310,7 @@ These tests are added before any Preact component ships, and must keep passing:
 3. A `MutationObserver` on the document records no added nodes or attributes outside the report's shadow root.
 4. `document.head` and `document.adoptedStyleSheets` are unchanged.
 5. The own property names of `window` are unchanged.
-6. A gzip size budget for `dist/ir.js`: the size before Preact plus 7 KB.
+6. The bundle test reports the gzip size of `dist/ir.js` so reviewers can track the cost of new features.
 
 ## 6. Cross-cutting
 

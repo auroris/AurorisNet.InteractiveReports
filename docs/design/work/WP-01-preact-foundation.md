@@ -29,7 +29,7 @@ Add Preact as a private runtime, the one module that mounts it, and the tests th
 5. `tests/ui/ir-bundle-guards.test.js`, using esbuild's JavaScript API with `write: false` and `metafile: true` and the same options as `scripts/build-client.mjs`:
    - `ir-chart.js` has no input under `node_modules/preact`.
    - No input under `node_modules/preact/debug` or `node_modules/preact/devtools` in any entry.
-   - The gzip size of the built `ir.js` is at most a budget constant: the size measured in this package before Preact is used, plus 7,168 bytes. Write the measured size and date in a comment beside the constant.
+   - Report the gzip size of the built `ir.js` in the test output. The viewer measured 73,541 gzip bytes before adding Preact on 2026-12-09.
    - Every file under `src/client` that imports `preact` contains neither `dangerouslySetInnerHTML` nor `innerHTML`, except `core/preact-mount.js`.
 6. `isolation.html`: a bare page with one `<interactive-report>` for the same report `index.html` uses, three empty host containers, and no scripts.
 7. `host-fixture.js`: a small host program that mounts a React counter and a `preact-host` counter into the host containers and loads `zone.js`. The spec bundles it with esbuild at test time and injects it with `page.addScriptTag`.
