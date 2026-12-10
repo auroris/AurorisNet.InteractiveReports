@@ -1,0 +1,29 @@
+.chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--ir-bg);
+    border: 1px solid var(--ir-chip-border);
+    border-radius: var(--ir-radius);
+    padding: 2px 4px 2px 6px;
+    font-size: 12px;
+}
+.off .label { opacity: .5; }
+.check { margin: 0; }
+.swatch { width: 11px; height: 11px; border-radius: 2px; border: 1px solid var(--ir-border); }
+.label {
+    background: none;
+    border: none;
+    font: inherit;
+    font-size: 12px;
+    color: var(--ir-text);
+    cursor: pointer;
+    padding: 1px 2px;
+}
+.label:hover { color: var(--ir-accent); }
+.label b { font-weight: 600; }
+.staticLabel { cursor: default; }
+.staticLabel:hover { color: var(--ir-text); }
+.remove { background: none; border: none; cursor: pointer; color: var(--ir-text-muted); padding: 2px 3px; line-height: 0; }
+.remove:hover { color: var(--ir-danger); }
+.label:focus-visible { outline: 2px solid var(--ir-accent); outline-offset: 1px; }

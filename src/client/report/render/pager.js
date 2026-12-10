@@ -3,7 +3,9 @@
 // through w.apply like every other state change; a page move is the one mutation that must not
 // reset the page index back to 1.
 
-import { el } from "../../core/dom.js";
+import { Fragment, h } from "preact";
+import { mount } from "../../core/preact-mount.js";
+import { pager as styles } from "../../.generated/styles.js";
 import { translate } from "../../core/localization.js";
 import { featureEnabled } from "../schema.js";
 import { modeOf } from "../state.js";
@@ -21,17 +23,22 @@ import { formatInteger, parseReportNumber } from "./format.js";
 const gotoPage = (w, index) => w.applyOrBanner(d => { d.page.index = index; }, { resetPage: false });
 
 /**
- * Replaces the pager container with localized navigation, range, total, and elapsed-time controls.
+ * Updates the pager tree with localized navigation, range, total, and elapsed time.
  *
  * @param {object} w - The report controller providing the last result, state, and localized actions.
  * @param {Element} container - The pager region to replace.
  * @returns {void} No value.
  *
- * Side effects: replaces the container's children and wires page buttons to execute new queries.
+ * Side effects: mounts or updates the controls in the existing pager region.
  */
 export function renderPager(w, container) {
+    mount(w, container, h(Pager, { w }));
+}
+
+/** Renders the current result range and its supported page moves. */
+function Pager({ w }) {
     const result = w.lastResult;
-    if (!result) { container.replaceChildren(); return; }
+    if (!result) return null;
 
     const { index, size } = result.page;
     const all = size === 0;
@@ -48,17 +55,17 @@ export function renderPager(w, container) {
     const lastIndex = all || zero ? 1 : Number(totalCount.div(size).round(0, 3).toFixed(0));
     const paginationEnabled = featureEnabled(w, "pagination");
 
-    container.replaceChildren(
-        el("div", { class: "ir-pager-left" },
-            el("button", {
-                type: "button", class: "ir-btn ir-page-btn", disabled: !paginationEnabled || index <= 1,
-                "aria-label": translate(w, "pagination.first"), onclick: () => gotoPage(w, 1),
+    return h(Fragment, null,
+        h("div", { class: styles.controls },
+            h("button", {
+                type: "button", class: "ir-btn " + styles.button, disabled: !paginationEnabled || index <= 1,
+                "aria-label": translate(w, "pagination.first"), onClick: () => gotoPage(w, 1),
             }, "«"),
-            el("button", {
-                type: "button", class: "ir-btn ir-page-btn", disabled: !paginationEnabled || index <= 1,
-                "aria-label": translate(w, "pagination.previous"), onclick: () => gotoPage(w, index - 1),
+            h("button", {
+                type: "button", class: "ir-btn " + styles.button, disabled: !paginationEnabled || index <= 1,
+                "aria-label": translate(w, "pagination.previous"), onClick: () => gotoPage(w, index - 1),
             }, "‹"),
-            el("span", { class: "ir-page-info" },
+            h("span", { class: styles.range },
                 zero
                     ? translate(w, `pagination.zero${unit}`, { count: 0 })
                     : translate(w, `pagination.range${unit}`, {
@@ -66,13 +73,13 @@ export function renderPager(w, container) {
                         end: formatInteger(end.toString(), w),
                         total: formatInteger(totalCount.toString(), w),
                     })),
-            el("button", {
-                type: "button", class: "ir-btn ir-page-btn", disabled: !paginationEnabled || !hasNext,
-                "aria-label": translate(w, "pagination.next"), onclick: () => gotoPage(w, index + 1),
+            h("button", {
+                type: "button", class: "ir-btn " + styles.button, disabled: !paginationEnabled || !hasNext,
+                "aria-label": translate(w, "pagination.next"), onClick: () => gotoPage(w, index + 1),
             }, "›"),
-            el("button", {
-                type: "button", class: "ir-btn ir-page-btn", disabled: !paginationEnabled || !hasNext,
-                "aria-label": translate(w, "pagination.last"), onclick: () => gotoPage(w, lastIndex),
+            h("button", {
+                type: "button", class: "ir-btn " + styles.button, disabled: !paginationEnabled || !hasNext,
+                "aria-label": translate(w, "pagination.last"), onClick: () => gotoPage(w, lastIndex),
             }, "»")),
-        el("div", { class: "ir-pager-right" }, translate(w, "pagination.elapsed", { milliseconds: result.elapsedMs })));
+        h("div", null, translate(w, "pagination.elapsed", { milliseconds: result.elapsedMs })));
 }

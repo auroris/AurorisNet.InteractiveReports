@@ -496,9 +496,13 @@ test("pager arithmetic and display preserve an Int64 count", () => {
     };
     const container = document.createElement("div");
 
+    document.createElement("div").attachShadow({ mode: "open" }).append(container);
     renderPager(w, container);
 
-    assert.equal(digits(container.querySelector(".ir-page-info").textContent), "1259223372036854775807");
+    const firstPage = container.querySelector('[aria-label="First page"]');
+    renderPager(w, container);
+    assert.equal(container.querySelector('[aria-label="First page"]'), firstPage);
+    assert.equal(digits(container.querySelector("span").textContent), "1259223372036854775807");
     assert.equal(container.querySelector('[aria-label="Next page"]').disabled, false);
 });
 
@@ -520,6 +524,7 @@ test("pager first and last controls request the boundary pages", () => {
     };
     const container = document.createElement("div");
 
+    document.createElement("div").attachShadow({ mode: "open" }).append(container);
     renderPager(w, container);
     container.querySelector('[aria-label="First page"]').click();
     container.querySelector('[aria-label="Last page"]').click();
@@ -543,9 +548,10 @@ test("an All result is one unpaged range with no next page", () => {
     };
     const container = document.createElement("div");
 
+    document.createElement("div").attachShadow({ mode: "open" }).append(container);
     renderPager(w, container);
 
-    assert.equal(digits(container.querySelector(".ir-page-info").textContent), "139223372036854775807");
+    assert.equal(digits(container.querySelector("span").textContent), "139223372036854775807");
     assert.equal(container.querySelector('[aria-label="First page"]').disabled, true);
     assert.equal(container.querySelector('[aria-label="Previous page"]').disabled, true);
     assert.equal(container.querySelector('[aria-label="Next page"]').disabled, true);

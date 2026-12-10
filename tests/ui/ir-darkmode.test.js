@@ -79,7 +79,8 @@ test("ir.css component elements use theme variables instead of hardcoded light c
 
     // Chips
     assert.match(irCss, /\.ir-chips\s*\{[^}]*background:\s*var\(--ir-chips-bg\);/);
-    assert.match(irCss, /\.ir-chip\s*\{[^}]*border:\s*1px solid var\(--ir-chip-border\);/);
+    const chipCss = fs.readFileSync(path.resolve("src/client/report/render/chips.module.css"), "utf8");
+    assert.match(chipCss, /\.chip\s*\{[^}]*border:\s*1px solid var\(--ir-chip-border\);/);
 
     // Table rows and headers
     assert.match(irCss, /\.ir-table th\s*\{[^}]*color:\s*var\(--ir-table-th-color\);/);

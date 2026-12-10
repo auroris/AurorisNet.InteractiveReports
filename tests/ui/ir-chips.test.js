@@ -69,6 +69,7 @@ test("chips show intermediate ordinary composables read-only and mutate only the
     }, 25);
     const w = widget(doc);
     const container = document.createElement("div");
+    document.createElement("div").attachShadow({ mode: "open" }).append(container);
 
     renderChips(w, container);
 
@@ -83,6 +84,9 @@ test("chips show intermediate ordinary composables read-only and mutate only the
             "Filter EARLIER",
             "Filter CURRENT",
         ]);
+
+    renderChips(w, container);
+    assert.equal(container.querySelector(".ir-chip"), ordinary[0]);
 
     const inherited = ordinary.filter(chip => chip.dataset.inherited === "true");
     assert.equal(inherited.length, 3);
@@ -106,7 +110,7 @@ test("chips show intermediate ordinary composables read-only and mutate only the
     await Promise.resolve();
     assert.equal(doc.tables.decorated.composables[2].filters[0].enabled, false);
 
-    current.querySelector(".ir-chip-x").click();
+    current.querySelector('button[title="Remove"]').click();
     await Promise.resolve();
     assert.deepEqual(doc.tables.decorated.composables[2].filters, []);
     assert.deepEqual(doc.tables.decorated.composables[0].filters, [{ expr: "EARLIER", enabled: true }]);
@@ -151,6 +155,7 @@ test("highlight chips form one stable priority set across repeated-node permutat
             },
         }, 25);
         const container = document.createElement("div");
+        document.createElement("div").attachShadow({ mode: "open" }).append(container);
 
         renderChips(widget(doc), container);
 

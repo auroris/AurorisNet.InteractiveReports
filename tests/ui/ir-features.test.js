@@ -182,10 +182,19 @@ test("state owned by an absent feature renders as a locked chip", async () => {
     for (const chip of chips) {
         assert.equal(chip.querySelectorAll("button").length, 0, "locked chips offer no edit or remove");
         assert.equal(chip.querySelectorAll("input").length, 0, "locked chips offer no enable toggle");
-        assert.equal(!!chip.querySelector(".ir-chip-static"), true);
+        assert.equal(!!chip.querySelector("span.ir-chip-label"), true);
     }
     assert.equal(report.shadowRoot.querySelector(".ir-search").hidden, true);
 
+    const pager = report.shadowRoot.querySelector('[part~="pager"] button');
+    assert.ok(pager);
+    const requestCount = requests.length;
+    for (const disabled of [true, false]) {
+        report.disabled = disabled;
+        assert.equal(report.shadowRoot.querySelector(".ir-chip"), chips[0]);
+        assert.equal(report.shadowRoot.querySelector('[part~="pager"] button'), pager);
+        assert.equal(requests.length, requestCount);
+    }
     report.remove();
 });
 

@@ -9,7 +9,8 @@ import { api, apiUrl, defaultApiBase, errorText, withQuery } from "../core/api.j
 import { banner, transientBanner } from "../core/dom.js";
 import { loadWhoami } from "../core/identity.js";
 import { resolveLocale, translate } from "../core/localization.js";
-import { createWidgetRoot, disposeWidget, setHostStyleSheet } from "../core/widget.js";
+import { unmountWithin } from "../core/preact-mount.js";
+import { closeWidgetOverlays, createWidgetRoot, disposeWidget, setHostStyleSheet } from "../core/widget.js";
 import { applyFeatureChrome, buildSkeleton } from "./skeleton.js";
 import { canonicalControlName, featureEnabled } from "./schema.js";
 import {
@@ -134,7 +135,15 @@ class ReportController {
             transientBanner(this.els.transientSlot, kind, text, 4000, this.host);
     }
 
-    disposeTransients() {
+    closeTransients() {
+        closeWidgetOverlays(this);
+        closeWidgetOverlays(this.host);
+        this._calendarUnmount?.();
+        this._calendarUnmount = null;
+    }
+
+    disposeSurface() {
+        this._calendarUnmount = null;
         disposeWidget(this);
         disposeWidget(this.host);
     }
@@ -186,7 +195,7 @@ class ReportController {
      */
     disconnectedCallback() {
         ++this._seq;
-        this.disposeTransients();
+        this.disposeSurface();
         this.cancelCoalescedQueries();
         this._abort?.abort();
         this._abort = null;
@@ -330,8 +339,8 @@ class ReportController {
         this.els.pager.hidden = false;
         this.els.tablewrap.hidden = false;
         this.els.table.replaceChildren();
-        this.els.pager.replaceChildren();
-        this.els.chips.replaceChildren();
+        unmountWithin(this, this.els.pager);
+        unmountWithin(this, this.els.chips);
         this.els.chips.hidden = true;
         this.clearError();
     }
@@ -349,6 +358,7 @@ class ReportController {
         this._abort?.abort();
         this._abort = null;
         this.destroyChart();
+        this.disposeSurface();
 
         this.resetReportContext();
         this.whoami = null;
@@ -687,7 +697,7 @@ class ReportController {
         this._mount.toggleAttribute("inert", disabled);
         this._mount.setAttribute("aria-disabled", String(disabled));
         if (disabled) {
-            this.disposeTransients();
+            this.closeTransients();
             if (this.lastResult && modeOf(this.doc) === "calendar") this.renderView();
         }
     }
@@ -701,7 +711,7 @@ class ReportController {
      */
     refreshControlSurface() {
         if (!this.els) return;
-        this.disposeTransients();
+        this.closeTransients();
         if (this.schema) applyFeatureChrome(this);
         if (this.doc) renderChips(this, this.els.chips);
         if (this.lastResult) {

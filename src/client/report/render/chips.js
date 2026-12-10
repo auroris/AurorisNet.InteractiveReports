@@ -9,7 +9,9 @@
 // feature is disabled by the effective control policy still renders (the state is real — a default or saved report put
 // it there) but renders locked, with no toggle, edit, or remove action.
 
-import { el, icon } from "../../core/dom.js";
+import { h } from "preact";
+import { Icon, mount } from "../../core/preact-mount.js";
+import { chips as styles } from "../../.generated/styles.js";
 import { formatList } from "../../core/localization.js";
 import { featureEnabled, labelOf } from "../schema.js";
 import { fnLabel } from "./format.js";
@@ -162,50 +164,31 @@ function chipEdit(w, kind, index, location) {
     }
 }
 
-/**
- * Creates the interactive DOM element representing one report setting.
- *
- * @param {object} options - Controller, chip identity and text, enabled state, control permissions, optional swatch, and composable ownership.
- * @returns {HTMLSpanElement} A detached chip with the permitted controls wired to state actions.
- *
- * Side effects: creates detached DOM nodes and event handlers; it does not mount the chip.
- */
+/** Renders one setting with its ownership, accessible name and permitted actions. */
 function chip({ w, kind, index, itemKey, text, colLabel, off, toggleable = true, removable = true, editable = true, swatch, location }) {
-    const node = el("span", {
-        class: "ir-chip" + (off ? " ir-chip-off" : ""),
-        dataset: {
-            kind,
-            ...(location ? { table: location.tableId, inherited: String(location.inherited) } : {}),
-        },
-    });
-    // The setting's full description names the checkbox and remove button, so assistive tech
-    // hears WHICH setting each control governs; the titles stay short for pointer tooltips.
     const name = [colLabel, text].filter(Boolean).join(" ");
-    if (toggleable) {
-        node.append(el("input", {
-            type: "checkbox", class: "ir-chip-check", checked: !off,
-            title: w.t(off ? "common.enable" : "common.disable"),
-            "aria-label": name,
-            onchange: e => chipToggle(w, kind, index, e.target.checked, location),
-        }));
-    }
-    if (swatch) node.append(el("span", { class: "ir-chip-swatch", style: { backgroundColor: swatch } }));
-    const label = editable
-        ? el("button", {
-            type: "button", class: "ir-chip-label", title: w.t("common.edit"),
-            onclick: () => chipEdit(w, kind, index, location),
-        })
-        : el("span", { class: "ir-chip-label ir-chip-static" });
-    if (colLabel) label.append(el("b", {}, colLabel), " ");
-    label.append(text);
-    node.append(label);
-    if (removable) {
-        node.append(el("button", {
-            type: "button", class: "ir-chip-x", "aria-label": w.t("chip.remove", { name }), title: w.t("common.remove"),
-            onclick: () => chipRemove(w, kind, index, location, itemKey),
-        }, icon("close")));
-    }
-    return node;
+    return h("span", {
+        key: JSON.stringify([kind, location?.tableId, location?.composableIndex, index]),
+        class: "ir-chip " + styles.chip + (off ? " ir-chip-off " + styles.off : ""),
+        "data-kind": kind, "data-table": location?.tableId,
+        "data-inherited": location && String(location.inherited),
+    },
+    toggleable && h("input", {
+        type: "checkbox", class: styles.check, checked: !off,
+        title: w.t(off ? "common.enable" : "common.disable"), "aria-label": name,
+        onChange: event => chipToggle(w, kind, index, event.currentTarget.checked, location),
+    }),
+    swatch && h("span", { class: styles.swatch, style: { backgroundColor: swatch } }),
+    h(editable ? "button" : "span", {
+        class: "ir-chip-label " + styles.label + (editable ? "" : " " + styles.staticLabel),
+        type: editable ? "button" : undefined,
+        title: editable ? w.t("common.edit") : undefined,
+        onClick: editable ? () => chipEdit(w, kind, index, location) : undefined,
+    }, colLabel && h("b", null, colLabel), colLabel && " ", text),
+    removable && h("button", {
+        type: "button", class: styles.remove, "aria-label": w.t("chip.remove", { name }), title: w.t("common.remove"),
+        onClick: () => chipRemove(w, kind, index, location, itemKey),
+    }, h(Icon, { name: "close" })));
 }
 
 /**
@@ -275,7 +258,7 @@ function shapeSummary(w, mode) {
  * @param {Element} container - The chip strip whose children and hidden state will be replaced.
  * @returns {void} No value.
  *
- * Side effects: replaces the chip strip with newly wired controls and updates its hidden state.
+ * Side effects: updates the chip controls and the visibility of the strip.
  */
 export function renderChips(w, container) {
     const d = w.doc;
@@ -351,6 +334,6 @@ export function renderChips(w, container) {
         }));
     }
 
-    container.replaceChildren(...chips);
+    mount(w, container, chips);
     container.hidden = chips.length === 0;
 }

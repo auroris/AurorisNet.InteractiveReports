@@ -121,15 +121,15 @@ export function setHostStyleSheet(host, href) {
     else root.insertBefore(link, root.querySelector('[part~="surface"]'));
 }
 
-/**
- * Releases document-level listeners and transient UI owned by a removed widget host.
- *
- * @param {HTMLElement} host - The removed widget host whose transient UI should close.
- * @returns {void} No value.
- */
-export function disposeWidget(host) {
+/** Closes transient menus and dialogs while the widget's report surface stays mounted. */
+export function closeWidgetOverlays(host) {
     closeMenuOwnedBy(host);
     closeDialogsOwnedBy(host);
+}
+
+/** Releases all overlays and component trees when replacing or removing a widget surface. */
+export function disposeWidget(host) {
+    closeWidgetOverlays(host);
     unmountAll(host);
 }
 

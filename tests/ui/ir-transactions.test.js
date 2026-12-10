@@ -266,7 +266,7 @@ async function mountWithFilters() {
     });
     await report.submitReportDocument(document);
     const removeButtons = [...report.shadowRoot.querySelectorAll(
-        '.ir-chip[data-kind="filter"] .ir-chip-x')];
+        '.ir-chip[data-kind="filter"] button[title="Remove"]')];
     assert.equal(removeButtons.length, 3);
     return { report, removeButtons };
 }
