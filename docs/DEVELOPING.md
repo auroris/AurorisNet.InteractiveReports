@@ -54,6 +54,8 @@ The guide must therefore stand alone: its links to headings work in the help win
 
 `src/browser-server` exists for the demo only. The .NET server defines the behavior.
 
+The demo reads declared SQLite column types even when the report returns no rows. For computed expressions without a declared type, or connections that prohibit temporary views, it infers types from sample values and then from column names. The viewer preserves decimal parameter digits in query and download requests. After decimal conversion, whole values in the signed 64-bit range bind as SQLite integers and fractional values use SQLite floating point.
+
 ## Package READMEs
 
 Each library packs the `README.md` in its project folder as its nuget.org page. Keep these pages short: what the package adds, how to install it, and a link to the repository README. nuget.org needs Markdown without HTML and absolute links, and shows images only from [allowed domains](https://learn.microsoft.com/en-us/nuget/nuget-org/package-readme-on-nuget-org#allowed-domains-for-images). A change reaches nuget.org with the next release.
