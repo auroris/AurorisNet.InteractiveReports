@@ -32,9 +32,10 @@ test("the schema accepts automatic and manual visualization previews", async t =
         server.registerReport({ ...definition, visualizationPreview: mode });
         assert.equal(server.getSchema("orders").visualizationPreview, mode);
     }
-    for (const invalid of ["off", "1", 1, "auto,manual"]) {
-        server.registerReport({ ...definition, visualizationPreview: invalid });
-        assert.throws(() => server.getSchema("orders"), /visualizationPreview must be auto or manual/);
+    for (const invalid of ["off", "1", 1, "auto,manual", null]) {
+        assert.throws(() => server.registerReport({ ...definition, visualizationPreview: invalid }),
+            /visualizationPreview must be auto or manual/);
+        assert.equal(server.getSchema("orders").visualizationPreview, "auto");
     }
 });
 

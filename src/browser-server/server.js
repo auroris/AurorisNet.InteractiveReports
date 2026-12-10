@@ -99,8 +99,11 @@ export class InteractiveReportServer {
         if (!def || !def.name) {
             throw new Error("Report definition requires a 'name' property.");
         }
+        const { visualizationPreview = "auto" } = def;
+        if (visualizationPreview !== "auto" && visualizationPreview !== "manual")
+            throw new Error(`Report '${def.name}': visualizationPreview must be auto or manual.`);
         const key = def.name.toLowerCase();
-        this.definitions.set(key, { ...def });
+        this.definitions.set(key, { ...def, visualizationPreview });
         this.schemaCache.delete(key);
     }
 
