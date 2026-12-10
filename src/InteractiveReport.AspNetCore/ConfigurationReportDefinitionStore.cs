@@ -225,6 +225,8 @@ public sealed partial class ConfigurationReportDefinitionStore :
         if (string.IsNullOrWhiteSpace(def.Sql))
             throw new InvalidOperationException($"Report '{def.Name}': sql is required.");
 
+        ReportParameters.ValidateDefinition(def);
+
         var hasDataSource = !string.IsNullOrWhiteSpace(def.DataSource);
         var hasConnection = !string.IsNullOrWhiteSpace(def.Connection);
         if (hasDataSource && hasConnection)

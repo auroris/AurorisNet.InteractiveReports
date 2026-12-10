@@ -155,6 +155,9 @@ internal static class InteractiveReportErrorCatalog
 /// <summary>Describes one report's discoverable schema, defaults, presentation, limits, and client capabilities.</summary>
 public sealed record InteractiveReportSchema(
     string Name,
+    IReadOnlyList<ReportParameterInfo> Parameters,
+    string TimeZone,
+    string Today,
     string Title,
     IReadOnlyList<ColumnInfo> Columns,
     InteractiveReportEditLink? EditLink,

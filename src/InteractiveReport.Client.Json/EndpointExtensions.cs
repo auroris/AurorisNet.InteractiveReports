@@ -347,6 +347,10 @@ public static class EndpointExtensions
             state = await JsonSerializer.DeserializeAsync<ReportState>(ctx.Request.Body, IrJson.Options, ct)
                 ?? new ReportState();
         }
+        catch (JsonException ex) when (IrJson.ParameterShapeError(ex, "$") is { } validation)
+        {
+            return Failure(InteractiveReportServer.Validation(validation), ctx);
+        }
         catch (JsonException ex)
         {
             // Returning the parser message is safe here because it references only caller-supplied JSON.
@@ -379,6 +383,10 @@ public static class EndpointExtensions
                 ctx.Request.Body,
                 IrJson.Options,
                 ct) ?? new ReportLovRequest();
+        }
+        catch (JsonException ex) when (IrJson.ParameterShapeError(ex, "$.document") is { } validation)
+        {
+            return Failure(InteractiveReportServer.Validation(validation), ctx);
         }
         catch (JsonException ex)
         {

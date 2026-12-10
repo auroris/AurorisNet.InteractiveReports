@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
+using InteractiveReport.Core.Execution;
 using InteractiveReport.Core.Model;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
@@ -14,6 +15,7 @@ public sealed class ConfiguredReportDocumentStore : IDisposable
 {
     private readonly IOptionsMonitor<InteractiveReportOptions> _options;
     private readonly string _contentRoot;
+    private readonly TimeProvider _clock;
     private readonly ConcurrentDictionary<string, CachedFile> _cache;
     private readonly IDisposable? _reloadSubscription;
 
@@ -22,13 +24,16 @@ public sealed class ConfiguredReportDocumentStore : IDisposable
     /// </summary>
     /// <param name="options">The monitored Interactive Reports configuration that declares document files.</param>
     /// <param name="environment">The host environment used to locate packaged or configured files.</param>
+    /// <param name="clock">The clock used to validate parameter defaults while reading a file.</param>
     /// <remarks>Subscribes to option changes and clears the file cache whenever configuration reloads.</remarks>
     public ConfiguredReportDocumentStore(
         IOptionsMonitor<InteractiveReportOptions> options,
-        IHostEnvironment environment)
+        IHostEnvironment environment,
+        TimeProvider? clock = null)
     {
         _options = options;
         _contentRoot = environment.ContentRootPath;
+        _clock = clock ?? TimeProvider.System;
         _cache = new ConcurrentDictionary<string, CachedFile>(PathComparer);
         _reloadSubscription = options.OnChange(_ => _cache.Clear());
     }
@@ -55,6 +60,10 @@ public sealed class ConfiguredReportDocumentStore : IDisposable
             try
             {
                 document = Find(reportName, configuredPath);
+            }
+            catch (ReportValidationException ex)
+            {
+                throw new InvalidOperationException($"Report '{reportName}': document file '{configuredPath}': {ex.Message}", ex);
             }
             catch (InvalidOperationException)
             {
@@ -155,7 +164,9 @@ public sealed class ConfiguredReportDocumentStore : IDisposable
 
         var modifiedUtc = info.LastWriteTimeUtc;
         var length = info.Length;
-        if (_cache.TryGetValue(fullPath, out var cached)
+        // A shared source file can belong to families with different parameter declarations.
+        var cacheKey = reportName + "\0" + fullPath;
+        if (_cache.TryGetValue(cacheKey, out var cached)
             && cached.ModifiedUtc == modifiedUtc
             && cached.Length == length)
             return cached;
@@ -164,6 +175,10 @@ public sealed class ConfiguredReportDocumentStore : IDisposable
         try
         {
             envelope = JsonSerializer.Deserialize<ReportDocumentFile>(File.ReadAllText(fullPath), IrJson.Options);
+        }
+        catch (JsonException ex) when (IrJson.ParameterShapeError(ex, "$.state") is { } validation)
+        {
+            throw validation;
         }
         catch (JsonException ex)
         {
@@ -195,6 +210,17 @@ public sealed class ConfiguredReportDocumentStore : IDisposable
             throw new InvalidOperationException(
                 $"Report '{reportName}': document file '{configuredPath}' requires a state object.");
 
+        if (_options.CurrentValue.Reports.TryGetValue(reportName, out var definition))
+        {
+            // Keep authored values in the file cache. The executor resolves missing defaults at request time.
+            var authored = new ReportState
+            {
+                Parameters = envelope.State.Parameters ?? definition.DefaultState?.Parameters,
+                AsOf = envelope.State.AsOf,
+            };
+            ReportParameters.Resolve(definition, authored, _clock.GetUtcNow());
+        }
+        envelope.State.AsOf = null;
         envelope.State.Range = null;
         var loaded = new CachedFile(
             envelope.Title.Trim(),
@@ -202,7 +228,7 @@ public sealed class ConfiguredReportDocumentStore : IDisposable
             JsonSerializer.Serialize(envelope.State, IrJson.Options),
             modifiedUtc,
             length);
-        _cache[fullPath] = loaded;
+        _cache[cacheKey] = loaded;
         return loaded;
     }
 

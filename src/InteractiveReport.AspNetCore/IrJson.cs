@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using InteractiveReport.Core.Model;
 
 namespace InteractiveReport.AspNetCore;
 
@@ -25,4 +26,15 @@ public static class IrJson
         },
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
+
+    /// <summary>Maps a parameter field's JSON type mismatch to its document validation path.</summary>
+    internal static ReportValidationException? ParameterShapeError(JsonException error, string documentPath)
+    {
+        if (error.Path is null || error.InnerException is JsonException) return null;
+        if (error.Path.Equals(documentPath + ".parameters", StringComparison.OrdinalIgnoreCase))
+            return new([new("parameters", "parameters must be an object")]);
+        if (error.Path.Equals(documentPath + ".asOf", StringComparison.OrdinalIgnoreCase))
+            return new([new("asOf", "asOf must be an ISO 8601 UTC instant ending in Z")]);
+        return null;
+    }
 }

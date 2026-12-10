@@ -145,6 +145,10 @@ public static class InteractiveReportFileDownloadExtensions
             posted = await JsonSerializer.DeserializeAsync<ReportState>(http.Request.Body, IrJson.Options, ct)
                 ?? new ReportState();
         }
+        catch (JsonException ex) when (IrJson.ParameterShapeError(ex, "$") is { } validation)
+        {
+            return Failure(InteractiveReportServer.Validation(validation), http);
+        }
         catch (JsonException ex)
         {
             return InteractiveReportHttpResult.Error(

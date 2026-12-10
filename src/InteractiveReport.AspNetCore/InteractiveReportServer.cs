@@ -229,6 +229,7 @@ internal sealed class InteractiveReportServer(
     ISavedReportStore savedReports,
     ConfiguredReportDocumentStore configuredDocuments,
     ReportExecutor executor,
+    TimeProvider clock,
     IOptionsMonitor<InteractiveReportOptions> options,
     UserDirectoryCache directoryCache,
     InteractiveReportLogging logging) : IInteractiveReportServer
@@ -579,10 +580,15 @@ internal sealed class InteractiveReportServer(
             var prepared = await PrepareQuery(definition, context, ct);
             definition = prepared.Definition;
             var contextParameters = prepared.Parameters;
-            var columns = await executor.GetSchema(definition, contextParameters, ct);
+            var now = clock.GetUtcNow();
+            var parameters = ReportParameters.Describe(definition, now);
+            var columns = await executor.GetSchema(definition, contextParameters, ct, now);
 
             return InteractiveReportServerResult<InteractiveReportSchema>.Success(new InteractiveReportSchema(
                 Name: definition.Name,
+                Parameters: parameters.Parameters,
+                TimeZone: parameters.TimeZone,
+                Today: parameters.Today,
                 Title: definition.Title ?? ColumnModel.Prettify(definition.Name),
                 Columns: columns.Select(c => new ColumnInfo(c.Name, c.Label, c.KindName, c.IsComputed)).ToArray(),
                 EditLink: ResolveEditLink(definition, columns),
@@ -1186,6 +1192,10 @@ internal sealed class InteractiveReportServer(
                 new ReportDocumentFile { Title = saved.Title, Default = saved.IsDefault, State = state }));
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (ReportValidationException ex)
+        {
+            return InteractiveReportServerResult<InteractiveReportDocumentExport>.Failed(Validation(ex));
+        }
         catch (JsonException)
         {
             return InteractiveReportServerResult<InteractiveReportDocumentExport>.Failed(
@@ -1198,17 +1208,18 @@ internal sealed class InteractiveReportServer(
         }
     }
 
-    /// <summary>Removes a stale calendar range on a metadata-only update while retaining the other stored fields.</summary>
-    private static string? StripStoredRange(string? json)
+    /// <summary>Removes the request cutoff and calendar range on a metadata-only update while retaining the other stored fields.</summary>
+    private static string? StripStoredRequestFields(string? json)
     {
         if (json is null) return null;
         try
         {
             var fields = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(json);
             if (fields is null) return json;
-            var ranges = fields.Keys.Where(key => key.Equals("range", StringComparison.OrdinalIgnoreCase)).ToArray();
-            if (ranges.Length == 0) return json;
-            foreach (var key in ranges) fields.Remove(key);
+            var transient = fields.Keys.Where(key => key.Equals("range", StringComparison.OrdinalIgnoreCase)
+                || key.Equals("asOf", StringComparison.OrdinalIgnoreCase)).ToArray();
+            if (transient.Length == 0) return json;
+            foreach (var key in transient) fields.Remove(key);
             return JsonSerializer.Serialize(fields);
         }
         catch (JsonException)
@@ -1227,6 +1238,7 @@ internal sealed class InteractiveReportServer(
                 saved.StateJson ?? throw new JsonException("The report document has no state."), IrJson.Options)
                 ?? throw new JsonException("The report document has no state.");
         state.Range = null;
+        state.AsOf = null;
         return state;
     }
 
@@ -1328,6 +1340,10 @@ internal sealed class InteractiveReportServer(
         try
         {
             request = await readRequest(ct);
+        }
+        catch (JsonException ex) when (IrJson.ParameterShapeError(ex, "$.state") is { } validation)
+        {
+            return InteractiveReportServerResult<SavedReportSummary>.Failed(Validation(validation));
         }
         catch (JsonException ex)
         {
@@ -1488,6 +1504,10 @@ internal sealed class InteractiveReportServer(
         {
             request = await readRequest(ct) ?? throw new JsonException("empty body");
         }
+        catch (JsonException ex) when (IrJson.ParameterShapeError(ex, "$.state") is { } validation)
+        {
+            return InteractiveReportServerResult<SavedReportSummary>.Failed(Validation(validation));
+        }
         catch (JsonException ex)
         {
             return InteractiveReportServerResult<SavedReportSummary>.Failed(
@@ -1577,7 +1597,7 @@ internal sealed class InteractiveReportServer(
         report.Title = candidate.Title.Trim();
         report.StateJson = candidate.StateChanged
             ? JsonSerializer.Serialize(candidate.State, IrJson.Options)
-            : StripStoredRange(report.StateJson);
+            : StripStoredRequestFields(report.StateJson);
         report.IsGlobal = candidate.Public;
         report.IsDefault = candidate.Default;
         report.Owner = candidate.Owner?.Trim();

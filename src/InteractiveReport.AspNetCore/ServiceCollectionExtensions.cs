@@ -55,6 +55,8 @@ public static class ServiceCollectionExtensions
             }
         });
         services.Configure<InteractiveReportOptions>(section);
+        services.Configure<InteractiveReportOptions>(options => ParameterConfiguration.Bind(configuration, section, options));
+        services.TryAddSingleton(TimeProvider.System);
 
         var logging = new InteractiveReportLogging();
         services.AddSingleton(logging);
@@ -93,7 +95,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton(sp => new ReportExecutor(
             sp.GetRequiredService<IReportConnectionFactory>(),
             sp.GetRequiredService<SchemaCache>(),
-            logging.For<ReportExecutor>()));
+            logging.For<ReportExecutor>(), timeProvider: sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<IReportAuthorizationService, ReportAuthorizationService>();
         services.AddSingleton<UserDirectoryCache>();
         services.AddSingleton<IInteractiveReportServer, InteractiveReportServer>();
