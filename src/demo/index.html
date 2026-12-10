@@ -304,6 +304,7 @@
             <label for="report-select"><strong>Report:</strong></label>
             <select id="report-select">
                 <option value="orders" selected>Orders (Full Feature Set)</option>
+                <option value="ordersByPeriod">Orders by period</option>
                 <option value="big-orders">Big Orders (Control Break & Aggregates)</option>
                 <option value="orders-kiosk">Orders Kiosk (Whitelisted Features)</option>
             </select>
@@ -468,6 +469,26 @@
                         ORDER_ID: "Order #",
                     },
                     features: ["search", "sort", "download"],
+                });
+
+                server.registerReport({
+                    name: "ordersByPeriod",
+                    title: "Orders by period",
+                    sql: "SELECT ORDER_ID, CUSTOMER, REGION, STATUS, AMOUNT, ORDER_DATE FROM ORDERS WHERE ORDER_DATE >= date(@periodFrom) AND ORDER_DATE <= date(@periodTo) AND (@region IS NULL OR REGION = @region)",
+                    timeZone: "America/Edmonton",
+                    parameters: {
+                        period: { type: "period", label: "Reporting period", required: true, default: "thisMonth" },
+                        region: {
+                            type: "text",
+                            label: "Region",
+                            choices: [
+                                { value: "NORTH", label: "North" },
+                                { value: "SOUTH", label: "South" },
+                                { value: "EAST", label: "East" },
+                                { value: "WEST", label: "West" },
+                            ],
+                        },
+                    },
                 });
 
                 // 4. Install fetch interceptor

@@ -94,10 +94,10 @@ The SQL dialect always follows the connection. At startup the server creates eac
 
 ### Base SQL
 
-`sql` is the base `SELECT`. The engine wraps it as a derived table named `ir_base` and never parses or rewrites it, so:
+`sql` is the base `SELECT`. The engine wraps it as a derived table named `ir_base` and binds its placeholders. The following rules apply:
 
 - It must not end with a top-level `ORDER BY`. Sorting belongs to the report document.
-- Parameter names of the form `p0`, `p1`, and so on are reserved for the engine.
+- Context parameter names of the form `p0`, `p1`, and so on are reserved for the engine.
 - The marker `{{RowRestriction}}` asks the application's row-restriction callback for a predicate. Any other `{{...}}` expression in executable SQL is an error.
 
 ### Features
@@ -168,6 +168,38 @@ builder.Services
 ```
 
 The resolver is a singleton, so its dependencies must be safe to hold for the life of the application.
+
+### Report parameters
+
+Use report parameters when a reader needs to choose values inside the base SQL. Declare them in the order the reader should see them. The server binds the choices on queries, value lookups and downloads. Use context parameters or row restrictions for access control.
+
+```json
+{
+  "sql": "SELECT * FROM ORDERS WHERE ORDERED_AT >= @periodStart AND ORDERED_AT < @periodEnd AND (@region IS NULL OR REGION = @region)",
+  "timeZone": "America/Edmonton",
+  "parameters": {
+    "period": { "type": "period", "label": "Reporting period", "required": true, "default": "thisMonth" },
+    "region": { "type": "text", "label": "Region", "choices": [
+      { "value": "NORTH", "label": "North" }, { "value": "SOUTH", "label": "South" }
+    ] }
+  }
+}
+```
+
+A definition can declare up to 20 parameters. Use an ASCII letter for the first character of a name, followed by up to 29 letters, digits or underscores. Names, including the period suffixes below, must be distinct without regard to case and cannot reuse a context parameter name or `asOf`. Supply a label of 1–100 characters. Set `required` to require a value. A missing key takes its default.
+
+| Type | Document value | Default and binding |
+|---|---|---|
+| `text` | A string up to 200 characters | A string default. The server trims the value and binds empty text as SQL NULL. Optional `choices` lists 1–200 distinct values with display labels. |
+| `number` | A JSON number in the decimal range | A numeric default. The server binds a decimal. |
+| `date` | A date such as `"2026-02-01"` | A fixed date or `"today"`. The server binds the date at midnight without a time zone. |
+| `period` | For example, `{ "from": "2026-02-01", "to": "2026-02-28" }` | `"thisMonth"`, `"lastMonth"` or `"lastQuarter"`. Both dates are inclusive and `to` must be on or after `from`. |
+
+A period named `period` supplies `periodFrom` and `periodTo` as civil dates. For timestamp columns, use `>= @periodStart AND < @periodEnd`. The start is local midnight on the first date, converted to UTC. The exclusive end is local midnight after the last date, capped at `asOf`. When the zone skips midnight, the engine advances in 30-minute steps to the first valid time. Use the provider's placeholder syntax. Only placeholders referenced in the base SQL are bound.
+
+Post chosen values as the document's `parameters` object. The result document echoes the resolved values and UTC `asOf`. Omit `asOf` for a fresh cutoff, or pass an earlier instant ending in `Z` to reuse it across queries and downloads. A future instant resolves to the server's current time. A saved report stores its parameters and receives a fresh cutoff when opened.
+
+The schema response includes the ordered `parameters` list. Each entry describes its `name`, `type`, `label`, `required`, resolved `default` and `choices`. It also includes the effective IANA `timeZone` and `today` in that zone. The server uses its local zone when the definition omits one. Reports with no parameters return an empty list and both date fields.
 
 ### Row and time limits
 
@@ -357,7 +389,7 @@ The table uses the default prefixes. Every route that reads a request body requi
 | Method and route | What it does |
 |---|---|
 | `GET /api/reports` | Lists the configured reports the caller may view, as `{ name, title }`, ordered by title. |
-| `GET /api/reports/{name}/schema` | Returns the report's columns, default document, features, limits, expression functions and link settings. |
+| `GET /api/reports/{name}/schema` | Returns the report's columns, default document, features, limits, expression functions, link settings, ordered parameters, effective time zone and today's date. |
 | `POST /api/reports/{name}/query` | Runs the posted report document and returns a result with rows and the accepted `document`. |
 | `POST /api/reports/{name}/lov` | Returns at most 50 distinct values of one column of the posted document. |
 | `GET /api/reports/{name}` | Lists the saved reports of one report that the caller may load. Administrators receive all of them. |

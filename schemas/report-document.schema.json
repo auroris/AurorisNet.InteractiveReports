@@ -49,6 +49,34 @@
           "type": "string",
           "description": "URI or relative file path to this JSON schema."
         },
+        "parameters": {
+          "type": "object",
+          "description": "Reader-selected values keyed by the names declared in the report definition. Missing values take their definition defaults.",
+          "maxProperties": 20,
+          "propertyNames": { "pattern": "^[A-Za-z][A-Za-z0-9_]{0,29}$" },
+          "additionalProperties": {
+            "oneOf": [
+              { "type": "null" },
+              { "type": "string", "maxLength": 200 },
+              { "type": "number", "minimum": -79228162514264337593543950335, "maximum": 79228162514264337593543950335 },
+              {
+                "type": "object",
+                "properties": {
+                  "from": { "type": "string", "format": "date" },
+                  "to": { "type": "string", "format": "date" }
+                },
+                "required": ["from", "to"],
+                "additionalProperties": false
+              }
+            ]
+          }
+        },
+        "asOf": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$",
+          "description": "UTC cutoff for this query. Saved report documents omit this value."
+        },
         "search": {
           "type": [
             "string",

@@ -36,7 +36,7 @@ public sealed class PersistenceHttpLiveTests
                 dialect,
                 () => live.CreateConnection("live"),
                 "SELECT * FROM IR_TEST_ORDERS",
-                ["ORDER_ID", "CUSTOMER", "STATUS", "AMOUNT", "NOTES", "ORDER_DATE", "ORDER_DATE_TEXT"],
+                ["ORDER_ID", "CUSTOMER", "STATUS", "AMOUNT", "NOTES", "ORDER_DATE", "ORDER_DATE_TEXT", "ORDER_INSTANT"],
                 contentRoot,
                 defaultTable,
                 explicitTable,

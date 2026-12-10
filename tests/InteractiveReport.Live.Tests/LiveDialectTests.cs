@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Data;
 using System.Data.Common;
+using System.Text.Json;
 using InteractiveReport.Core.Composition;
 using InteractiveReport.Core.Execution;
 using InteractiveReport.Core.Expressions;
@@ -884,6 +885,34 @@ public class LiveDialectTests
 
     [Theory]
     [MemberData(nameof(Dialects))]
+    public async Task Report_period_compares_utc_instants_with_a_stored_timestamp(ReportDialect dialect)
+    {
+        var live = LiveDb.For(dialect);
+        var definition = live.Definition();
+        definition.Name = $"live-report-period-{dialect}";
+        definition.TimeZone = "America/Edmonton";
+        definition.Parameters = new()
+        {
+            ["period"] = new() { Type = ReportParameterType.Period, Label = "Period", Required = true },
+        };
+        var marker = dialect is ReportDialect.Oracle or ReportDialect.Oracle11g ? ":" : "@";
+        definition.Sql = $"SELECT ORDER_ID FROM IR_TEST_ORDERS WHERE ORDER_INSTANT >= {marker}periodStart "
+            + $"AND ORDER_INSTANT < {marker}periodEnd /* {marker}periodTo */";
+        var state = Doc();
+        state.Parameters = new()
+        {
+            ["period"] = JsonSerializer.SerializeToElement(new { from = "2026-02-08", to = "2026-02-28" }),
+        };
+        state.AsOf = "2026-02-19T12:00:00Z";
+
+        var result = await live.Executor.Query(definition, state, NoParams, TestContext.Current.CancellationToken);
+
+        // The February 19 order is at the cutoff itself. The exclusive end excludes it.
+        Assert.Equal([6, 7], result.Rows.Select(row => Convert.ToInt32(row["ORDER_ID"])).Order());
+    }
+
+    [Theory]
+    [MemberData(nameof(Dialects))]
     public async Task Context_params_bind_by_name(ReportDialect dialect)
     {
         // Context param appears FIRST in the SQL but is added LAST by CommandBuilder —
@@ -1213,7 +1242,7 @@ internal sealed class LiveDb : IReportConnectionFactory
         {
             using var probe = conn.CreateCommand();
             probe.CommandText =
-                "SELECT ORDER_ID, CUSTOMER, STATUS, AMOUNT, NOTES, ORDER_DATE, ORDER_DATE_TEXT "
+                "SELECT ORDER_ID, CUSTOMER, STATUS, AMOUNT, NOTES, ORDER_DATE, ORDER_DATE_TEXT, ORDER_INSTANT "
                 + "FROM IR_TEST_ORDERS WHERE 1 = 0";
             probe.ExecuteScalar();
             return true;
@@ -1236,7 +1265,8 @@ internal sealed class LiveDb : IReportConnectionFactory
                     AMOUNT   DECIMAL(12,2) NOT NULL,
                     NOTES    NVARCHAR(200) NULL,
                     ORDER_DATE DATE NOT NULL,
-                    ORDER_DATE_TEXT NVARCHAR(10) NOT NULL
+                    ORDER_DATE_TEXT NVARCHAR(10) NOT NULL,
+                    ORDER_INSTANT DATETIMEOFFSET NOT NULL
                 )
                 """,
             // Unquoted on purpose: names fold to lowercase, matching the unquoted
@@ -1249,7 +1279,8 @@ internal sealed class LiveDb : IReportConnectionFactory
                     AMOUNT   NUMERIC(12,2) NOT NULL,
                     NOTES    VARCHAR(200) NULL,
                     ORDER_DATE DATE NOT NULL,
-                    ORDER_DATE_TEXT VARCHAR(10) NOT NULL
+                    ORDER_DATE_TEXT VARCHAR(10) NOT NULL,
+                    ORDER_INSTANT TIMESTAMP WITH TIME ZONE NOT NULL
                 )
                 """,
             _ => """
@@ -1260,7 +1291,8 @@ internal sealed class LiveDb : IReportConnectionFactory
                     AMOUNT   NUMBER(12,2) NOT NULL,
                     NOTES    VARCHAR2(200) NULL,
                     ORDER_DATE DATE NOT NULL,
-                    ORDER_DATE_TEXT VARCHAR2(10) NOT NULL
+                    ORDER_DATE_TEXT VARCHAR2(10) NOT NULL,
+                    ORDER_INSTANT TIMESTAMP WITH TIME ZONE NOT NULL
                 )
                 """,
         });
@@ -1291,14 +1323,21 @@ internal sealed class LiveDb : IReportConnectionFactory
         {
             using var cmd = conn.CreateCommand();
             cmd.CommandText =
-                $"INSERT INTO IR_TEST_ORDERS (ORDER_ID, CUSTOMER, STATUS, AMOUNT, NOTES, ORDER_DATE, ORDER_DATE_TEXT) " +
-                $"VALUES ({prefix}id, {prefix}customer, {prefix}status, {prefix}amount, {prefix}notes, {prefix}orderDate, {prefix}orderDateText)";
+                $"INSERT INTO IR_TEST_ORDERS (ORDER_ID, CUSTOMER, STATUS, AMOUNT, NOTES, ORDER_DATE, ORDER_DATE_TEXT, ORDER_INSTANT) " +
+                $"VALUES ({prefix}id, {prefix}customer, {prefix}status, {prefix}amount, {prefix}notes, {prefix}orderDate, {prefix}orderDateText, {prefix}orderInstant)";
             AddParam(cmd, "id", r.Id);
             AddParam(cmd, "customer", r.Customer);
             AddParam(cmd, "status", r.Status);
             AddParam(cmd, "amount", r.Amount);
             AddParam(cmd, "notes", (object?)r.Notes ?? DBNull.Value);
-            AddParam(cmd, "orderDate", DateTime.ParseExact(r.Date, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+            var orderDate = DateTime.ParseExact(r.Date, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+            AddParam(cmd, "orderDate", orderDate);
+            var noonUtc = new DateTimeOffset(orderDate.AddHours(12), TimeSpan.Zero);
+            if (cmd is OracleCommand oracle)
+                oracle.Parameters.Add("orderInstant", OracleDbType.TimeStampTZ).Value =
+                    new Oracle.ManagedDataAccess.Types.OracleTimeStampTZ(noonUtc.UtcDateTime, "+00:00");
+            else
+                AddParam(cmd, "orderInstant", noonUtc);
             AddParam(cmd, "orderDateText", r.Date);
             cmd.ExecuteNonQuery();
         }
