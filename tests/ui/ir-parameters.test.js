@@ -253,6 +253,34 @@ test("an edited decimal stays exact through the input, query events, public docu
     assert.equal(amount.value, hostValue);
 });
 
+test("the public document preserves an older host codec's decimal across the bundled viewer boundary", async t => {
+    await import("../../src/InteractiveReport.Client.Json/Ui/dist/ir.js");
+    const native = Object.getOwnPropertyDescriptor(JSON, "rawJSON");
+    if (native) {
+        Object.defineProperty(JSON, "rawJSON", { ...native, value: undefined });
+        t.after(() => Object.defineProperty(JSON, "rawJSON", native));
+    }
+    const amount = parseParameterNumber("9007199254740993.01");
+    assert.ok(Object.isFrozen(amount));
+    const report = document.createElement("interactive-report");
+    report.initialDocument = { parameters: { amount } };
+    const copy = report.initialDocument;
+    assert.equal(parameterNumberText(copy.parameters.amount), "9007199254740993.01");
+    assert.equal(stringifyReportJson(copy), '{"parameters":{"amount":9007199254740993.01}}');
+
+    const [brand] = Object.getOwnPropertySymbols(amount);
+    const marked = (object, token) => Object.freeze(Object.defineProperty(object, brand, { value: token }));
+    report.initialDocument = { parameters: {
+        malformed: marked(Object(1), "1.2.3"), mismatch: marked(Object(2), "30"), ordinary: marked({}, "4"),
+    } };
+    assert.deepEqual(report.initialDocument.parameters, { malformed: 1, mismatch: 2, ordinary: {} });
+    if (native) {
+        Object.defineProperty(JSON, "rawJSON", native);
+        report.initialDocument = copy;
+        assert.equal(stringifyReportJson(report.initialDocument), '{"parameters":{"amount":9007199254740993.01}}');
+    }
+});
+
 test("schema invalidation distinguishes exact decimal changes and equivalent exponent notation", () => {
     const make = token => ({ ...reportState(), parameters: { scale: parseParameterNumber(token) } });
     const compare = (left, right) => {

@@ -1,20 +1,31 @@
 // JSON transport for decimal report parameters and the documents that carry them.
 import Big from "big.js";
 
-const legacyNumbers = new WeakMap();
+const decimalToken = Symbol.for("AurorisNet.InteractiveReports.decimalToken");
+const jsonNumber = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
+
+/** Reads independently bundled fallback tokens without treating arbitrary object properties as JSON. */
+function fallbackNumberText(value) {
+    if (!value || typeof value !== "object" || !Object.hasOwn(value, decimalToken)) return undefined;
+    const { value: token, enumerable } = Object.getOwnPropertyDescriptor(value, decimalToken);
+    if (enumerable || typeof token !== "string" || !jsonNumber.test(token) || !Object.isFrozen(value)) return undefined;
+    try {
+        if (Number.prototype.valueOf.call(value) === Number(token)) return token;
+    } catch { /* An ordinary object does not have the boxed Number's internal value. */ }
+    return undefined;
+}
+
 /** Returns a retained wire token, or undefined for an ordinary JavaScript value. */
-export const rawNumberText = value => JSON.isRawJSON?.(value) ? value.rawJSON : legacyNumbers.get(value);
+export const rawNumberText = value => JSON.isRawJSON?.(value) ? value.rawJSON : fallbackNumberText(value);
 const losesPrecision = token => token !== String(Number(token))
     && (!Number.isFinite(Number(token)) || !new Big(token).eq(String(Number(token))));
-
-const jsonNumber = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
 
 /** Uses the native JSON representation when possible and remembers the exact token on Node 20. */
 function exactNumber(token) {
     if (JSON.rawJSON) return JSON.rawJSON(token);
-    const number = Object.freeze(Object(Number(token)));
-    legacyNumbers.set(number, token);
-    return number;
+    const number = Object(Number(token));
+    Object.defineProperty(number, decimalToken, { value: token });
+    return Object.freeze(number);
 }
 
 /** Reads native input spellings such as .5 and 001.5 without rounding a significant digit. */
@@ -46,10 +57,13 @@ const jsonTokens = /"(?:\\.|[^"\\])*"(?:\s*:)?|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE]
 
 /** Preserves the exact decimal wire representation on runtimes that predate JSON.rawJSON. */
 export function stringifyReportJson(value, space) {
-    if (JSON.rawJSON) return JSON.stringify(value, null, space);
+    if (JSON.rawJSON) return JSON.stringify(value, (key, item) => {
+        const token = fallbackNumberText(item);
+        return token === undefined ? item : JSON.rawJSON(token);
+    }, space);
     const json = JSON.stringify(value, (key, item) => {
-        const number = legacyNumbers.get(item);
-        if (number !== undefined) return "\0" + number;
+        const number = rawNumberText(item);
+        if (number !== undefined && jsonNumber.test(number)) return "\0" + number;
         return typeof item === "string" && item.startsWith("\0") ? "\0" + item : item;
     }, space);
     return json?.replace(jsonTokens, token => {
