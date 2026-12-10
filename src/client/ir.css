@@ -457,6 +457,7 @@ button.ir-cell-edit { border: 0; background: none; font: inherit; cursor: pointe
 
 .ir-pager {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
