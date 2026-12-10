@@ -4,8 +4,9 @@
 // and owner changes, titles are unique within their visibility scope, and the seeded default
 // cannot be unset. Everything a visitor saves belongs to the single demo user.
 
+import { cloneReportJson } from "../shared/report-json.js";
 import { validateChartDeclarations } from "./compiler.js";
-import { parameterSchema, parseReportJson, stringifyReportJson, resolveParameters } from "./parameters.js";
+import { parameterSchema, resolveParameters } from "./parameters.js";
 
 export const DEMO_USER = "demo-user";
 
@@ -27,7 +28,7 @@ export class DefaultReportRequiredError extends Error {
 
 /** Copies a stored view without the visible period of a calendar request. */
 function storedState(value) {
-    const state = value ? parseReportJson(stringifyReportJson(value)) : {};
+    const state = value ? cloneReportJson(value) : {};
     delete state.range;
     delete state.asOf;
     return state;

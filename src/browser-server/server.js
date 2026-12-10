@@ -2,9 +2,10 @@
 // Coordinates report definitions, schema discovery, relational compilation,
 // query execution, ephemeral saved-report storage, and Web API / Fetch request handling.
 
+import { cloneReportJson, parseReportJson, stringifyReportJson } from "../shared/report-json.js";
 import { ComposableCompiler, DocumentValidationError, savedChartTargets, resolveReportState } from "./compiler.js";
 import { discoverSchema, maxChartSeries, visualizationPreviewMode } from "./schema.js";
-import { boundBaseSql, parameterSchema, parseReportJson, stringifyReportJson, resolveParameters, validateParameterDefinition } from "./parameters.js";
+import { boundBaseSql, parameterSchema, resolveParameters, validateParameterDefinition } from "./parameters.js";
 import { executeReport, executeLov, exportCsv } from "./executor.js";
 import { renderCsvTable } from "./presentation.js";
 import { renderHtmlReport, HtmlExportLimitError } from "./html.js";
@@ -105,9 +106,9 @@ export class InteractiveReportServer {
         maxChartSeries(def);
         validateParameterDefinition(def);
         def = { ...def };
-        if (def.parameters) def.parameters = parseReportJson(stringifyReportJson(def.parameters));
+        if (def.parameters) def.parameters = cloneReportJson(def.parameters);
         if (def.defaultState) {
-            def.defaultState = parseReportJson(stringifyReportJson(def.defaultState));
+            def.defaultState = cloneReportJson(def.defaultState);
             delete def.defaultState.asOf;
         }
         const key = def.name.toLowerCase();

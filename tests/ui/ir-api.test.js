@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { IntlMessageFormat } from "intl-messageformat";
-import { ApiError, apiUrl, download, downloadFile, errorLines, errorText, withQuery } from "../../src/client/core/api.js";
+import { cloneReportJson, equalParameterNumbers, parameterNumberText, parseParameterNumber, stringifyReportJson } from "../../src/shared/report-json.js";
+import { ApiError, api, apiUrl, download, downloadFile, errorLines, errorText, withQuery } from "../../src/client/core/api.js";
 import { searchUsers } from "../../src/client/admin/users.js";
 import { loadWhoami } from "../../src/client/core/identity.js";
 import {
@@ -199,4 +200,48 @@ test("file downloads preserve GET for admin JSON and POST for report exports", a
     } finally {
         globalThis.fetch = originalFetch;
     }
+});
+
+test("number inputs, schema defaults, report queries and downloads preserve exact JSON decimals", async t => {
+    const max = "79228162514264337593543950335";
+    const fraction = "0.10000000000000001";
+    const schema = '{"parameters":[{"name":"amount","type":"number","default":' + max + '}]}';
+    const echo = '{"document":{"parameters":{"amount":' + fraction + '}},"rows":[{"type":"number","default":' + max + ',"amount":' + fraction + '}]}';
+    const calls = [];
+    t.mock.method(globalThis, "fetch", async (url, options) => {
+        calls.push(options.body);
+        return new Response(url === "/schema" ? schema : url === "/query" ? echo : "csv");
+    });
+
+    const payload = await api("/schema");
+    assert.equal(parameterNumberText(payload.parameters[0].default), max);
+    assert.deepEqual(JSON.parse(stringifyReportJson(payload, 2)), JSON.parse(schema));
+    assert.ok(stringifyReportJson(payload, 2).includes('"default": ' + max));
+
+    const input = parseParameterNumber(fraction);
+    const result = await api("/query", { method: "POST", body: { parameters: { amount: input } } });
+    assert.equal(calls[1], '{"parameters":{"amount":' + fraction + '}}');
+    assert.equal(parameterNumberText(result.document.parameters.amount), fraction);
+    assert.deepEqual(result.rows, [{ type: "number", default: Number(max), amount: 0.1 }]);
+    const detail = cloneReportJson({ parameters: result.document.parameters, asOf: "2026-01-01T00:00:00Z" });
+    assert.notEqual(detail.parameters, result.document.parameters);
+    assert.equal(parameterNumberText(cloneReportJson(detail.parameters).amount), fraction);
+    assert.equal(parameterNumberText(cloneReportJson(input)), fraction);
+    const file = await download("/download", detail);
+    assert.equal(await file.blob.text(), "csv");
+    assert.equal(calls[2], '{"parameters":{"amount":' + fraction + '},"asOf":"2026-01-01T00:00:00Z"}');
+});
+
+test("equivalent decimal spellings compare equally without conflating nearby inputs or numeric-looking text", () => {
+    for (const value of ["3", "3.0", "3e0", "003.00"]) assert.equal(parseParameterNumber(value), 3);
+    assert.equal(parseParameterNumber(".25"), 0.25);
+    assert.equal(parseParameterNumber(" "), null);
+    assert.ok(Number.isNaN(parseParameterNumber("12abc")));
+    assert.equal(parameterNumberText("3"), "");
+    assert.equal(parameterNumberText(null), "");
+    assert.equal(parameterNumberText(parseParameterNumber("009007199254740993")), "9007199254740993");
+    const exact = parseParameterNumber("0.10000000000000001");
+    assert.ok(equalParameterNumbers(exact, parseParameterNumber("1.00000000000000010e-1")));
+    assert.ok(!equalParameterNumbers(exact, 0.1));
+    assert.ok(!equalParameterNumbers("3", 3));
 });

@@ -1,6 +1,7 @@
 // Report protocol transport: a coded-error-aware fetch layer for JSON requests and blob
 // export. Shared by the report widget (ir.js) and the admin widget (ir-admin.js).
 
+import { parseReportJson, stringifyReportJson } from "../../shared/report-json.js";
 import { errorReference, localizedError, translate } from "./localization.js";
 
 /**
@@ -151,11 +152,11 @@ export async function api(url, { method = "GET", body, signal } = {}) {
         method,
         signal,
         headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
-        body: body !== undefined ? JSON.stringify(body) : undefined,
+        body: body !== undefined ? stringifyReportJson(body) : undefined,
     });
     if (!res.ok) throw await errorFrom(res);
     if (res.status === 204) return null;
-    return res.json();
+    return parseReportJson(await res.text());
 }
 
 // Protocol contract: POST that answers with a file. Returns { blob, filename, response,
@@ -195,7 +196,7 @@ export async function downloadFile(url, { method = "GET", body, signal } = {}) {
         method,
         signal,
         headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
-        body: body !== undefined ? JSON.stringify(body) : undefined,
+        body: body !== undefined ? stringifyReportJson(body) : undefined,
     });
     if (!res.ok) throw await errorFrom(res);
     const disposition = res.headers.get("Content-Disposition") ?? "";

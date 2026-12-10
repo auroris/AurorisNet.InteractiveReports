@@ -1,5 +1,6 @@
 // Schema discovery and metadata generation for Interactive Reports using SQLite WASM.
-import { boundBaseSql, parameterSchema, parseReportJson, stringifyReportJson, resolveParameters, validateParameterDefinition } from "./parameters.js";
+import { cloneReportJson } from "../shared/report-json.js";
+import { boundBaseSql, parameterSchema, resolveParameters, validateParameterDefinition } from "./parameters.js";
 
 /**
  * Converts a technical identifier into a readable display label (e.g., "ORDER_ID" -> "Order Id").
@@ -163,7 +164,7 @@ export function discoverSchema(db, definition, now = new Date()) {
     });
 
     // Build default state
-    let defaultState = definition.defaultState ? parseReportJson(stringifyReportJson(definition.defaultState)) : null;
+    let defaultState = definition.defaultState ? cloneReportJson(definition.defaultState) : null;
     if (!defaultState || !defaultState.tables || Object.keys(defaultState.tables).length === 0) {
         const composables = [];
         if (definition.columnLabels && Object.keys(definition.columnLabels).length > 0) {
