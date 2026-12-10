@@ -123,10 +123,17 @@ internal static class StateStructureValidator
                 CollectStrings(composable.Cols, $"{composablePath}.cols", errors);
                 CollectStrings(composable.Columns, $"{composablePath}.columns", errors);
                 CollectStrings(composable.Breaks, $"{composablePath}.breaks", errors);
+                if (kind == "chart" && composable.Values?.Count != 1)
+                    errors.Add(new ValidationError($"{composablePath}.values", "a chart requires exactly one metric"));
                 CollectRules(composable.Values, $"{composablePath}.values", errors, (metric, metricPath) =>
                 {
                     RequireValue(metric.Id, $"{metricPath}.id", errors);
-                    RequireValue(metric.Col, $"{metricPath}.col", errors);
+                    if (kind == "chart" && metric.Col is null && metric.Fn != AggregateFn.Count)
+                        errors.Add(new ValidationError($"{metricPath}.col", "a chart metric requires a column unless its function is count"));
+                    if (kind != "chart")
+                        RequireValue(metric.Col, $"{metricPath}.col", errors);
+                    if (kind is "group" or "pivot" && metric.Fn is null)
+                        errors.Add(new ValidationError($"{metricPath}.fn", "function is required"));
                 }, MaxShapeMetrics, $"a shape may contain at most {MaxShapeMetrics} metrics");
                 CollectRules(composable.Computed, $"{composablePath}.computed", errors, (rule, rulePath) =>
                 {

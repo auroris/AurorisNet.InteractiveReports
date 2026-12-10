@@ -330,8 +330,8 @@ internal static class ComposableTerminalQueryComposer
         if (shape is not { Kind: ShapeKind.Chart, Chart: { } chart } || hasTerminalSort)
             return [];
 
-        var label = schema.Columns[0];
-        var value = schema.Columns[1];
+        var label = schema.Lookup[chart.Label.Name];
+        var value = schema.Lookup[chart.MetricId];
         return chart.SortBy == ChartSortBy.Value
             ? [new ValidSort(value, chart.SortDir), new ValidSort(label, SortDir.Asc)]
             : [new ValidSort(label, chart.SortDir)];

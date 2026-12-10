@@ -280,10 +280,9 @@ public static class CsvReportPresentation
             && column.PivotMetricId is { } metricId)
             return shape.Values?.FirstOrDefault(metric =>
                 metric.Id.Equals(metricId, StringComparison.OrdinalIgnoreCase))?.Col;
-        if (shape.Kind.Equals("chart", StringComparison.OrdinalIgnoreCase)
-            && table.Schema is { Count: > 1 }
-            && column.Name.Equals(table.Schema[1].Name, StringComparison.OrdinalIgnoreCase))
-            return shape.Value;
+        if (shape.Kind.Trim().Equals("chart", StringComparison.OrdinalIgnoreCase)
+            && shape.Values?.FirstOrDefault(metric => metric.Id.Equals(column.Name, StringComparison.OrdinalIgnoreCase)) is { } chartMetric)
+            return chartMetric.Col;
         return column.Name;
     }
 
@@ -307,7 +306,7 @@ public static class CsvReportPresentation
         var metricFunctions = (lastShape.Values ?? [])
             .ToDictionary(
                 metric => metric.Id,
-                metric => JsonNamingPolicy.CamelCase.ConvertName(metric.Fn.ToString()),
+                metric => JsonNamingPolicy.CamelCase.ConvertName(metric.Fn!.Value.ToString()),
                 StringComparer.OrdinalIgnoreCase);
 
         var rows = result.Rows.ToList();

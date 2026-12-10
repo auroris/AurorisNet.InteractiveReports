@@ -2,7 +2,7 @@
 // Coordinates report definitions, schema discovery, relational compilation,
 // query execution, ephemeral saved-report storage, and Web API / Fetch request handling.
 
-import { DocumentValidationError } from "./compiler.js";
+import { ComposableCompiler, DocumentValidationError, hasActiveChart, resolveReportState } from "./compiler.js";
 import { discoverSchema, visualizationPreviewMode } from "./schema.js";
 import { executeReport, executeLov, exportCsv } from "./executor.js";
 import { renderCsvTable } from "./presentation.js";
@@ -136,6 +136,14 @@ export class InteractiveReportServer {
      */
     async query(reportName, reportState = {}) {
         return this.#query(reportName, reportState, false);
+    }
+
+    /** Binds the saved chart against the same schema used by interactive queries before changing the store. */
+    async #bindSavedChart(definition, state) {
+        const document = resolveReportState(definition.defaultState, state, definition.defaultPageSize);
+        if (!hasActiveChart(document)) return;
+        const compiler = new ComposableCompiler(this.db, definition, this.getSchema(definition.name));
+        await compiler.compileTable(document.activeTable, document);
     }
 
     /** Shares definition lookup and execution between ordinary queries and file downloads. */
@@ -391,6 +399,7 @@ export class InteractiveReportServer {
                 if (!definition)
                     return errorResponse(404, "IR-1001", "Report not found", `Report '${name}' was not found.`);
                 const req = await readBody();
+                await this.#bindSavedChart(definition, req.state);
                 const summary = this.savedReports.save(definition.name, req);
                 return jsonResponse(summary, 201);
             }
@@ -417,6 +426,9 @@ export class InteractiveReportServer {
             if (updateMatch && method === "PUT") {
                 const id = Number(updateMatch[1]);
                 const req = await readBody();
+                const record = this.savedReports.reports.get(id);
+                if (record && req.state != null)
+                    await this.#bindSavedChart(this.definitions.get(record.reportName.toLowerCase()), req.state);
                 const updated = this.savedReports.update(id, req);
                 if (!updated) {
                     return errorResponse(404, "IR-1002", "Saved report not found", `Saved report #${id} was not found.`);

@@ -45,12 +45,12 @@ const resultFor = state => {
             document: state,
             columns: [
                 { name: "STATUS", label: "Status", type: "text" },
-                { name: "__count", label: "Count", type: "number" },
+                { name: "ir1", label: "Count", type: "number" },
             ],
             rows: [
-                { STATUS: "PENDING", __count: 3 },
-                { STATUS: "SHIPPED", __count: 5 },
-                { STATUS: null, __count: 2 },
+                { STATUS: "PENDING", ir1: 3 },
+                { STATUS: "SHIPPED", ir1: 5 },
+                { STATUS: null, ir1: 2 },
             ],
             page: { index: 1, size: 3 },
             totalRows: 3,
@@ -151,7 +151,7 @@ test("chart view renders behind the dialog with an accessible data table, and gr
     const sent = JSON.parse(requests.at(-1).body);
     assert.deepEqual(
         chartStageOf(sent),
-        { kind: "chart", type: "pie", label: "STATUS", fn: "count", sort: { by: "label", dir: "asc" } });
+        { kind: "chart", type: "pie", label: "STATUS", values: [{ id: "ir1", fn: "count" }], sort: { by: "label", dir: "asc" } });
     assert.equal(Object.keys(sent.tables).length, 2, "the chart is a derived named table");
 
     // The chart region replaces the grid: canvas described for AT + the data table.
@@ -191,4 +191,33 @@ test("chart view renders behind the dialog with an accessible data table, and gr
     assert.equal(root.querySelector(".ir-dialog"), null, "no dialog when view memory holds a chart");
 
     report.remove();
+});
+
+
+test("reapplying a case-varied saved metric keeps its identity and output settings", async t => {
+    const report = document.createElement("interactive-report");
+    report.setAttribute("report", "orders");
+    report.setAttribute("api-base", "/api");
+    const terminal = { labels: { ir1: "Revenue" }, formats: { ir1: { mask: "0.00" } },
+        sorts: [{ col: "ir1", dir: "desc" }] };
+    report.initialDocument = reportState({}, { kind: "chart", type: "bar", label: "status",
+        values: [{ id: "ir1", col: "amount", fn: "Sum" }] }, terminal);
+    document.body.append(report);
+    t.after(() => report.remove());
+    const root = report.shadowRoot;
+    await until(() => root.querySelector(".ir-chart-canvas"), "the saved chart");
+    root.querySelector(".ir-actionsbtn").click();
+    [...root.querySelectorAll(".ir-menu-item")].find(item => item.textContent.includes("Chart")).click();
+    const dialog = root.querySelector(".ir-dialog");
+    const selects = [...dialog.querySelectorAll("select")];
+    assert.equal(selects[1].value, "STATUS");
+    assert.equal(selects[2].value, "sum");
+    assert.equal(selects[3].value, "AMOUNT");
+    const priorRequests = requests.length;
+    [...dialog.querySelectorAll("button")].find(b => b.textContent === "Apply").click();
+    await until(() => requests.slice(priorRequests).some(r => r.url.endsWith("/query")), "the edited chart query");
+    const doc = JSON.parse(requests.slice(priorRequests).find(r => r.url.endsWith("/query")).body);
+    assert.deepEqual(chartStageOf(doc).values, [{ id: "ir1", col: "AMOUNT", fn: "sum" }]);
+    for (const [field, value] of Object.entries(terminal))
+        assert.deepEqual(doc.tables.chart.composables.find(c => c[field])[field], value);
 });

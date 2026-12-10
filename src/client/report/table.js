@@ -198,27 +198,17 @@ const applyGroupLabels = (shape, input, labels) => {
  */
 const applyChartLabels = (shape, input, labels) => {
     const label = columnFrom(input, shape.label);
-    const value = columnFrom(input, shape.value);
+    const rule = shape.values[0];
+    const value = columnFrom(input, rule.col);
     if (!label) return input;
 
-    let metric;
-    if (!value) {
-        metric = { name: "__count", label: "Count", type: "number" };
-    } else if (shape.fn === null || shape.fn === undefined || String(shape.fn).trim() === "") {
-        metric = { ...value };
-    } else {
-        metric = {
-            name: "v0",
-            label: aggregateLabel(shape.fn, value.label),
-            type: "number",
-        };
-    }
-    if (sameColumn(label.name, metric.name)) metric.name = `${metric.name}_metric`;
-
     const display = value ? lookupValue(labels, value.name) ?? value.label : "Count";
-    setMapEntry(labels, metric.name, value && shape.fn !== null && shape.fn !== undefined
-        ? aggregateLabel(shape.fn, display)
-        : display);
+    const metric = {
+        name: rule.id,
+        label: value && rule.fn ? aggregateLabel(rule.fn, value.label) : value?.label ?? "Count",
+        type: "number",
+    };
+    setMapEntry(labels, rule.id, value && rule.fn ? aggregateLabel(rule.fn, display) : display);
     return [label, metric];
 };
 

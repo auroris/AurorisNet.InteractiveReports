@@ -56,14 +56,14 @@ public sealed class PortableExpressionConformanceTests : IClassFixture<SqliteE2E
         {
             shape.Type = "bar";
             shape.Label = "STATUS";
-            shape.Fn = AggregateFn.Count;
+            shape.Values = [new() { Id = "ir91", Fn = AggregateFn.Count }];
         });
         chart.Composables!.AddRange(
         [
             new TableComposable
             {
                 Kind = "compute",
-                Computed = [new ComputedColumn { Id = "ir2", Expr = "__count / 2" }],
+                Computed = [new ComputedColumn { Id = "ir2", Expr = "ir91 / 2" }],
             },
             new TableComposable { Kind = "sort", Sorts = [new SortRule { Col = "STATUS" }] },
             new TableComposable { Kind = "select", Columns = ["STATUS", "ir2"] },
@@ -157,7 +157,7 @@ public sealed class PortableExpressionConformanceTests : IClassFixture<SqliteE2E
         {
             shape.Type = "bar";
             shape.Label = "CUSTOMER";
-            shape.Fn = AggregateFn.Count;
+            shape.Values = [new() { Id = "ir91", Fn = AggregateFn.Count }];
         });
         chart.Composables!.AddRange(
         [

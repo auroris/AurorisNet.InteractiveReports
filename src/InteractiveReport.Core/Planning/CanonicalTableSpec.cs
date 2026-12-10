@@ -73,8 +73,7 @@ internal sealed record CanonicalChartShape(
     string? Label,
     string? Bucket,
     string? WeekStart,
-    string? Value,
-    AggregateFn? Function,
+    ImmutableArray<CanonicalMetric> Values,
     string? Orientation,
     CanonicalChartSort? Sort,
     string? LabelAxisTitle,
@@ -85,8 +84,8 @@ internal sealed record CanonicalChartShape(
 /// <summary>Describes one stable synthetic aggregate column and its authored source path.</summary>
 internal sealed record CanonicalMetric(
     string Id,
-    string Column,
-    AggregateFn Function,
+    string? Column,
+    AggregateFn? Function,
     string SourcePath);
 
 /// <summary>Describes the chart field and direction used for default point ordering.</summary>

@@ -52,6 +52,7 @@ internal static class ShapeBindingRules
                     $"metric id '{rule.Id}' shadows a schema column"));
                 continue;
             }
+            if (rule.Column is null || rule.Function is not { } function) continue;
             if (!effectiveSchema.TryGetValue(rule.Column, out var column))
             {
                 ignored.Add(new IgnoredItem(
@@ -59,16 +60,15 @@ internal static class ShapeBindingRules
                     $"unknown column '{rule.Column}'"));
                 continue;
             }
-            if (!AggregateCatalog.IsCompatible(column.Kind, rule.Function))
+            if (!AggregateCatalog.IsCompatible(column.Kind, function))
             {
-                var function = System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(
-                    rule.Function.ToString());
+                var name = FunctionName(function);
                 errors.Add(new ValidationError(
                     rule.SourcePath,
-                    $"aggregate '{function}' is not valid for {column.KindName} column '{column.Name}'"));
+                    $"aggregate '{name}' is not valid for {column.KindName} column '{column.Name}'"));
                 continue;
             }
-            result.Add(new ValidMetric(rule.Id, column, rule.Function));
+            result.Add(new ValidMetric(rule.Id, column, function));
         }
         return result;
     }
@@ -137,34 +137,30 @@ internal static class ShapeBindingRules
         else if (shape.WeekStart is not (null or "monday" or "sunday"))
             errors.Add(new ValidationError($"{shape.Path}.weekStart", "weekStart must be monday or sunday"));
 
+        var metric = shape.Values.Length == 1 ? shape.Values[0] : null;
         ColumnModel? value = null;
-        if (string.IsNullOrWhiteSpace(shape.Value))
+        if (metric is null)
+            errors.Add(new ValidationError($"{shape.Path}.values", "a chart requires exactly one metric"));
+        else
         {
-            if (shape.Function != AggregateFn.Count)
-                errors.Add(new ValidationError(
-                    $"{shape.Path}.value",
-                    shape.Function is null
-                        ? "a chart stage requires a value column (or fn 'count' to count rows)"
-                        : $"chart aggregate '{FunctionName(shape.Function.Value)}' requires a value column ('count' alone counts rows)"));
-        }
-        else if (!columns.TryGetValue(shape.Value, out value))
-        {
-            errors.Add(new ValidationError(
-                $"{shape.Path}.value",
-                $"unknown chart value column '{shape.Value}'"));
-        }
-        else if (shape.Function is { } function
-            && !AggregateCatalog.IsChartCompatible(value.Kind, function))
-        {
-            errors.Add(new ValidationError(
-                $"{shape.Path}.value",
-                $"chart values must be numeric: '{FunctionName(function)}' of {value.KindName} column '{value.Name}' does not produce a number"));
-        }
-        else if (shape.Function is null && value.Kind != ColumnKind.Number)
-        {
-            errors.Add(new ValidationError(
-                $"{shape.Path}.value",
-                $"charting one point per row requires a number value column; '{value.Name}' is {value.KindName}"));
+            if (!SyntheticColumnIdentityValidator.IsValidAuthoredId(metric.Id))
+                errors.Add(new ValidationError($"{metric.SourcePath}.id", $"metric id '{metric.Id}' must be a stable synthetic id such as ir1"));
+            else if (columns.ContainsKey(metric.Id))
+                errors.Add(new ValidationError($"{metric.SourcePath}.id", $"metric id '{metric.Id}' shadows a schema column"));
+
+            if (metric.Column is null)
+            {
+                if (metric.Function != AggregateFn.Count)
+                    errors.Add(new ValidationError($"{metric.SourcePath}.col", "a chart metric requires a column unless its function is count"));
+            }
+            else if (!columns.TryGetValue(metric.Column, out value))
+                errors.Add(new ValidationError($"{metric.SourcePath}.col", $"unknown chart value column '{metric.Column}'"));
+            else if (metric.Function is { } fn && !AggregateCatalog.IsChartCompatible(value.Kind, fn))
+                errors.Add(new ValidationError($"{metric.SourcePath}.col",
+                    $"chart values must be numeric: '{FunctionName(fn)}' of {value.KindName} column '{value.Name}' does not produce a number"));
+            else if (metric.Function is null && value.Kind != ColumnKind.Number)
+                errors.Add(new ValidationError($"{metric.SourcePath}.col",
+                    $"charting one point per row requires a number value column; '{value.Name}' is {value.KindName}"));
         }
 
         ChartOrientation? orientation = shape.Orientation?.ToLowerInvariant() switch
@@ -194,8 +190,9 @@ internal static class ShapeBindingRules
         return new ValidChart(
             type!.Value,
             label!,
+            metric!.Id,
             value,
-            shape.Function,
+            metric.Function,
             orientation!.Value,
             sortBy!.Value,
             shape.Sort?.Direction ?? SortDir.Asc,

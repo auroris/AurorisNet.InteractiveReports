@@ -6,6 +6,7 @@ namespace InteractiveReport.Core.Validation;
 
 /// <summary>Contains a schema-bound chart transformation and its renderer instructions.</summary>
 /// <param name="Type">The chart family to render.</param>
+/// <param name="MetricId">The authored logical output name of the metric.</param>
 /// <param name="Label">The column supplying category labels.</param>
 /// <param name="Value">The optional column supplying metric inputs.</param>
 /// <param name="Fn">The aggregate applied to <paramref name="Value"/>, or <see langword="null"/> for an implicit row count.</param>
@@ -19,6 +20,7 @@ namespace InteractiveReport.Core.Validation;
 internal sealed record ValidChart(
     ChartType Type,
     ColumnModel Label,
+    string MetricId,
     ColumnModel? Value,
     AggregateFn? Fn,
     ChartOrientation Orientation,

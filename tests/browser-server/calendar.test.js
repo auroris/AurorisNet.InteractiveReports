@@ -155,7 +155,7 @@ test("calendar column, setting and composable errors identify their document pat
         calendar[field] = previous;
     }
     for (const kind of ["select", "sort", "aggregate", "highlight", "break", "group", "pivot", "chart", "calendar"]) {
-        state.tables.events.composables.push({ kind });
+        state.tables.events.composables.push(kind === "chart" ? { kind, type: "line", label: "title", values: [{ id: "ir91", fn: "count" }] } : { kind });
         const errorPath = ["group", "pivot", "chart"].includes(kind) ? 0 : 2;
         await assert.rejects(server.query("events", state), e => e.message.startsWith(`tables.events.composables[${errorPath}]:`));
         state.tables.events.composables.pop();
@@ -233,9 +233,9 @@ test("calendar CSV and HTML export all filtered days up to maxRows, and category
     assert.equal((await server.createCsvExport("events", state)).content, csv.content);
 
     state.tables.points = { from: "definition", composables: [
-        { kind: "chart", type: "bar", label: "start_date", value: "id" },
+        { kind: "chart", type: "bar", label: "start_date", values: [{ id: "ir91", col: "id" }] },
     ] };
-    state.tables.events = { from: "points", composables: [{ kind: "calendar", start: "start_date", title: "id" }] };
+    state.tables.events = { from: "points", composables: [{ kind: "calendar", start: "start_date", title: "ir91" }] };
     state.search = "";
     assert.doesNotMatch(await server.createHtmlExport("events", state), /<caption>Chart data<\/caption>/);
 });

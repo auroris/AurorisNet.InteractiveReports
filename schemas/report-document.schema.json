@@ -512,7 +512,8 @@
           "type": "array",
           "maxItems": 256,
           "items": {
-            "$ref": "#/$defs/metricRule"
+            "$ref": "#/$defs/metricRule",
+            "required": ["col", "fn"]
           },
           "description": "Aggregate metrics. Omission yields count(*) alone."
         }
@@ -553,7 +554,8 @@
           "type": "array",
           "maxItems": 256,
           "items": {
-            "$ref": "#/$defs/metricRule"
+            "$ref": "#/$defs/metricRule",
+            "required": ["col", "fn"]
           },
           "description": "Pivot cell aggregate metrics."
         },
@@ -606,13 +608,15 @@
           "enum": ["monday", "sunday"],
           "description": "First day of a weekly bucket (Monday by default)."
         },
-        "value": {
-          "type": "string",
-          "description": "Metric source column."
-        },
-        "fn": {
-          "$ref": "#/$defs/aggregateFn",
-          "description": "Optional aggregation function grouped by category label."
+        "values": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1,
+          "items": {
+            "$ref": "#/$defs/metricRule",
+            "if": { "not": { "required": ["col"] } },
+            "then": { "required": ["fn"], "properties": { "fn": { "enum": ["count", "Count"] } } }
+          }
         },
         "orientation": {
           "type": "string",
@@ -640,7 +644,8 @@
       },
       "required": [
         "kind",
-        "type"
+        "type",
+        "values"
       ],
       "if": { "required": ["weekStart"] },
       "then": { "required": ["bucket"], "properties": { "bucket": { "const": "week" } } },
@@ -885,7 +890,7 @@
     },
     "metricRule": {
       "type": "object",
-      "description": "One aggregate metric for a group or pivot composable.",
+      "description": "One aggregate metric for a group, pivot or chart composable.",
       "properties": {
         "id": {
           "type": "string",
@@ -903,9 +908,7 @@
         }
       },
       "required": [
-        "id",
-        "col",
-        "fn"
+        "id"
       ],
       "additionalProperties": false
     },

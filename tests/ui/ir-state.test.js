@@ -172,7 +172,7 @@ test("toolbar identity comes only from shapes directly owned by the active table
                 from: "base",
                 composables: [
                     { kind: "group", by: ["CUSTOMER"], values: [] },
-                    { kind: "chart", type: "bar", label: "CUSTOMER", fn: "count" },
+                    { kind: "chart", type: "bar", label: "CUSTOMER", values: [{ id: "ir91", fn: "count" }] },
                 ],
             },
         },
@@ -253,7 +253,7 @@ test("view creation uses an exact direct-from-definition base and creates one sh
 
     state.tables.derived = { from: "base", composables: [] };
     assert.throws(
-        () => createView(state, "chart", { kind: "chart", type: "bar", label: "REGION", fn: "count" }, "derived"),
+        () => createView(state, "chart", { kind: "chart", type: "bar", label: "REGION", values: [{ id: "ir91", fn: "count" }] }, "derived"),
         /base table is unavailable/i);
 
     const foreign = normalizeReportState({
@@ -297,7 +297,7 @@ test("shape edits replace one exact node and preserve all sibling composables", 
         from: "base",
         composables: [
             { kind: "filter", filters: [{ expr: "ACTIVE" }] },
-            { kind: "chart", type: "bar", label: "CUSTOMER", fn: "count" },
+            { kind: "chart", type: "bar", label: "CUSTOMER", values: [{ id: "ir91", fn: "count" }] },
         ],
     };
     state.activeTable = "foreign";
@@ -1039,7 +1039,7 @@ test("input computed deletion strips exact input nodes and removes only dependen
             grouped: { from: "base", composables: [{ kind: "group", by: ["ir1"], values: [] }] },
             charted: {
                 from: "base",
-                composables: [{ kind: "chart", type: "bar", label: "CUSTOMER", value: "AMOUNT", fn: "sum" }],
+                composables: [{ kind: "chart", type: "bar", label: "CUSTOMER", values: [{ id: "ir91", col: "AMOUNT", fn: "sum" }] }],
             },
         },
     }, 25);
@@ -1400,8 +1400,7 @@ test("Chart edits retire only output names which no longer exist", () => {
         kind: "chart",
         type: "bar",
         label: "STATUS",
-        value: "AMOUNT",
-        fn: "sum",
+        values: [{ id: "ir91", col: "AMOUNT", fn: "sum" }],
     };
     const state = normalizeReportState({
         activeTable: "charted",
@@ -1411,11 +1410,11 @@ test("Chart edits retire only output names which no longer exist", () => {
                 from: "base",
                 composables: [
                     structuredClone(previous),
-                    { kind: "filter", filters: [{ expr: "STATUS <> ''" }, { expr: "v0 > 0" }] },
+                    { kind: "filter", filters: [{ expr: "STATUS <> ''" }, { expr: "ir91 > 0" }] },
                     { kind: "sort", sorts: [{ col: "STATUS", dir: "asc" }] },
-                    { kind: "sort", sorts: [{ col: "v0", dir: "desc" }] },
-                    { kind: "select", columns: ["STATUS", "v0"] },
-                    { kind: "labels", labels: { STATUS: "Status", v0: "Revenue" } },
+                    { kind: "sort", sorts: [{ col: "ir91", dir: "desc" }] },
+                    { kind: "select", columns: ["STATUS", "ir91"] },
+                    { kind: "labels", labels: { STATUS: "Status", ir91: "Revenue" } },
                 ],
             },
         },
@@ -1423,11 +1422,11 @@ test("Chart edits retire only output names which no longer exist", () => {
     const replacement = { ...previous, label: "REGION", type: "line" };
 
     pruneRetiredChartOutputs(state, "charted", previous, replacement);
-    assert.deepEqual(state.tables.charted.composables[1].filters, [{ expr: "v0 > 0" }]);
+    assert.deepEqual(state.tables.charted.composables[1].filters, [{ expr: "ir91 > 0" }]);
     assert.deepEqual(state.tables.charted.composables[2].sorts, []);
-    assert.deepEqual(state.tables.charted.composables[3].sorts, [{ col: "v0", dir: "desc" }]);
-    assert.deepEqual(state.tables.charted.composables[4].columns, ["v0"]);
-    assert.deepEqual(state.tables.charted.composables[5].labels, { v0: "Revenue" });
+    assert.deepEqual(state.tables.charted.composables[3].sorts, [{ col: "ir91", dir: "desc" }]);
+    assert.deepEqual(state.tables.charted.composables[4].columns, ["ir91"]);
+    assert.deepEqual(state.tables.charted.composables[5].labels, { ir91: "Revenue" });
 });
 
 test("active chains are case-insensitive and reject cycles or missing parents", () => {
@@ -1548,6 +1547,10 @@ test("computed columns and shape metrics share one document-wide ir namespace", 
         ],
         retired: [],
     });
+
+    const count = { id: "ir6", fn: "count" };
+    const edited = assignShapeMetricIds(doc, [{ fn: "count" }], [count]);
+    assert.deepEqual(JSON.parse(JSON.stringify(edited)), { values: [count], retired: [] });
 
     doc.tables.grouped.composables[0].values = assigned.values;
     assert.equal(nextSyntheticColumnId(doc, extraColumns), "ir6",

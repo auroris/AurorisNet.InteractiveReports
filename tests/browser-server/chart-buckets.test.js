@@ -11,7 +11,7 @@ async function chartData(t) {
         ('2024-01-01', 4), ('2024-01-01', 8), ('2024-01-01', 60), ('2024-04-01', 33), ('2024-01-01', NULL)`);
     const server = new InteractiveReportServer(db);
     server.registerReport({ name: "facts", sql: "SELECT D, N FROM facts" });
-    const chart = { kind: "chart", type: "bar", label: "d", value: "N", fn: "median", bucket: "week" };
+    const chart = { kind: "chart", type: "bar", label: "d", values: [{ id: "ir91", col: "N", fn: "median" }], bucket: "week" };
     const state = { activeTable: "view", tables: {
         base: { from: "definition", composables: [{ kind: "labels", labels: { D: "Order date" } },
             { kind: "formats", formats: { D: { mask: "yyyy" } } }] },
@@ -33,14 +33,15 @@ test("date buckets group by the displayed label for both week starts and exact o
         Object.assign(chart, { bucket, weekStart });
         const result = await server.query("facts", state);
         assert.deepEqual(result.rows.map(r => r.D), dates);
-        assert.deepEqual(result.rows.map(r => r.v0), medians);
-        assert.deepEqual(result.columns.map(c => [c.name, c.type]), [["D", "date"], ["v0", "number"]]);
+        assert.deepEqual(result.rows.map(r => r.ir91), medians);
+        assert.deepEqual(result.columns.map(c => [c.name, c.type]), [["D", "date"], ["ir91", "number"]]);
         assert.equal(result.columns[0].label, "Order date");
         assert.equal(result.document.tables.view.composables[0].bucket, bucket);
     }
-    Object.assign(chart, { value: "D", fn: "countDistinct", sort: { by: "value", dir: "desc" } });
+    Object.assign(chart.values[0], { col: "D", fn: "countDistinct" });
+    chart.sort = { by: "value", dir: "desc" };
     const sorted = await server.query("facts", state);
-    assert.deepEqual(sorted.rows.map(r => [r.D, r.v0]), [["2024-01-01", 3], ["2023-01-01", 1]]);
+    assert.deepEqual(sorted.rows.map(r => [r.D, r.ir91]), [["2024-01-01", 3], ["2023-01-01", 1]]);
     state.tables.view.composables.push({ kind: "sort", sorts: [{ col: "D", dir: "asc" }] });
     assert.deepEqual((await server.query("facts", state)).rows.map(r => r.D), ["2023-01-01", "2024-01-01"]);
     state.tables.view.composables.push({ kind: "formats", formats: { D: { mask: "yyyy-mm" } } });
@@ -55,12 +56,13 @@ test("a chart ancestor sorts computed dependencies and groups before filtering r
         { id: "ir2", expr: "ir1 + 1" }, { id: "ir1", expr: "TO_DATE(D)" },
     ] }];
     const filter = { kind: "filter", filters: [{ expr: "ir2 = TO_DATE('2024-01-01')" }] };
-    Object.assign(chart, { label: "ir2", fn: "sum" });
+    chart.label = "ir2";
+    chart.values[0].fn = "sum";
     state.activeTable = "child";
     state.tables.child = { from: "view", composables: [] };
     for (const operations of [[filter, chart], [chart, filter]]) {
         state.tables.view.composables = operations;
-        assert.deepEqual((await server.query("facts", state)).rows, [{ ir2: "2024-01-01", v0: 74 }]);
+        assert.deepEqual((await server.query("facts", state)).rows, [{ ir2: "2024-01-01", ir91: 74 }]);
     }
 });
 

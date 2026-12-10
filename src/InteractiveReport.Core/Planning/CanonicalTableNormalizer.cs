@@ -279,8 +279,7 @@ internal static class CanonicalTableNormalizer
                 value.Label,
                 value.Bucket,
                 value.WeekStart,
-                value.Value,
-                value.Fn,
+                SnapshotMetrics(value.Values, $"{declaration.Path}.values", errors),
                 value.Orientation,
                 value.Sort is null
                     ? null

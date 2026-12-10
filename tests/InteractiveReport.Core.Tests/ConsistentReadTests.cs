@@ -98,7 +98,7 @@ public sealed class ConsistentReadTests : IDisposable
                 {
                     shape.Type = "bar";
                     shape.Label = "CUSTOMER";
-                    shape.Fn = AggregateFn.Count;
+                    shape.Values = [new() { Id = "ir91", Fn = AggregateFn.Count }];
                 }),
             ])), NoParams, TestContext.Current.CancellationToken);
 

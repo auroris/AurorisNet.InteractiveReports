@@ -130,16 +130,16 @@ public sealed class RecursiveTableCompositionTests : IClassFixture<SqliteE2EFixt
                         Kind = "chart",
                         Type = "bar",
                         Label = "STATUS",
-                        Value = "ir1",
+                        Values = [new() { Id = "ir91", Col = "ir1" }],
                     }),
             });
 
         var result = await _executor.Query(Definition, document, NoParams, TestContext.Current.CancellationToken);
 
         Assert.Equal(4, result.TotalRows);
-        Assert.Equal(["STATUS", "ir1"], result.Columns.Select(column => column.Name));
+        Assert.Equal(["STATUS", "ir91"], result.Columns.Select(column => column.Name));
         var shipped = result.Rows.Single(row => Equals(row["STATUS"], "SHIPPED"));
-        Assert.Equal(26000m, Convert.ToDecimal(shipped["ir1"]));
+        Assert.Equal(26000m, Convert.ToDecimal(shipped["ir91"]));
     }
 
     [Fact]

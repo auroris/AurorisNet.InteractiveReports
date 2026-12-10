@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { test, expect } from "@playwright/test";
-import { waitForLoad } from "./support.js";
+import { createSavedState, deleteSavedState, loadSavedState, waitForLoad } from "./support.js";
 
 const queryPath = /\/api\/reports\/[^/]+\/query$/;
 
@@ -460,6 +460,43 @@ test("configures an aggregate chart and returns to the data grid", async ({ page
         page.getByRole("button", { name: "Grid", exact: true }).click());
     await expect(page.getByRole("table")).toBeVisible();
     await expect(page.getByRole("columnheader")).toHaveCount(8);
+});
+
+test("creates a row count chart and reloads its saved metric", async ({ page, request }) => {
+    const base = await createSavedState(request, {
+        activeTable: "grid", tables: { grid: { from: "definition", composables: [] } },
+    }, "chart-grid");
+    let saved;
+    try {
+        await openWorkbench(page);
+        await loadSavedState(page, base);
+        await clickAction(page, "Chart…");
+        const editor = page.getByRole("dialog");
+        await editor.getByRole("combobox", { name: "Label", exact: true }).selectOption("STATUS");
+        const created = await runAndWaitForQuery(page, () =>
+            editor.getByRole("button", { name: "Apply", exact: true }).click());
+        const chart = shapeOf(created.request().postDataJSON(), "chart");
+        expect(chart.values).toEqual([{ id: "ir1", fn: "count" }]);
+
+        await clickAction(page, "Report", "Save As…");
+        const dialog = page.getByRole("dialog");
+        await dialog.getByPlaceholder("Saved report name").fill("chart-count-" + randomUUID());
+        const saving = page.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/saved"));
+        await dialog.getByRole("button", { name: "Save", exact: true }).click();
+        const response = await saving;
+        expect(response.status()).toBe(201);
+        saved = await response.json();
+
+        await page.reload();
+        await expect(page.getByRole("table")).toBeVisible();
+        const { result } = await (await loadSavedState(page, saved)).json();
+        expect(shapeOf(result.document, "chart").values).toEqual(chart.values);
+        expect(result.columns.map(c => c.name)).toEqual(["STATUS", "ir1"]);
+        await expect(page.getByRole("img", { name: /Count by Status/ })).toBeVisible();
+    } finally {
+        await deleteSavedState(request, saved);
+        await deleteSavedState(request, base);
+    }
 });
 
 test("applies control breaks and footer aggregates to a Group By table", async ({ page }) => {

@@ -146,18 +146,18 @@ test("computed, group, and pivot values all use the normal mask path", () => {
     assert.equal(table.querySelector("tr.ir-grand-total td:last-child").textContent, "24691357802469135780.25");
 });
 
-test("the chart data table retains an exact masked metric", () => {
+test("the chart data table retains the metric heading and an exact inherited mask", () => {
     const w = {
         doc: reportState(
             { formats: { AMOUNT: { mask: "0.00" } } },
-            { kind: "chart", type: "bar", label: "STATUS", value: "AMOUNT", fn: "sum" }),
+            { kind: "chart", type: "bar", label: "STATUS", values: [{ id: "ir91", col: "AMOUNT", fn: "sum" }] },
+            { labels: { ir91: "Revenue" } }),
         lastResult: {
-            // Chart metrics keep the synthetic v0/__count response names.
             columns: [
                 { name: "STATUS", label: "Status", type: "text", computed: false },
-                { name: "v0", label: "sum(Amount)", type: "number", computed: false, formatSource: "AMOUNT" },
+                { name: "ir91", label: "sum(Amount)", type: "number", computed: false, formatSource: "AMOUNT" },
             ],
-            rows: [{ STATUS: "SHIPPED", v0: "9007199254740993.125" }],
+            rows: [{ STATUS: "SHIPPED", ir91: "9007199254740993.125" }],
         },
         schema: { features: [...reportControlNames], columns: [{ name: "STATUS", label: "Status", type: "text" }, { name: "AMOUNT", label: "Amount", type: "number" }] },
     };
@@ -166,20 +166,21 @@ test("the chart data table retains an exact masked metric", () => {
 
     renderChartView(w, container, chartModule);
 
+    assert.equal(container.querySelector(".ir-chart-table th:last-child").textContent, "Revenue");
     assert.equal(container.querySelector(".ir-chart-table tbody td:last-child").textContent, "9007199254740993.13");
 });
 
-test("chart result columns use the server-disambiguated aggregate metric name", () => {
+test("chart result columns use the authored aggregate metric id", () => {
     const w = {
         doc: reportState({}, {
-            kind: "chart", type: "bar", label: "v0", value: "AMOUNT", fn: "sum",
+            kind: "chart", type: "bar", label: "v0", values: [{ id: "ir91", col: "AMOUNT", fn: "sum" }],
         }),
         lastResult: {
             columns: [
                 { name: "v0", label: "Bucket", type: "text" },
-                { name: "v0_metric", label: "sum(Amount)", type: "number", formatSource: "AMOUNT" },
+                { name: "ir91", label: "sum(Amount)", type: "number", formatSource: "AMOUNT" },
             ],
-            rows: [{ v0: "SHIPPED", v0_metric: 42 }],
+            rows: [{ v0: "SHIPPED", ir91: 42 }],
         },
         schema: {
             features: [...reportControlNames],
@@ -190,21 +191,21 @@ test("chart result columns use the server-disambiguated aggregate metric name", 
         },
     };
 
-    assert.deepEqual(chartResultColumns(w).map(column => column.name), ["v0", "v0_metric"]);
+    assert.deepEqual(chartResultColumns(w).map(column => column.name), ["v0", "ir91"]);
     assert.equal(canRenderChart(w), true);
 });
 
 test("a count chart renders when its label owns the __count name", () => {
     const w = {
         doc: reportState({}, {
-            kind: "chart", type: "pie", label: "__count", fn: "count",
+            kind: "chart", type: "pie", label: "__count", values: [{ id: "ir91", fn: "count" }],
         }),
         lastResult: {
             columns: [
                 { name: "__count", label: "Bucket", type: "text" },
-                { name: "__count_metric", label: "Count", type: "number" },
+                { name: "ir91", label: "Count", type: "number" },
             ],
-            rows: [{ __count: "SHIPPED", __count_metric: 3 }],
+            rows: [{ __count: "SHIPPED", ir91: 3 }],
         },
         schema: { features: [...reportControlNames], columns: [{ name: "__count", label: "Bucket", type: "text" }] },
     };
@@ -212,7 +213,7 @@ test("a count chart renders when its label owns the __count name", () => {
 
     renderChartView(w, container, { renderChart: () => null });
 
-    assert.deepEqual(chartResultColumns(w).map(column => column.name), ["__count", "__count_metric"]);
+    assert.deepEqual(chartResultColumns(w).map(column => column.name), ["__count", "ir91"]);
     assert.equal(canRenderChart(w), true);
     assert.deepEqual(
         [...container.querySelectorAll(".ir-chart-table tbody td")].map(cell => cell.textContent),
@@ -468,11 +469,11 @@ test("a later shape inherits a direct format from its intermediate metric", () =
 test("a chart with a required output column hidden is a valid non-chartable table", () => {
     const w = {
         doc: reportState({}, {
-            kind: "chart", type: "bar", label: "STATUS", value: "AMOUNT", fn: "sum",
+            kind: "chart", type: "bar", label: "STATUS", values: [{ id: "ir91", col: "AMOUNT", fn: "sum" }],
         }),
         lastResult: {
-            columns: [{ name: "v0", label: "sum(Amount)", type: "number" }],
-            rows: [{ v0: 10 }],
+            columns: [{ name: "ir91", label: "sum(Amount)", type: "number" }],
+            rows: [{ ir91: 10 }],
         },
     };
     const container = document.createElement("div");

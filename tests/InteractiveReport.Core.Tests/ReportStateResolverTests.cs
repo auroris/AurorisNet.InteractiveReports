@@ -185,8 +185,7 @@ public sealed class ReportStateResolverTests
                 shape.Label = "ORDER_DATE";
                 shape.Bucket = "week";
                 shape.WeekStart = "sunday";
-                shape.Value = "AMOUNT";
-                shape.Fn = AggregateFn.Sum;
+                shape.Values = [new() { Id = "ir91", Col = "AMOUNT", Fn = AggregateFn.Sum }];
                 shape.Orientation = "horizontal";
                 shape.Sort = new ChartSortSpec { By = "value", Dir = SortDir.Desc };
                 shape.LabelAxisTitle = "Status";
@@ -200,8 +199,10 @@ public sealed class ReportStateResolverTests
 
         Assert.NotSame(original, shape);
         Assert.NotSame(original.Sort, shape.Sort);
-        Assert.Equal(("chart", "bar", "ORDER_DATE", "AMOUNT", AggregateFn.Sum),
-            (shape.Kind, shape.Type, shape.Label, shape.Value, shape.Fn));
+        var metric = Assert.Single(shape.Values!);
+        Assert.NotSame(original.Values![0], metric);
+        Assert.Equal(("chart", "bar", "ORDER_DATE", "ir91", "AMOUNT", AggregateFn.Sum),
+            (shape.Kind, shape.Type, shape.Label, metric.Id, metric.Col, metric.Fn));
         Assert.Equal(("week", "sunday"), (shape.Bucket, shape.WeekStart));
         Assert.Equal("horizontal", shape.Orientation);
         Assert.Equal(("value", SortDir.Desc), (shape.Sort!.By, shape.Sort.Dir));

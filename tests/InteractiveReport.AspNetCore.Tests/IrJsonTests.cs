@@ -6,6 +6,25 @@ namespace InteractiveReport.AspNetCore.Tests;
 public sealed class IrJsonTests
 {
     [Fact]
+    public void Metric_functions_accept_only_one_named_function_and_serialize_canonically()
+    {
+        var metric = JsonSerializer.Deserialize<MetricRule>("""{"id":"ir1","col":"ID","fn":"CountDistinct"}""", IrJson.Options)!;
+        Assert.Equal(AggregateFn.CountDistinct, metric.Fn);
+        Assert.Equal("""{"id":"ir1","col":"ID","fn":"countDistinct"}""", JsonSerializer.Serialize(metric, IrJson.Options));
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<MetricRule>(
+            """{"id":"ir1","col":"ID","fn":"sum, avg"}""", IrJson.Options));
+    }
+
+    [Fact]
+    public void Unknown_nonchart_fields_are_discarded_when_canonicalizing_the_document()
+    {
+        var composable = JsonSerializer.Deserialize<TableComposable>(
+            """{"kind":"select","columns":["ID"],"unrecognized":true}""", IrJson.Options)!;
+
+        Assert.Equal("""{"kind":"select","columns":["ID"]}""", JsonSerializer.Serialize(composable, IrJson.Options));
+    }
+
+    [Fact]
     public void Int64_uint64_and_decimal_values_are_exact_strings_on_the_wire()
     {
         var payload = new
@@ -130,7 +149,7 @@ public sealed class IrJsonTests
                     [
                         new TableComposable
                         {
-                            Kind = "chart", Type = "pie", Label = "STATUS", Fn = AggregateFn.Count,
+                            Kind = "chart", Type = "pie", Label = "STATUS", Values = [new() { Id = "ir91", Fn = AggregateFn.Count }],
                         },
                     ],
                 },
@@ -160,7 +179,7 @@ public sealed class IrJsonTests
         Assert.True(pivotComposable.Totals);
         var shelfChart = Assert.Single(roundTrip.Tables["another"].Composables!);
         Assert.Equal(("chart", "pie", "STATUS", AggregateFn.Count),
-            (shelfChart.Kind, shelfChart.Type, shelfChart.Label, shelfChart.Fn));
+            (shelfChart.Kind, shelfChart.Type, shelfChart.Label, shelfChart.Values!.Single().Fn));
     }
 
     [Fact]

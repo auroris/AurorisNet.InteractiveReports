@@ -635,7 +635,7 @@ public class LiveDialectTests
         var def = live.Definition();
         def.TimeZone = "Pacific/Apia";
         var state = Doc(source: new StageLayer { Computed = [new() { Id = "ir1", Expr = "TO_DATE(D)" }] },
-            tail: [ChartStage(c => { c.Type = "line"; c.Label = "ir1"; c.Bucket = "day"; c.Fn = AggregateFn.Count; })]);
+            tail: [ChartStage(c => { c.Type = "line"; c.Label = "ir1"; c.Bucket = "day"; c.Values = [new() { Id = "ir91", Fn = AggregateFn.Count }]; })]);
         foreach (var (type, input) in new[] { ("date", "DATE '2011-12-30'"), ("ts", "TIMESTAMP '2011-12-30 12:00:00'") })
         {
             def.Name = $"live-{dialect}-{type}-apia";
@@ -686,13 +686,13 @@ public class LiveDialectTests
             {
                 var state = Doc(tail: [ChartStage(c =>
                 {
-                    c.Type = "bar"; c.Label = "D"; c.Value = "N"; c.Fn = AggregateFn.Median;
+                    c.Type = "bar"; c.Label = "D"; c.Values = [new() { Id = "ir91", Col = "N", Fn = AggregateFn.Median }];
                     c.Bucket = unit; c.WeekStart = weekStart;
                 })]);
                 var result = await live.Executor.Query(def, state, NoParams, ct);
                 Assert.Equal("date", result.Columns[0].Type);
                 Assert.Equal(days, result.Rows.Select(r => ((IFormattable)r["D"]!).ToString("yyyy-MM-dd", null)));
-                Assert.Equal(values, result.Rows.Select(r => Convert.ToDecimal(r["v0"])));
+                Assert.Equal(values, result.Rows.Select(r => Convert.ToDecimal(r["ir91"])));
                 if (unit == "day" && dialect is ReportDialect.Oracle or ReportDialect.Oracle11g)
                 {
                     // Oracle promotes the CASE and COALESCE result when either candidate is zoned.
@@ -704,7 +704,7 @@ public class LiveDialectTests
                     state.Tables[state.ActiveTable!].Composables![0].Label = "ir3";
                     var aliased = await live.Executor.Query(def, state, NoParams, ct);
                     Assert.Equal(days, aliased.Rows.Select(r => ((IFormattable)r["ir3"]!).ToString("yyyy-MM-dd", null)));
-                    Assert.Equal(values, aliased.Rows.Select(r => Convert.ToDecimal(r["v0"])));
+                    Assert.Equal(values, aliased.Rows.Select(r => Convert.ToDecimal(r["ir91"])));
                 }
             }
         }
@@ -957,8 +957,7 @@ public class LiveDialectTests
             {
                 shape.Type = "bar";
                 shape.Label = "STATUS";
-                shape.Value = "AMOUNT";
-                shape.Fn = AggregateFn.Sum;
+                shape.Values = [new() { Id = "ir91", Col = "AMOUNT", Fn = AggregateFn.Sum }];
                 shape.Sort = new ChartSortSpec { By = "value", Dir = SortDir.Desc };
             }),
         ]), NoParams, TestContext.Current.CancellationToken);
@@ -967,7 +966,7 @@ public class LiveDialectTests
             chart.Rows.Select(r => (string)r[chart.Columns[0].Name]!));
         Assert.Equal(
             [26000m, 14800m, 6000m, 400m],
-            chart.Rows.Select(r => Convert.ToDecimal(r["v0"])));
+            chart.Rows.Select(r => Convert.ToDecimal(r["ir91"])));
 
         // Overflow is a precise error, never truncation: 9 distinct customers > 3.
         var def = live.Definition();
@@ -980,7 +979,7 @@ public class LiveDialectTests
                 {
                     shape.Type = "pie";
                     shape.Label = "CUSTOMER";
-                    shape.Fn = AggregateFn.Count;
+                    shape.Values = [new() { Id = "ir91", Fn = AggregateFn.Count }];
                 }),
             ]), NoParams, TestContext.Current.CancellationToken));
         Assert.Contains(ex.Errors, e => e.Path == "tables.chart1.composables[0]" && e.Message.Contains("3 points"));

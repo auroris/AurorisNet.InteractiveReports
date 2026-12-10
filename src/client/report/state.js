@@ -1076,7 +1076,7 @@ export function usedColumnIds(doc, additionalColumns = []) {
             const kind = kindOf(composable);
             if (kind === "compute")
                 for (const rule of composable?.computed ?? []) addUsedColumnId(ids, rule?.id);
-            if (kind === "group" || kind === "pivot")
+            if (kind === "group" || kind === "pivot" || kind === "chart")
                 for (const metric of composable?.values ?? []) addUsedColumnId(ids, metric?.id);
         }
     }
@@ -1101,7 +1101,7 @@ export const nextSyntheticColumnId = (doc, additionalColumns = []) =>
  * Assigns stable, collision-free identifiers to generated shape metrics.
  *
  * @param {object} doc - The report-state document whose generated-column namespace is reserved.
- * @param {Array<object>} rows - Metric drafts containing `col` and `fn` but no stable identifier.
+ * @param {Array<object>} rows - Metric drafts with an optional `col` and `fn` and no stable identifier.
  * @param {Array<object>} previous - Previously assigned metric definitions eligible for identity reuse.
  * @param {Array<unknown>} [additionalColumns=[]] - Extra column names or definitions to reserve.
  * @returns {{values: Array<object>, retired: Array<string>}} Assigned metrics and the identifiers of previous metrics no longer represented.
@@ -1116,7 +1116,8 @@ export function assignShapeMetricIds(doc, rows, previous, additionalColumns = []
     };
     const values = (rows ?? []).map(row => {
         const index = remaining.findIndex(value =>
-            sameColumn(value?.col, row?.col) && value?.fn === row?.fn);
+            (sameColumn(value.col, row.col) || (value.col == null && row.col == null))
+            && value.fn?.toLowerCase() === row.fn?.toLowerCase());
         if (index >= 0) {
             const [kept] = remaining.splice(index, 1);
             return { id: kept.id, col: row.col, fn: row.fn };
@@ -1233,8 +1234,7 @@ const shapesReferenceColumn = (locations, column) => locations.some(location => 
         || (shape.rows ?? []).some(name => sameColumn(name, column))
         || (shape.cols ?? []).some(name => sameColumn(name, column))
         || (shape.values ?? []).some(value => sameColumn(value?.col, column))
-        || sameColumn(shape.label, column)
-        || sameColumn(shape.value, column);
+        || sameColumn(shape.label, column);
 });
 
 // Invariant: remove a column and every computed column that depends on it from all same-kind
@@ -1496,12 +1496,8 @@ export function pruneRetiredPivotOutputs(
  * @param {object} shape - The chart definition whose label and metric output names are derived.
  * @returns {Array<string>} Nonblank generated output column names for the chart.
  */
-const chartOutputColumns = shape => {
-    const label = shape?.label;
-    const metricBase = !shape?.value ? "__count" : shape.fn ? "v0" : shape.value;
-    const metric = sameColumn(label, metricBase) ? `${metricBase}_metric` : metricBase;
-    return [label, metric].filter(name => typeof name === "string" && name.length > 0);
-};
+const chartOutputColumns = shape => [shape?.label, ...(shape?.values ?? []).map(metric => metric.id)]
+    .filter(name => typeof name === "string" && name.length > 0);
 
 // Invariant: chart output names are stable when an edit changes only presentation or keeps the
 // same label/metric identities. Retire only names which disappear.

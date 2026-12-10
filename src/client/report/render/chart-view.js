@@ -5,7 +5,7 @@
 import { el } from "../../core/dom.js";
 import { resolveLocale, translate } from "../../core/localization.js";
 import { labelOf } from "../schema.js";
-import { activeShapeLocation } from "../state.js";
+import { activeShapeLocation, composedLabels, lookupValue } from "../state.js";
 import { fnLabel, hasFraction } from "./format.js";
 import { formatForColumn, renderTextValue } from "./column-renderers.js";
 
@@ -21,11 +21,7 @@ export function chartResultColumns(w) {
     const find = name => columns.find(column =>
         column.name.toLowerCase() === String(name ?? "").toLowerCase());
     const label = find(view.label);
-    const metricBaseName = !view.value ? "__count" : view.fn ? "v0" : view.value;
-    const metricName = label?.name.toLowerCase() === String(metricBaseName).toLowerCase()
-        ? `${metricBaseName}_metric`
-        : metricBaseName;
-    const metric = find(metricName);
+    const metric = find(view.values?.[0]?.id);
     return label && metric && label !== metric ? [label, metric] : null;
 }
 
@@ -46,15 +42,18 @@ export const canRenderChart = w => chartResultColumns(w) !== null;
  * @returns {string} The chart summary.
  */
 export function chartSummary(w, view) {
-    const value = !view.fn
-        ? labelOf(w, view.value)
-        : view.value
-            ? translate(w, "aggregate.ofColumn", {
-                function: fnLabel(w, view.fn),
-                column: labelOf(w, view.value),
-            })
-            : fnLabel(w, view.fn);
-    return translate(w, "chart.by", { value, label: labelOf(w, view.label) });
+    return translate(w, "chart.by", { value: metricLabel(w, view), label: labelOf(w, view.label) });
+}
+
+/** Resolves the metric's own heading before describing the aggregation and its source column. */
+function metricLabel(w, view) {
+    const metric = view.values[0];
+    const label = lookupValue(composedLabels(w.doc).output, metric.id);
+    if (label) return label;
+    if (!metric.fn) return labelOf(w, metric.col);
+    return metric.col
+        ? translate(w, "aggregate.ofColumn", { function: fnLabel(w, metric.fn), column: labelOf(w, metric.col) })
+        : fnLabel(w, metric.fn);
 }
 
 /**
@@ -109,14 +108,7 @@ export function renderChartView(w, container, chartModule) {
         return renderTextValue(w, r, valueCol, decimal, valueFormat);
     });
 
-    // Protocol contract: the metric column is synthetic (v0/__count) when aggregated, so its
-    // server label embeds the raw column label, so rebuild it from the chart spec instead, in
-    // the same localized form the chip and description use.
-    const metricLabel = view.fn
-        ? (view.value
-            ? translate(w, "aggregate.ofColumn", { function: fnLabel(w, view.fn), column: labelOf(w, view.value) })
-            : fnLabel(w, view.fn))
-        : labelOf(w, valueCol.formatSource ?? valueCol.name);
+    const heading = metricLabel(w, view);
 
     const description = translate(w, "chart.description", {
         type: ["bar", "line", "area", "pie"].includes(view.type) ? view.type : "other",
@@ -127,7 +119,7 @@ export function renderChartView(w, container, chartModule) {
     const table = el("table", { class: "ir-table ir-chart-table" },
         el("thead", {}, el("tr", {},
             el("th", { scope: "col" }, labelOf(w, labelCol.name)),
-            el("th", { scope: "col", class: "ir-num" }, metricLabel))),
+            el("th", { scope: "col", class: "ir-num" }, heading))),
         el("tbody", {}, ...result.rows.map((r, i) => el("tr", {},
             el("td", {}, labels[i]),
             el("td", { class: "ir-num" }, displayValues[i] ?? "")))));
@@ -148,7 +140,7 @@ export function renderChartView(w, container, chartModule) {
         labels,
         values,
         displayValues,
-        metricLabel,
+        metricLabel: heading,
         labelAxisTitle: view.labelAxisTitle ?? null,
         valueAxisTitle: view.valueAxisTitle ?? null,
         locale: resolveLocale(w),

@@ -104,7 +104,7 @@ public sealed class SqliteEndToEndTests : IClassFixture<SqliteE2EFixture>
         {
             chart.Type = "bar";
             chart.Label = "CUSTOMER";
-            chart.Value = "AMOUNT";
+            chart.Values = [new() { Id = "ir91", Col = "AMOUNT" }];
         })]);
         state.Page = null;
 
@@ -1255,11 +1255,11 @@ public sealed class SqliteEndToEndTests : IClassFixture<SqliteE2EFixture>
                 {
                     shape.Type = "bar";
                     shape.Label = "STATUS";
-                    shape.Fn = AggregateFn.Count;
+                    shape.Values = [new() { Id = "ir91", Fn = AggregateFn.Count }];
                 }),
             ]),
             hidden: "STATUS",
-            kept: "__count");
+            kept: "ir91");
 
         var pivotDocument = Doc(tail:
         [
@@ -1862,13 +1862,13 @@ public sealed class SqliteEndToEndTests : IClassFixture<SqliteE2EFixture>
         };
         var chart = ChartStage(s =>
         {
-            s.Type = "line"; s.Label = "IR1"; s.Value = "ir1"; s.Bucket = "year"; s.Fn = AggregateFn.CountDistinct;
+            s.Type = "line"; s.Label = "IR1"; s.Values = [new() { Id = "ir91", Col = "ir1", Fn = AggregateFn.CountDistinct }]; s.Bucket = "year";
         });
         var state = Doc(source, [chart]);
         var ct = TestContext.Current.CancellationToken;
         var result = await _executor.Query(def, state, NoParams, ct);
         Assert.Equal(("ir1", "Order date", "date"), (result.Columns[0].Name, result.Columns[0].Label, result.Columns[0].Type));
-        Assert.Equal([5L, 5L], result.Rows.Select(r => Convert.ToInt64(r["v0"])));
+        Assert.Equal([5L, 5L], result.Rows.Select(r => Convert.ToInt64(r["ir91"])));
         var export = await _executor.Download(def, state, NoParams, ct: ct);
         Assert.Equal("Period", export.Columns[0].Label);
         Assert.Equal(["2025", "2026"], export.Rows.Select(r => r["ir1"]));
@@ -1887,7 +1887,7 @@ public sealed class SqliteEndToEndTests : IClassFixture<SqliteE2EFixture>
     {
         var state = Doc(tail: [ChartStage(c =>
         {
-            c.Type = "bar"; c.Label = "STATUS"; c.Fn = AggregateFn.Count; c.Bucket = unit; c.WeekStart = weekStart;
+            c.Type = "bar"; c.Label = "STATUS"; c.Values = [new() { Id = "ir91", Fn = AggregateFn.Count }]; c.Bucket = unit; c.WeekStart = weekStart;
         })]);
         var error = await Assert.ThrowsAsync<ReportValidationException>(
             () => _executor.Query(Definition, state, NoParams, TestContext.Current.CancellationToken));
@@ -1905,19 +1905,18 @@ public sealed class SqliteEndToEndTests : IClassFixture<SqliteE2EFixture>
                 {
                     shape.Type = "bar";
                     shape.Label = "STATUS";
-                    shape.Value = "AMOUNT";
-                    shape.Fn = AggregateFn.Sum;
+                    shape.Values = [new() { Id = "ir91", Col = "AMOUNT", Fn = AggregateFn.Sum }];
                     shape.Sort = new ChartSortSpec { By = "value", Dir = SortDir.Desc };
                 }),
             ]), NoParams, TestContext.Current.CancellationToken);
 
-        Assert.Equal(["STATUS", "v0"], result.Columns.Select(c => c.Name));
+        Assert.Equal(["STATUS", "ir91"], result.Columns.Select(c => c.Name));
         Assert.Equal("sum(Amount)", result.Columns[1].Label);
         Assert.Equal("number", result.Columns[1].Type);
         Assert.Null(result.Columns[1].FormatSource);
         Assert.Equal(3, result.TotalRows);
         Assert.Equal(["SHIPPED", "PENDING", "CANCELLED"], result.Rows.Select(r => (string)r["STATUS"]!));
-        Assert.Equal([26000m, 14800m, 6000m], result.Rows.Select(r => Convert.ToDecimal(r["v0"])));
+        Assert.Equal([26000m, 14800m, 6000m], result.Rows.Select(r => Convert.ToDecimal(r["ir91"])));
         Assert.All(result.Rows, r => Assert.Equal(2, r.Count));      // the grouped __count never leaks
     }
 
@@ -1928,15 +1927,14 @@ public sealed class SqliteEndToEndTests : IClassFixture<SqliteE2EFixture>
         {
             shape.Type = "bar";
             shape.Label = "STATUS";
-            shape.Value = "AMOUNT";
-            shape.Fn = AggregateFn.Sum;
+            shape.Values = [new() { Id = "ir91", Col = "AMOUNT", Fn = AggregateFn.Sum }];
         });
         chart.Composables!.AddRange(
         [
             new TableComposable
             {
                 Kind = "compute",
-                Computed = [new ComputedColumn { Id = "ir2", Expr = "v0 / 100" }],
+                Computed = [new ComputedColumn { Id = "ir2", Expr = "ir91 / 100" }],
             },
             new TableComposable { Kind = "filter", Filters = [Filter("ir2 >= 100")] },
             new TableComposable
@@ -1984,15 +1982,31 @@ public sealed class SqliteEndToEndTests : IClassFixture<SqliteE2EFixture>
             {
                 shape.Type = "bar";
                 shape.Label = "STATUS";
-                shape.Value = "AMOUNT";
-                shape.Fn = AggregateFn.Median;
+                shape.Values = [new() { Id = "ir91", Col = "AMOUNT", Fn = AggregateFn.Median }];
             }),
         ]), NoParams, TestContext.Current.CancellationToken);
 
-        Assert.Equal(["STATUS", "v0"], result.Columns.Select(c => c.Name));
+        Assert.Equal(["STATUS", "ir91"], result.Columns.Select(c => c.Name));
         Assert.Equal("median(Amount)", result.Columns[1].Label);
         Assert.Equal(["CANCELLED", "NEW", "PENDING", "SHIPPED"], result.Rows.Select(r => (string)r["STATUS"]!));
-        Assert.Equal([6000m, 400m, 2000m, 5000m], result.Rows.Select(r => Convert.ToDecimal(r["v0"])));
+        Assert.Equal([6000m, 400m, 2000m, 5000m], result.Rows.Select(r => Convert.ToDecimal(r["ir91"])));
+    }
+
+    [Theory]
+    [InlineData(null, AggregateFn.Sum)]
+    [InlineData("MISSING", AggregateFn.Sum)]
+    [InlineData("STATUS", null)]
+    public async Task Invalid_chart_metric_input_identifies_the_authored_column(string? col, AggregateFn? fn)
+    {
+        var state = Doc(tail: [ChartStage(shape =>
+        {
+            shape.Type = "bar";
+            shape.Label = "STATUS";
+            shape.Values = [new() { Id = "ir1", Col = col, Fn = fn }];
+        })]);
+        var error = await Assert.ThrowsAsync<ReportValidationException>(() =>
+            _executor.Query(Definition, state, NoParams, TestContext.Current.CancellationToken));
+        Assert.Contains(error.Errors, e => e.Path == "tables.chart1.composables[0].values[0].col");
     }
 
     [Fact]
@@ -2004,14 +2018,14 @@ public sealed class SqliteEndToEndTests : IClassFixture<SqliteE2EFixture>
             {
                 shape.Type = "pie";
                 shape.Label = "STATUS";
-                shape.Fn = AggregateFn.Count;
+                shape.Values = [new() { Id = "ir91", Fn = AggregateFn.Count }];
             }),
         ]), NoParams, TestContext.Current.CancellationToken);
 
-        Assert.Equal(["STATUS", "__count"], result.Columns.Select(c => c.Name));
+        Assert.Equal(["STATUS", "ir91"], result.Columns.Select(c => c.Name));
         Assert.Equal("Count", result.Columns[1].Label);
         Assert.Equal(["CANCELLED", "NEW", "PENDING", "SHIPPED"], result.Rows.Select(r => (string)r["STATUS"]!));
-        Assert.Equal([1L, 1L, 3L, 5L], result.Rows.Select(r => Convert.ToInt64(r["__count"])));
+        Assert.Equal([1L, 1L, 3L, 5L], result.Rows.Select(r => Convert.ToInt64(r["ir91"])));
     }
 
     [Fact]
@@ -2027,15 +2041,14 @@ public sealed class SqliteEndToEndTests : IClassFixture<SqliteE2EFixture>
             {
                 shape.Type = "bar";
                 shape.Label = "v0";
-                shape.Value = "AMOUNT";
-                shape.Fn = AggregateFn.Sum;
+                shape.Values = [new() { Id = "ir91", Col = "AMOUNT", Fn = AggregateFn.Sum }];
             }),
         ]), NoParams, TestContext.Current.CancellationToken);
 
-        Assert.Equal(["v0", "v0_metric"], result.Columns.Select(c => c.Name));
+        Assert.Equal(["v0", "ir91"], result.Columns.Select(c => c.Name));
         Assert.Null(result.Columns[1].FormatSource);
         Assert.Equal(["CANCELLED", "NEW", "PENDING", "SHIPPED"], result.Rows.Select(r => (string)r["v0"]!));
-        Assert.Equal([6000m, 400m, 14800m, 26000m], result.Rows.Select(r => Convert.ToDecimal(r["v0_metric"])));
+        Assert.Equal([6000m, 400m, 14800m, 26000m], result.Rows.Select(r => Convert.ToDecimal(r["ir91"])));
     }
 
     [Fact]
@@ -2051,13 +2064,13 @@ public sealed class SqliteEndToEndTests : IClassFixture<SqliteE2EFixture>
             {
                 shape.Type = "pie";
                 shape.Label = "__count";
-                shape.Fn = AggregateFn.Count;
+                shape.Values = [new() { Id = "ir91", Fn = AggregateFn.Count }];
             }),
         ]), NoParams, TestContext.Current.CancellationToken);
 
-        Assert.Equal(["__count", "__count_metric"], result.Columns.Select(c => c.Name));
+        Assert.Equal(["__count", "ir91"], result.Columns.Select(c => c.Name));
         Assert.Equal(["CANCELLED", "NEW", "PENDING", "SHIPPED"], result.Rows.Select(r => (string)r["__count"]!));
-        Assert.Equal([1L, 1L, 3L, 5L], result.Rows.Select(r => Convert.ToInt64(r["__count_metric"])));
+        Assert.Equal([1L, 1L, 3L, 5L], result.Rows.Select(r => Convert.ToInt64(r["ir91"])));
     }
 
     [Fact]
@@ -2075,13 +2088,12 @@ public sealed class SqliteEndToEndTests : IClassFixture<SqliteE2EFixture>
                     {
                         shape.Type = "pie";
                         shape.Label = "STATUS";
-                        shape.Value = "ir1";
-                        shape.Fn = AggregateFn.Sum;
+                        shape.Values = [new() { Id = "ir91", Col = "ir1", Fn = AggregateFn.Sum }];
                     }),
                 ]), NoParams, TestContext.Current.CancellationToken));
 
         Assert.Contains(ex.Errors, error =>
-            error.Path == "tables.chart1.composables[0].value" && error.Message.Contains("non-negative", StringComparison.OrdinalIgnoreCase));
+            error.Path == "tables.chart1.composables[0].values[0]" && error.Message.Contains("non-negative", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
@@ -2091,8 +2103,7 @@ public sealed class SqliteEndToEndTests : IClassFixture<SqliteE2EFixture>
         {
             shape.Type = "pie";
             shape.Label = "STATUS";
-            shape.Value = "ir1";
-            shape.Fn = AggregateFn.Sum;
+            shape.Values = [new() { Id = "ir91", Col = "ir1", Fn = AggregateFn.Sum }];
         });
         chart.Composables!.Add(new TableComposable
         {
@@ -2122,13 +2133,12 @@ public sealed class SqliteEndToEndTests : IClassFixture<SqliteE2EFixture>
         {
             shape.Type = "pie";
             shape.Label = "STATUS";
-            shape.Value = "ir1";
-            shape.Fn = AggregateFn.Sum;
+            shape.Values = [new() { Id = "ir91", Col = "ir1", Fn = AggregateFn.Sum }];
         });
         chart.Composables!.Add(new TableComposable
         {
             Kind = "filter",
-            Filters = [Filter("v0 >= 0")],
+            Filters = [Filter("ir91 >= 0")],
         });
 
         var result = await _executor.Query(Definition, Doc(
@@ -2153,16 +2163,16 @@ public sealed class SqliteEndToEndTests : IClassFixture<SqliteE2EFixture>
                 {
                     shape.Type = "line";
                     shape.Label = "ORDER_DATE";
-                    shape.Value = "AMOUNT";
+                    shape.Values = [new() { Id = "ir91", Col = "AMOUNT" }];
                 }),
             ]), NoParams, TestContext.Current.CancellationToken);
 
         Assert.Equal(5, result.TotalRows);
-        Assert.Equal(["ORDER_DATE", "AMOUNT"], result.Columns.Select(c => c.Name));
+        Assert.Equal(["ORDER_DATE", "ir91"], result.Columns.Select(c => c.Name));
         Assert.Null(result.Columns[1].FormatSource);
         Assert.Equal(
             [5000m, 7500m, 9000m, 6000m, 12000m],                    // label (date-text) ascending
-            result.Rows.Select(r => Convert.ToDecimal(r["AMOUNT"])));
+            result.Rows.Select(r => Convert.ToDecimal(r["ir91"])));
     }
 
     [Fact]
@@ -2174,14 +2184,14 @@ public sealed class SqliteEndToEndTests : IClassFixture<SqliteE2EFixture>
             {
                 shape.Type = "line";
                 shape.Label = "AMOUNT";
-                shape.Value = "AMOUNT";
+                shape.Values = [new() { Id = "ir91", Col = "AMOUNT" }];
             }),
         ]), NoParams, TestContext.Current.CancellationToken);
 
-        Assert.Equal(["AMOUNT", "AMOUNT_metric"], result.Columns.Select(c => c.Name));
+        Assert.Equal(["AMOUNT", "ir91"], result.Columns.Select(c => c.Name));
         Assert.Null(result.Columns[1].FormatSource);
         Assert.All(result.Rows, row =>
-            Assert.Equal(Convert.ToDecimal(row["AMOUNT"]), Convert.ToDecimal(row["AMOUNT_metric"])));
+            Assert.Equal(Convert.ToDecimal(row["AMOUNT"]), Convert.ToDecimal(row["ir91"])));
     }
 
     [Fact]
@@ -2202,15 +2212,14 @@ public sealed class SqliteEndToEndTests : IClassFixture<SqliteE2EFixture>
                 {
                     shape.Type = "bar";
                     shape.Label = "ir1";
-                    shape.Value = "ir2";
-                    shape.Fn = AggregateFn.Sum;
+                    shape.Values = [new() { Id = "ir91", Col = "ir2", Fn = AggregateFn.Sum }];
                 }),
             ]), NoParams, TestContext.Current.CancellationToken);
 
         Assert.Equal("sum(Doubled)", result.Columns[1].Label);
         Assert.Null(result.Columns[1].FormatSource);
         Assert.Equal(["BIG", "SMALL"], result.Rows.Select(r => (string)r["ir1"]!));
-        Assert.Equal([69000m, 25400m], result.Rows.Select(r => Convert.ToDecimal(r["v0"])));
+        Assert.Equal([69000m, 25400m], result.Rows.Select(r => Convert.ToDecimal(r["ir91"])));
     }
 
     [Fact]
@@ -2226,7 +2235,7 @@ public sealed class SqliteEndToEndTests : IClassFixture<SqliteE2EFixture>
                 {
                     shape.Type = "pie";
                     shape.Label = "CUSTOMER";
-                    shape.Fn = AggregateFn.Count;
+                    shape.Values = [new() { Id = "ir91", Fn = AggregateFn.Count }];
                 }),
             ]), NoParams, TestContext.Current.CancellationToken));                                          // 9 distinct customers > 3
 
@@ -2242,7 +2251,7 @@ public sealed class SqliteEndToEndTests : IClassFixture<SqliteE2EFixture>
         {
             shape.Type = "bar";
             shape.Label = "CUSTOMER";
-            shape.Fn = AggregateFn.Count;
+            shape.Values = [new() { Id = "ir91", Fn = AggregateFn.Count }];
         });
         chart.Composables!.Add(new TableComposable
         {
@@ -2256,7 +2265,7 @@ public sealed class SqliteEndToEndTests : IClassFixture<SqliteE2EFixture>
 
         var row = Assert.Single(result.Rows);
         Assert.Equal("Wayne Ent", row["CUSTOMER"]);
-        Assert.Equal(1L, Convert.ToInt64(row["__count"]));
+        Assert.Equal(1L, Convert.ToInt64(row["ir91"]));
         Assert.Equal(1, result.TotalRows);
     }
 
@@ -2271,7 +2280,7 @@ public sealed class SqliteEndToEndTests : IClassFixture<SqliteE2EFixture>
                 {
                     shape.Type = "bar";
                     shape.Label = "STATUS";
-                    shape.Fn = AggregateFn.Count;
+                    shape.Values = [new() { Id = "ir91", Fn = AggregateFn.Count }];
                 }),
             ]), NoParams, TestContext.Current.CancellationToken);
 
@@ -2288,21 +2297,20 @@ public sealed class SqliteEndToEndTests : IClassFixture<SqliteE2EFixture>
         {
             shape.Type = "bar";
             shape.Label = "STATUS";
-            shape.Value = "AMOUNT";
-            shape.Fn = AggregateFn.Sum;
+            shape.Values = [new() { Id = "ir91", Col = "AMOUNT", Fn = AggregateFn.Sum }];
         });
         chart.Composables!.AddRange(Composables(new StageLayer
         {
             Computed = [new ComputedColumn { Id = "ir2", Label = "Chart URL", Expr = "'/chart'" }],
-            Columns = ["STATUS", "v0"],
-            Labels = new() { ["v0"] = "Chart revenue" },
+            Columns = ["STATUS", "ir91"],
+            Labels = new() { ["ir91"] = "Chart revenue" },
             Formats = new()
             {
-                ["v0"] = new ColumnFormat
+                ["ir91"] = new ColumnFormat
                 {
                     DisplayAs = "link",
                     UrlColumn = "ir2",
-                    TextColumn = "v0",
+                    TextColumn = "ir91",
                     Mask = "$#,##0.00",
                 },
             },
@@ -2314,16 +2322,16 @@ public sealed class SqliteEndToEndTests : IClassFixture<SqliteE2EFixture>
         Assert.Equal(
             "sum(Amount)",
             query.Document!.Tables![state.ActiveTable!].Schema!
-                .Single(column => column.Name == "v0").Label);
+                .Single(column => column.Name == "ir91").Label);
 
         var export = await _executor.Download(Definition, state, NoParams, ct: TestContext.Current.CancellationToken);
 
         Assert.False(export.Truncated);
-        Assert.Equal(["STATUS", "v0"], export.Columns.Select(c => c.Name));
+        Assert.Equal(["STATUS", "ir91"], export.Columns.Select(c => c.Name));
         Assert.Equal(["Status", "Chart revenue"], export.Columns.Select(c => c.Label));
         Assert.Equal(4, export.Rows.Count);
-        Assert.Equal("$6,000.00", Convert.ToString(export.Rows[0]["v0"]));
-        Assert.All(export.Rows, row => Assert.Equal(["STATUS", "v0"], row.Keys));
+        Assert.Equal("$6,000.00", Convert.ToString(export.Rows[0]["ir91"]));
+        Assert.All(export.Rows, row => Assert.Equal(["STATUS", "ir91"], row.Keys));
     }
 
     [Fact]

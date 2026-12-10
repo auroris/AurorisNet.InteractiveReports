@@ -47,7 +47,7 @@ public sealed class SqlKataRelationLowererTests
         foreach (var (unit, index) in new[] { "day", "week", "week", "month", "quarter", "year" }.Select((u, i) => (u, i)))
         {
             var source = ComposableSqlRelation.Definition(TestFixtures.OrdersDefinition(dialect), ReportSchema.Create("orders", columns));
-            var shape = new TableComposable { Kind = "chart", Type = "bar", Label = "ORDER_DATE", Value = "AMOUNT", Fn = fn,
+            var shape = new TableComposable { Kind = "chart", Type = "bar", Label = "ORDER_DATE", Values = [new() { Id = "ir91", Col = "AMOUNT", Fn = fn }],
                 Bucket = unit, WeekStart = index == 2 ? "sunday" : null };
             var spec = CanonicalTableNormalizer.Normalize(new ReportTable { Composables = [shape] });
             var chart = ShapeBindingRules.BindChart((CanonicalChartShape)spec.Shape!, source.Schema.Lookup, [])!;
@@ -237,6 +237,7 @@ public sealed class SqlKataRelationLowererTests
         var chart = new ValidChart(
             ChartType.Bar,
             status.ToColumnModel(),
+            "ir91",
             amount.ToColumnModel(),
             AggregateFn.Sum,
             ChartOrientation.Vertical,
@@ -245,7 +246,7 @@ public sealed class SqlKataRelationLowererTests
             null,
             null);
         var chartMetric = new BoundColumnContract(
-            "v0",
+            "ir91",
             "sum(Amount)",
             "sum(Amount)",
             typeof(decimal),
@@ -309,7 +310,7 @@ public sealed class SqlKataRelationLowererTests
             grouped.Output.Columns.Select(column => column.LogicalId));
         Assert.Equal(["CUSTOMER", cellId],
             wide.Output.Columns.Select(column => column.LogicalId));
-        Assert.Equal(["STATUS", "v0"],
+        Assert.Equal(["STATUS", "ir91"],
             charted.Output.Columns.Select(column => column.LogicalId));
         Assert.Equal(
             ["__irc3", "__irc4", "__irc5", "__irc6"],
@@ -342,11 +343,11 @@ public sealed class SqlKataRelationLowererTests
         Assert.Equal("AMOUNT", pivotCell.FormatSourceLogicalId);
 
         var chartLineage = Assert.IsType<BoundChartColumnLineage>(
-            charted.Output.GetRequired("v0").Lineage);
+            charted.Output.GetRequired("ir91").Lineage);
         Assert.Equal("value", chartLineage.Role);
         Assert.Equal("AMOUNT", chartLineage.InputLogicalId);
         Assert.Equal(AggregateFn.Sum, chartLineage.Function);
-        Assert.Equal("AMOUNT", charted.Output.GetRequired("v0").FormatSourceLogicalId);
+        Assert.Equal("AMOUNT", charted.Output.GetRequired("ir91").FormatSourceLogicalId);
         Assert.Equal(["group(2,1)", "source"], DebugOperators(discovery));
         Assert.Equal(["pivot(1)", "group(2,1)", "source"], DebugOperators(pivot));
         Assert.Equal(["chart", "source"], DebugOperators(chartNode));

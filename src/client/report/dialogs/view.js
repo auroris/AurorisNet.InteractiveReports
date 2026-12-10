@@ -265,7 +265,7 @@ export function chartDialog(w) {
     const inputColumns = shapeInputColumns(w, target.location, target.baseTableId);
     const chartable = inputColumns.filter(c => c.type !== "other");
     // Resolves the selected value column's protocol type for chart-function choices.
-    const inputType = name => inputColumns.find(column => sameColumn(column.name, name))?.type ?? "other";
+    const sourceColumn = name => inputColumns.find(column => sameColumn(column.name, name));
 
     const typeSel = sel([
         { value: "bar", label: w.t("chart.bar") },
@@ -277,12 +277,12 @@ export function chartDialog(w) {
     const labelSel = sel([
         { value: "", label: w.t("common.select") },
         ...chartable.map(c => ({ value: c.name, label: c.computed ? `ƒ ${c.label}` : c.label })),
-    ], active?.label ?? "");
+    ], sourceColumn(active?.label)?.name ?? "");
     labelSel.required = true;
     const valueSel = sel([
         { value: "", label: w.t("chart.rowCount") },
         ...inputColumns.map(c => ({ value: c.name, label: c.computed ? `ƒ ${c.label}` : c.label })),
-    ], active?.value ?? "");
+    ], sourceColumn(active?.values[0].col)?.name ?? "");
 
     // The chart's function select is not fnSelectFor: count-alone is legal (no value column),
     // the catalog is the stricter chartAggregateFunctions, and numeric columns offer "Each Row"
@@ -294,15 +294,16 @@ export function chartDialog(w) {
         if (!valueSel.value) {
             options.push({ value: "count", label: fnLabel(w, "count") });
         } else {
-            const type = inputType(valueSel.value);
+            const type = sourceColumn(valueSel.value)?.type ?? "other";
             options.push(...chartFnsFor(w, type).map(f => ({ value: f, label: fnLabel(w, f) })));
             if (type === "number") options.push({ value: "", label: w.t("chart.eachRow") });
         }
         fnSel.replaceChildren(...options.map(o => new Option(o.label, o.value)));
-        if (keep !== undefined && [...fnSel.options].some(o => o.value === keep)) fnSel.value = keep;
+        const match = options.find(option => option.value.toLowerCase() === keep?.toLowerCase());
+        if (match) fnSel.value = match.value;
     };
     valueSel.addEventListener("change", () => refreshFns(fnSel.value));
-    refreshFns(active ? (active.fn ?? "") : undefined);
+    refreshFns(active ? (active.values[0].fn ?? "") : undefined);
 
     const orientSel = sel([
         { value: "vertical", label: w.t("chart.vertical") },
@@ -350,14 +351,16 @@ export function chartDialog(w) {
                 label: labelSel.value,
                 sort: { by: sortBySel.value, dir: sortDirSel.value },
             };
-            if (valueSel.value) shape.value = valueSel.value;
-            if (fnSel.value) shape.fn = fnSel.value;
+            const metric = {};
+            if (valueSel.value) metric.col = valueSel.value;
+            if (fnSel.value) metric.fn = fnSel.value;
             if (typeSel.value !== "pie") {
                 shape.orientation = orientSel.value;
                 if (labelTitleInp.value.trim()) shape.labelAxisTitle = labelTitleInp.value.trim();
                 if (valueTitleInp.value.trim()) shape.valueAxisTitle = valueTitleInp.value.trim();
             }
             return w.apply(d => {
+                shape.values = assignShapeMetricIds(d, [metric], active?.values, inputColumns).values;
                 const location = target.location
                     ? replaceComposable(d, target.location, shape)
                     : createView(d, "chart", shape, target.baseTableId);

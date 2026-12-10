@@ -499,10 +499,10 @@ public sealed class ReportExecutor
                         $"chart would draw more than {limit.Cap} points — filter further or aggregate to fewer categories")]);
             if (chart.Type == ChartType.Pie)
             {
-                var metric = plan.Relation.Schema.Columns[1].Name;
+                var metric = chart.MetricId;
                 if (queryRows.Rows.Any(row => row.TryGetValue(metric, out var value) && IsNegative(value)))
                     throw new ReportValidationException(
-                        [new ValidationError($"{plan.LastShape.Path}.value", "pie charts require non-negative values")]);
+                        [new ValidationError($"{plan.LastShape.Path}.values[0]", "pie charts require non-negative values")]);
             }
         }
 

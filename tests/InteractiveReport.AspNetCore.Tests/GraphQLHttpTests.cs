@@ -282,8 +282,7 @@ public sealed class GraphQLHttpTests : IAsyncLifetime
                         "kind": "chart",
                         "type": "pie",
                         "label": "LABEL",
-                        "value": "AMOUNT",
-                        "fn": "sum"
+                        "values": [{ "id": "ir91", "col": "AMOUNT", "fn": "sum" }]
                       }
                     ]
                   }

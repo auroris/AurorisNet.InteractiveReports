@@ -115,8 +115,7 @@ public sealed class FormatInheritanceBoundaryTests : IClassFixture<SqliteE2EFixt
                         Kind = "chart",
                         Type = "bar",
                         Label = "STATUS",
-                        Value = "AMOUNT",
-                        Fn = AggregateFn.Sum,
+                        Values = [new() { Id = "ir91", Col = "AMOUNT", Fn = AggregateFn.Sum }],
                     },
                 ],
             });

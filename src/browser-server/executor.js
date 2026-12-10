@@ -184,9 +184,9 @@ export async function executeReport(db, definition, requestedState, discoveredSc
             throw new Error(`chart would draw more than ${maxChartPoints} points — filter further or aggregate to fewer categories`);
         }
         if (chartComposable.type === "pie") {
-            const metricColName = relation.schema[1]?.name;
+            const metricColName = chartComposable.values[0].id;
             if (metricColName && rows.some(row => Number(row[metricColName]) < 0)) {
-                throw new Error("pie charts require non-negative values");
+                throw new DocumentValidationError(`tables.${activeTable}.composables[${activeTableObj.composables.indexOf(chartComposable)}].values[0]: pie charts require non-negative values`);
             }
         }
     }

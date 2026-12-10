@@ -115,8 +115,6 @@ public static class ReportStateResolver
             Type = composable.Type,
             Label = composable.Label,
             Bucket = composable.Bucket,
-            Value = composable.Value,
-            Fn = composable.Fn,
             Orientation = composable.Orientation,
             Sort = composable.Sort is null
                 ? null

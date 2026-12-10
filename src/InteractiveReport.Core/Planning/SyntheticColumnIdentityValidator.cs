@@ -5,7 +5,7 @@ namespace InteractiveReport.Core.Planning;
 
 /// <summary>
 /// Enforces the document-wide identity namespace shared by authored computed columns
-/// and Group/Pivot metrics. This pass is deliberately schema-independent: an identity
+/// and shape metrics. This pass is deliberately schema-independent: an identity
 /// remains reserved even when its declaration is disabled, lives in a dormant sibling,
 /// or is removed from an intermediate relation by a later shape.
 /// </summary>
@@ -20,7 +20,7 @@ internal static partial class SyntheticColumnIdentityValidator
         => AuthoredIdPattern().IsMatch(id);
 
     /// <summary>
-    /// Collects every computed-column and group/pivot metric id, then validates the shared namespace in deterministic order.
+    /// Collects every computed-column and shape metric id, then validates the shared namespace in deterministic order.
     /// </summary>
     /// <param name="document">The complete report-state document whose table graph is inspected.</param>
     /// <returns>Path-specific errors for malformed or duplicate authored synthetic ids.</returns>
@@ -48,7 +48,8 @@ internal static partial class SyntheticColumnIdentityValidator
                 var composablePath = $"tables.{tableId}.composables[{composableIndex}]";
                 var kind = composable.Kind?.Trim();
                 if (string.Equals(kind, "group", StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(kind, "pivot", StringComparison.OrdinalIgnoreCase))
+                    || string.Equals(kind, "pivot", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(kind, "chart", StringComparison.OrdinalIgnoreCase))
                 {
                     for (var ruleIndex = 0;
                          ruleIndex < (composable.Values?.Count ?? 0);
@@ -148,7 +149,7 @@ internal static partial class SyntheticColumnIdentityValidator
                 errors.Add(new ValidationError(
                     declaration.Path,
                     $"synthetic column id '{declaration.Id}' is already declared at {first.Path}; "
-                    + "computed columns and Group/Pivot metrics share one document-wide namespace"));
+                    + "computed columns and shape metrics share one document-wide namespace"));
                 return;
             }
 

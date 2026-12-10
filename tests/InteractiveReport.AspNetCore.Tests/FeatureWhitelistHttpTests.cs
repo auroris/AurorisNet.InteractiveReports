@@ -116,6 +116,24 @@ public sealed class FeatureWhitelistHttpTests : IAsyncLifetime
             Directory.Delete(_tempRoot, recursive: true);
     }
 
+    [Theory]
+    [InlineData("value", "ID")]
+    [InlineData("fn", "sum")]
+    public async Task Query_and_save_reject_an_unknown_chart_field_even_with_valid_metrics(string field, string value)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var shape = new Dictionary<string, object>
+        {
+            ["kind"] = "chart", ["type"] = "bar", ["label"] = "LABEL",
+            ["values"] = new[] { new { id = "ir1", fn = "count" } }, [field] = value,
+        };
+        var state = new { activeTable = "points", tables = new { points = new { from = "definition", composables = new[] { shape } } } };
+        using var query = await _client.PostAsJsonAsync("/api/reports/open/query", state, ct);
+        Assert.Equal(HttpStatusCode.BadRequest, query.StatusCode);
+        using var save = await _client.PostAsJsonAsync("/api/reports/open/saved", new { title = "Unknown field", state }, ct);
+        Assert.Equal(HttpStatusCode.BadRequest, save.StatusCode);
+    }
+
     [Fact]
     public async Task Calendar_downloads_use_the_unpaged_limit_and_lists_of_values_ignore_the_range()
     {
@@ -165,9 +183,12 @@ public sealed class FeatureWhitelistHttpTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.UnprocessableEntity, incomplete.StatusCode);
 
         state.Tables["points"] = new() { From = "definition", Composables = [
-            new() { Kind = "chart", Type = "bar", Label = "LABEL", Value = "ID" },
+            new() { Kind = "chart", Type = "bar", Label = "LABEL", Values = [new() { Id = "ir91", Col = "ID" }] },
         ] };
         state.Tables["events"].From = "points";
+        var child = state.Tables["events"].Composables!;
+        child.Single(c => c.Kind.Trim() == "calendar").Category = "ir91";
+        child.Single(c => c.Kind == "compute").Computed![0].Expr = "TO_DATE('2026-01-01') + ir91";
         using var derived = await _client.PostAsJsonAsync("/api/download/open/html", state, ct);
         derived.EnsureSuccessStatusCode();
         Assert.DoesNotContain("<caption>Chart data</caption>", await derived.Content.ReadAsStringAsync(ct));

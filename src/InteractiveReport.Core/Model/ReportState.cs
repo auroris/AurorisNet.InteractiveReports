@@ -1,3 +1,6 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
 namespace InteractiveReport.Core.Model;
 
 /// <summary>
@@ -60,8 +63,20 @@ public sealed class ReportTable
 /// share one protocol. The engine interprets Kind and its natural phase; the owning
 /// table's name and array position do not.
 /// </summary>
-public sealed class TableComposable
+public sealed class TableComposable : IJsonOnDeserialized
 {
+    // Unknown members are discarded on ordinary composables. A chart must reject retired fields even
+    // when it also contains a valid metric. Kind may occur after those fields on the wire.
+    [JsonInclude, JsonExtensionData]
+    private Dictionary<string, JsonElement>? UnknownFields { get; set; }
+
+    void IJsonOnDeserialized.OnDeserialized()
+    {
+        if (UnknownFields is { Count: > 0 } && string.Equals(Kind?.Trim(), "chart", StringComparison.OrdinalIgnoreCase))
+            throw new JsonException($"Unknown chart field '{UnknownFields.Keys.First()}'.");
+        UnknownFields = null;
+    }
+
     /// <summary>Gets or sets the case-insensitive operation token.</summary>
     public string Kind { get; set; } = "";
 
@@ -70,7 +85,7 @@ public sealed class TableComposable
     /// <summary>Gets or sets group dimensions from the relation immediately before this composable.</summary>
     public List<string>? By { get; set; }
 
-    /// <summary>Gets or sets aggregate metrics with stable ids. Empty means the implicit <c>__count</c> alone.</summary>
+    /// <summary>Gets or sets metrics with stable output ids. A chart requires one metric.</summary>
     public List<MetricRule>? Values { get; set; }
 
     // Pivot.
@@ -96,12 +111,6 @@ public sealed class TableComposable
 
     /// <summary>Gets or sets the day, week, month, quarter, or year of a chart date label.</summary>
     public string? Bucket { get; set; }
-
-    /// <summary>Gets or sets the metric source column. It is optional only with <c>count</c>, which becomes COUNT(*).</summary>
-    public string? Value { get; set; }
-
-    /// <summary>Gets or sets optional aggregation over <see cref="Value"/> grouped by <see cref="Label"/>. Absence means one point per filtered row.</summary>
-    public AggregateFn? Fn { get; set; }
 
     /// <summary>Gets or sets chart orientation: <c>vertical</c> by default or <c>horizontal</c>.</summary>
     public string? Orientation { get; set; }
@@ -152,7 +161,7 @@ public sealed class TableComposable
 }
 
 /// <summary>
-/// One aggregate metric of a group or pivot composable. The id is a stable synthetic output-column
+/// One metric of a group, pivot or chart composable. The id is a stable synthetic output-column
 /// name such as "ir1". Metrics and computed columns use the same logical namespace. An id
 /// is unique across the report document and never derives from compiler traversal order.
 /// </summary>
@@ -160,10 +169,32 @@ public sealed class MetricRule
 {
     /// <summary>Gets or sets the document-wide stable synthetic output id.</summary>
     public string Id { get; set; } = "";
-    /// <summary>Gets or sets the aggregate input column.</summary>
-    public string Col { get; set; } = "";
-    /// <summary>Gets or sets the aggregate function.</summary>
-    public AggregateFn Fn { get; set; }
+    /// <summary>Gets or sets the input column. A chart may omit it for a row count.</summary>
+    public string? Col { get; set; }
+    /// <summary>Gets or sets the aggregate function. A chart may omit it to return each numeric input value.</summary>
+    [JsonConverter(typeof(MetricFunctionConverter))]
+    public AggregateFn? Fn { get; set; }
+
+    private sealed class MetricFunctionConverter : JsonConverter<AggregateFn?>
+    {
+        public override AggregateFn? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            if (reader.TokenType == JsonTokenType.Null) return null;
+            if (reader.TokenType == JsonTokenType.String && reader.GetString() is { } token
+                && Enum.TryParse<AggregateFn>(token, true, out var function)
+                && token.Equals(Enum.GetName(function), StringComparison.OrdinalIgnoreCase))
+                return function;
+            throw new JsonException("A metric function must be a single aggregate function name.");
+        }
+
+        public override void Write(Utf8JsonWriter writer, AggregateFn? value, JsonSerializerOptions options)
+        {
+            if (value is { } function)
+                writer.WriteStringValue(JsonNamingPolicy.CamelCase.ConvertName(function.ToString()));
+            else
+                writer.WriteNullValue();
+        }
+    }
 }
 
 /// <summary>

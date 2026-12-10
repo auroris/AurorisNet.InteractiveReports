@@ -429,8 +429,10 @@ A document holds named tables and names one as `activeTable`. Each table reads `
 | `highlight` | `highlights`: `id`, `name`, `sequence`, `scope` (`row`, `cell`), `col`, `style` (`bg`, `fg`), `expr`, `enabled` |
 | `group` | `by`, `values`: `id`, `col`, `fn` |
 | `pivot` | `rows`, `cols`, `values`, `totals` |
-| `chart` | `type` (`bar`, `line`, `area`, `pie`), `label`, `value`, `fn`, `orientation`, `sort`, `labelAxisTitle`, `valueAxisTitle` |
+| `chart` | `type` (`bar`, `line`, `area`, `pie`), `label`, `values` (one metric with a stable `id`, optional `col` and optional `fn`), `bucket`, `weekStart`, `orientation`, `sort`, `labelAxisTitle`, `valueAxisTitle` |
 | `calendar` | `start`, `end`, `title`, `category`, `layout` (`month` by default, `week` or `list`), `weekStart` (`monday` or `sunday`) |
+
+A chart metric with a numeric `col` and no `fn` returns each row’s value. Use `fn: "count"` without a `col` to count rows per label. The output column name is the metric’s `id`. Group and pivot metrics require both `col` and `fn`.
 
 `fn` is `count`, `sum`, `avg`, `median`, `min`, `max` or `countDistinct`. A table holds at most one of `group`, `pivot` and `chart`; a second view of the same data is a second table that reads from the first. The order of composables in the list does not change the result: [Architecture](ARCHITECTURE.md#operation-order) gives the order the engine applies them in. The [JSON Schema](../schemas/report-document.schema.json) describes the whole format, and the [User guide](USER-GUIDE.md#writing-expressions) the expression language.
 

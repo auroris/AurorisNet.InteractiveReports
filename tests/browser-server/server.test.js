@@ -781,7 +781,7 @@ test("server supports Chart composables with row count and client contract", asy
             chart: {
                 from: "base",
                 composables: [
-                    { kind: "chart", type: "pie", label: "STATUS", fn: "count", sort: { by: "label", dir: "asc" } },
+                    { kind: "chart", type: "pie", label: "STATUS", values: [{ id: "ir91", fn: "count" }], sort: { by: "label", dir: "asc" } },
                 ],
             },
         },
@@ -791,7 +791,7 @@ test("server supports Chart composables with row count and client contract", asy
 
     assert.equal(result.columns.length, 2);
     assert.equal(result.columns[0].name, "STATUS");
-    assert.equal(result.columns[1].name, "__count");
+    assert.equal(result.columns[1].name, "ir91");
     assert.equal(result.columns[1].label, "Count");
     assert.equal(result.columns[1].type, "number");
 
@@ -809,8 +809,56 @@ test("server supports Chart composables with row count and client contract", asy
     const labels = result.rows.map(r => r.STATUS);
     assert.deepEqual(labels, [...labels].sort());
     for (const row of result.rows) {
-        assert.equal(typeof row.__count, "number");
-        assert.ok(row.__count > 0);
+        assert.equal(typeof row.ir91, "number");
+        assert.ok(row.ir91 > 0);
+    }
+});
+
+test("chart metric validation reports its path on query and save", async t => {
+    const { db, server } = await setupServer();
+    t.after(() => db.close());
+    const shape = { kind: "chart", type: "bar", label: "STATUS", values: [{ id: "ir1", fn: "count" }] };
+    const state = (chart, extra = {}) => ({ activeTable: "chart", tables: {
+        chart: { from: "definition", composables: [chart] }, ...extra,
+    } });
+    const post = (route, body) => server.handleRequest("/api/reports/orders/" + route, {
+        method: "POST", body: JSON.stringify(body),
+    });
+    for (const [chart, path] of [
+        [{ ...shape, values: [] }, ".values"],
+        [{ ...shape, values: [...shape.values, { id: "ir2", fn: "count" }] }, ".values"],
+        [{ ...shape, values: [{ id: "ir1", fn: "sum" }] }, ".values[0].col"],
+        ...["value", "fn"].map(field => [{ ...shape, [field]: "AMOUNT" }, "." + field]),
+    ]) {
+        const document = state(chart);
+        for (const response of [await post("query", document), await post("saved", { title: "Invalid", state: document })]) {
+            assert.equal(response.status, 400);
+            assert.ok((await response.text()).includes("tables.chart.composables[0]" + path));
+        }
+    }
+    assert.deepEqual(server.savedReports.list("orders"), []);
+    const saved = await (await post("saved", { title: "Original", state: state(shape) })).json();
+    const original = structuredClone(server.savedReports.reports.get(saved.id));
+    for (const col of ["MISSING", "CUSTOMER"]) {
+        const document = state({ ...shape, values: [{ id: "ir1", col }] });
+        for (const response of [
+            await post("query", document),
+            await post("saved", { title: "Invalid", state: document }),
+            await server.handleRequest("/api/reports/" + saved.id, { method: "PUT",
+                body: JSON.stringify({ title: "Changed", isDefault: true, state: document }) }),
+        ]) {
+            assert.equal(response.status, 400);
+            assert.ok((await response.text()).includes("tables.chart.composables[0].values[0].col"));
+        }
+        assert.deepEqual([...server.savedReports.reports.values()], [original]);
+        assert.equal(server.savedReports.defaultReportIds.size, 0);
+    }
+    const inactive = { from: "definition", composables: [{ kind: "compute", computed: [{ id: "ir1", expr: "1" }] }] };
+    const chart = state(shape).tables.chart;
+    for (const tables of [{ z: chart, a: inactive }, { a: inactive, z: chart }]) {
+        const response = await post("query", { activeTable: "z", tables });
+        assert.equal(response.status, 400);
+        assert.equal((await response.json()).details, "tables.z.composables[0].values[0].id: synthetic column id 'ir1' is already declared at tables.a.composables[0].computed[0].id; computed columns and shape metrics share one document-wide namespace");
     }
 });
 
@@ -825,7 +873,7 @@ test("server supports Chart composables with aggregate metric and sort by value"
             chart: {
                 from: "base",
                 composables: [
-                    { kind: "chart", type: "bar", label: "REGION", value: "AMOUNT", fn: "sum", sort: { by: "value", dir: "desc" } },
+                    { kind: "chart", type: "bar", label: "REGION", values: [{ id: "ir91", col: "AMOUNT", fn: "sum" }], sort: { by: "value", dir: "desc" } },
                 ],
             },
         },
@@ -835,7 +883,7 @@ test("server supports Chart composables with aggregate metric and sort by value"
 
     assert.equal(result.columns.length, 2);
     assert.equal(result.columns[0].name, "REGION");
-    assert.equal(result.columns[1].name, "v0");
+    assert.equal(result.columns[1].name, "ir91");
     assert.equal(result.columns[1].formatSource, "AMOUNT");
     assert.equal(result.columns[1].type, "number");
 
@@ -844,7 +892,7 @@ test("server supports Chart composables with aggregate metric and sort by value"
     assert.equal(canRenderChart(widget), true);
 
     // Sorted by value descending
-    const values = result.rows.map(r => r.v0);
+    const values = result.rows.map(r => r.ir91);
     assert.deepEqual(values, [...values].sort((a, b) => b - a));
 });
 
@@ -859,7 +907,7 @@ test("server supports Chart composables with scalar values", async () => {
             chart: {
                 from: "base",
                 composables: [
-                    { kind: "chart", type: "line", label: "ORDER_DATE", value: "AMOUNT", sort: { by: "label", dir: "asc" } },
+                    { kind: "chart", type: "line", label: "ORDER_DATE", values: [{ id: "ir91", col: "AMOUNT" }], sort: { by: "label", dir: "asc" } },
                 ],
             },
         },
@@ -869,7 +917,7 @@ test("server supports Chart composables with scalar values", async () => {
 
     assert.equal(result.columns.length, 2);
     assert.equal(result.columns[0].name, "ORDER_DATE");
-    assert.equal(result.columns[1].name, "AMOUNT");
+    assert.equal(result.columns[1].name, "ir91");
 
     const widget = { doc: state, lastResult: result };
     assert.equal(canRenderChart(widget), true);
@@ -894,7 +942,7 @@ test("server validates chart point limits and pie chart non-negative values", as
                     chart: {
                         from: "base",
                         composables: [
-                            { kind: "chart", type: "bar", label: "STATUS", fn: "count" },
+                            { kind: "chart", type: "bar", label: "STATUS", values: [{ id: "ir91", fn: "count" }] },
                         ],
                     },
                 },
@@ -920,7 +968,7 @@ test("server validates chart point limits and pie chart non-negative values", as
                     chart: {
                         from: "base",
                         composables: [
-                            { kind: "chart", type: "pie", label: "CAT", value: "VAL" },
+                            { kind: "chart", type: "pie", label: "CAT", values: [{ id: "ir91", col: "VAL" }] },
                         ],
                     },
                 },

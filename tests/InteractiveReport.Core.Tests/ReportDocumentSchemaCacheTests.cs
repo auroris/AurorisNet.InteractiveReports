@@ -83,7 +83,7 @@ public sealed class ReportDocumentSchemaCacheTests : IClassFixture<SqliteE2EFixt
                 {
                     shape.Type = "bar";
                     shape.Label = "CUSTOMER";
-                    shape.Fn = AggregateFn.Count;
+                    shape.Values = [new() { Id = "ir91", Fn = AggregateFn.Count }];
                 }),
             ],
         });
@@ -98,7 +98,7 @@ public sealed class ReportDocumentSchemaCacheTests : IClassFixture<SqliteE2EFixt
         Assert.NotEmpty(result.Rows);
         Assert.Equal("source", result.Document!.ActiveTable);
         Assert.Equal(
-            ["CUSTOMER", "__count"],
+            ["CUSTOMER", "ir91"],
             result.Document.Tables!["customerChart"].Schema!.Select(column => column.Name));
     }
 

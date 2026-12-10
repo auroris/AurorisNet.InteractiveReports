@@ -4,7 +4,7 @@
 
 import { ExprError, parseExpression } from "./expressions/parser.js";
 import { dateBucketSql, emitSqlite, escapeLikePattern, expressionType } from "./expressions/emitter.js";
-import { prettify } from "./schema.js";
+import { CHART_AGGREGATE_FUNCTIONS, prettify } from "./schema.js";
 
 /**
  * Deep copies and resolves a submitted report state against the definition's default state.
@@ -48,15 +48,21 @@ export function resolveReportState(defaults, requested, defaultPageSize = 50) {
         }
     }
 
+    validateChartDeclarations(state.tables);
     for (const [id, table] of Object.entries(state.tables)) {
         for (const [index, comp] of (table?.composables ?? []).entries()) {
-            if (comp?.bucket == null && comp?.weekStart == null) continue;
             const kind = String(comp.kind).trim().toLowerCase();
             const path = `tables.${id}.composables[${index}]`;
             if (comp.bucket != null && kind !== "chart")
                 throw new DocumentValidationError(`${path}.bucket: bucket requires a chart`);
             if (comp.weekStart != null && !["chart", "calendar"].includes(kind))
                 throw new DocumentValidationError(`${path}.weekStart: weekStart requires a week bucket`);
+            if (kind === "group" || kind === "pivot") {
+                for (const [i, metric] of (comp.values || []).entries()) {
+                    if (metric?.col == null) throw new DocumentValidationError(`${path}.values[${i}].col: a value is required (null is not accepted)`);
+                    if (metric.fn == null) throw new DocumentValidationError(`${path}.values[${i}].fn: function is required`);
+                }
+            }
         }
     }
     if (req.range != null) state.range = req.range;
@@ -66,18 +72,59 @@ export function resolveReportState(defaults, requested, defaultPageSize = 50) {
 /** A path-specific report diagnostic safe to display alongside localized validation text. */
 export class DocumentValidationError extends Error {}
 
-/** Binds a document's sort direction to its two supported values. */
-function sortDirection(value, path) {
-    const dir = String(value ?? "asc").toLowerCase();
-    if (dir === "asc" || dir === "desc") return dir;
-    throw new DocumentValidationError(`${path}: sort direction must be asc or desc`);
+/** Checks the chart metric contract and document-wide identities for queries and persisted documents. */
+export function validateChartDeclarations(tables) {
+    const chartIds = new Set();
+    const declarations = [];
+    for (const [id, table] of Object.entries(tables ?? {})) {
+        for (const [index, comp] of (table?.composables ?? []).entries()) {
+            const kind = String(comp?.kind).trim().toLowerCase();
+            const field = kind === "compute" ? "computed" : ["group", "pivot", "chart"].includes(kind) ? "values" : null;
+            if (field && Array.isArray(comp[field])) {
+                for (const [ruleIndex, rule] of comp[field].entries()) {
+                    if (typeof rule?.id === "string")
+                        declarations.push({ id: rule.id, table: id, kind: comp.kind.trim(), index, ruleIndex,
+                            path: `tables.${id}.composables[${index}].${field}[${ruleIndex}].id` });
+                }
+            }
+            if (kind === "chart") {
+                const path = `tables.${id}.composables[${index}]`;
+                for (const field of Object.keys(comp)) {
+                    if (!["kind", "type", "label", "values", "bucket", "weekStart", "orientation", "sort", "labelAxisTitle", "valueAxisTitle"].includes(field))
+                        throw new DocumentValidationError(`${path}.${field}: unknown chart field '${field}'`);
+                }
+                if (!Array.isArray(comp.values) || comp.values.length !== 1)
+                    throw new DocumentValidationError(`${path}.values: a chart requires exactly one metric`);
+                const metric = comp.values[0], metricPath = path + ".values[0]";
+                if (typeof metric?.id !== "string" || !/^ir[1-9]\d{0,17}$/.test(metric.id))
+                    throw new DocumentValidationError(`${metricPath}.id: synthetic column id '${metric?.id ?? ""}' must use the canonical irN namespace, such as ir1`);
+                chartIds.add(metric.id);
+                if (metric.col != null && typeof metric.col !== "string")
+                    throw new DocumentValidationError(`${metricPath}.col: a chart metric column must be a string`);
+                if (metric.fn != null && (typeof metric.fn !== "string" || !CHART_AGGREGATE_FUNCTIONS.number.some(f => f.toLowerCase() === metric.fn.toLowerCase())))
+                    throw new DocumentValidationError(`${metricPath}.fn: unknown chart aggregate function`);
+                if (metric.col == null && metric.fn?.toLowerCase() !== "count")
+                    throw new DocumentValidationError(`${metricPath}.col: a chart metric requires a column unless its function is count`);
+            }
+        }
+    }
+    // The core compiler orders declarations by table, phase, kind, id, then source position.
+    // This keeps both reported paths stable when an object has a different insertion order.
+    const ordinal = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+    const compareName = (a, b) => ordinal(a.toUpperCase(), b.toUpperCase()) || ordinal(a, b);
+    const phase = declaration => declaration.kind.toLowerCase() === "compute" ? 1 : 0;
+    const first = new Map();
+    for (const declaration of declarations.filter(d => chartIds.has(d.id)).sort((a, b) =>
+        compareName(a.table, b.table) || phase(a) - phase(b) || compareName(a.kind, b.kind)
+        || compareName(a.id, b.id) || a.index - b.index || a.ruleIndex - b.ruleIndex)) {
+        if (first.has(declaration.id))
+            throw new DocumentValidationError(`${declaration.path}: synthetic column id '${declaration.id}' is already declared at ${first.get(declaration.id)}; computed columns and shape metrics share one document-wide namespace`);
+        first.set(declaration.id, declaration.path);
+    }
 }
 
-/**
- * Counts authored computations on the active path, including disabled rules, before parsing expressions.
- * @param {object} document The report being compiled.
- */
-function validateComputeBudget(document) {
+/** Resolves the active table's ancestry and rejects cycles. */
+function activeAncestry(document) {
     const ancestry = [];
     const visited = new Set();
     let tableId = document.activeTable;
@@ -93,6 +140,28 @@ function validateComputeBudget(document) {
         tableId = table.from;
     }
 
+    return ancestry;
+}
+
+/** Indicates whether saving this document requires binding an active chart metric. */
+export function hasActiveChart(document) {
+    const hasChart = table => table.composables?.some(c => String(c?.kind).trim().toLowerCase() === "chart");
+    return Object.values(document.tables).some(hasChart) && activeAncestry(document).some(id => hasChart(document.tables[id]));
+}
+
+/** Binds a document's sort direction to its two supported values. */
+function sortDirection(value, path) {
+    const dir = String(value ?? "asc").toLowerCase();
+    if (dir === "asc" || dir === "desc") return dir;
+    throw new DocumentValidationError(`${path}: sort direction must be asc or desc`);
+}
+
+/**
+ * Counts authored computations on the active path, including disabled rules, before parsing expressions.
+ * @param {object} document The report being compiled.
+ */
+function validateComputeBudget(document) {
+    const ancestry = activeAncestry(document);
     let total = 0;
     const message = "at most 20 computed columns per report state";
     for (const id of ancestry.reverse()) {
@@ -239,7 +308,7 @@ export class ComposableCompiler {
         const kinds = composables.map(c => String(c.kind).trim().toLowerCase());
         const calendarIndex = kinds.indexOf("calendar");
         if (!ordered && ((tableId === document.activeTable && calendarIndex >= 0)
-            || composables.some((c, i) => kinds[i] === "chart" && c.bucket != null))) {
+            || kinds.includes("chart"))) {
             validateComputeBudget(document);
             ordered = true;
         }
@@ -306,7 +375,7 @@ export class ComposableCompiler {
         const expressions = ordered ? new Map() : null;
         const operations = ordered ? orderedOperations(composables, kinds, tableId, expressions) : composables;
         for (const composable of operations) {
-            const path = composable.bucket != null || composable.weekStart != null || composable.sort || composable.sorts
+            const path = String(composable.kind).trim().toLowerCase() === "chart" || composable.sorts
                 ? `tables.${tableId}.composables[${composables.indexOf(composable)}]` : null;
             await this.applyComposable(relation, composable, expressions, path);
         }
@@ -622,9 +691,19 @@ export class ComposableCompiler {
 
             case "chart": {
                 const origLabelCol = rel.schema.find(c => c.name.toUpperCase() === comp.label?.toUpperCase());
-                const labelCol = origLabelCol?.name ?? comp.label;
-                const valueCol = comp.value;
-                const fn = comp.fn;
+                if (!origLabelCol) throw new DocumentValidationError(`${path}.label: unknown chart label column '${comp.label ?? ""}'`);
+                const labelCol = origLabelCol.name;
+                const { id: metricCol, col: valueCol, fn } = comp.values[0];
+                const metricPath = `${path}.values[0]`;
+                if (rel.schema.some(c => c.name.toUpperCase() === metricCol.toUpperCase()))
+                    throw new DocumentValidationError(`${metricPath}.id: metric id '${metricCol}' shadows a schema column`);
+                const valOrigCol = rel.schema.find(c => c.name.toUpperCase() === valueCol?.toUpperCase());
+                if (valueCol != null && !valOrigCol)
+                    throw new DocumentValidationError(`${metricPath}.col: unknown chart value column '${valueCol}'`);
+                if (valOrigCol && fn != null && !CHART_AGGREGATE_FUNCTIONS[valOrigCol.type]?.some(f => f.toLowerCase() === fn.toLowerCase()))
+                    throw new DocumentValidationError(`${metricPath}.col: chart values must be numeric: '${fn}' of ${valOrigCol.type} column '${valOrigCol.name}' does not produce a number`);
+                if (valOrigCol && fn == null && valOrigCol.type !== "number")
+                    throw new DocumentValidationError(`${metricPath}.col: charting one point per row requires a number value column; '${valOrigCol.name}' is ${valOrigCol.type}`);
                 const relAlias = this.nextRel();
 
                 if (comp.bucket != null && !["day", "week", "month", "quarter", "year"].includes(comp.bucket))
@@ -635,8 +714,6 @@ export class ComposableCompiler {
                     throw new DocumentValidationError(`${path}.weekStart: weekStart requires a week bucket`);
                 if (comp.weekStart != null && !["monday", "sunday"].includes(comp.weekStart))
                     throw new DocumentValidationError(`${path}.weekStart: weekStart must be monday or sunday`);
-                if (comp.bucket && valueCol && !Object.hasOwn(rel.physicalColumns, valueCol.toUpperCase()))
-                    throw new DocumentValidationError(`${path}.value: unknown chart value column '${valueCol}'`);
 
                 let labelPhys = rel.physicalColumns[labelCol.toUpperCase()] || labelCol;
                 if (comp.bucket) {
@@ -646,11 +723,6 @@ export class ComposableCompiler {
                 }
                 const labelAlias = this.nextCol();
                 const metricAlias = this.nextCol();
-
-                const metricBaseName = !valueCol ? "__count" : fn ? "v0" : valueCol;
-                const metricCol = String(labelCol).toUpperCase() === String(metricBaseName).toUpperCase()
-                    ? `${metricBaseName}_metric`
-                    : metricBaseName;
 
                 const newPhysical = {
                     [labelCol.toUpperCase()]: labelAlias,
@@ -679,7 +751,6 @@ export class ComposableCompiler {
                 rel.querySql = querySql;
                 rel.physicalColumns = newPhysical;
 
-                const valOrigCol = valueCol ? rel.schema.find(c => c.name.toUpperCase() === valueCol.toUpperCase()) : null;
                 const fnLower = fn ? String(fn).toLowerCase() : null;
                 const isCount = !valueCol || fnLower === "count" || fnLower === "countdistinct";
                 const isMinMax = fnLower === "min" || fnLower === "max";

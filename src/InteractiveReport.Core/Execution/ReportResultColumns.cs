@@ -29,19 +29,17 @@ internal static class ReportResultColumns
     /// Builds the two public chart columns: the category label followed by the metric.
     /// </summary>
     /// <param name="chart">The validated chart binding.</param>
-    /// <returns>The label and metric metadata, with a disambiguated metric name when both names collide.</returns>
+    /// <returns>The label and metric metadata, using the authored metric id.</returns>
     public static List<ColumnInfo> ForChart(ValidChart chart)
     {
         var label = new ColumnInfo(chart.Label.Name, chart.Label.Label, chart.Label.KindName, chart.Label.IsComputed);
         var metric = chart switch
         {
-            { Fn: null } => new ColumnInfo(chart.Value!.Name, chart.Value.Label, chart.Value.KindName, chart.Value.IsComputed)
+            { Fn: null } => new ColumnInfo(chart.MetricId, chart.Value!.Label, chart.Value.KindName, chart.Value.IsComputed)
                 { FormatSource = chart.Value.Name },
-            { Value: null } => new ColumnInfo("__count", "Count", "number", false),
-            { Fn: { } fn, Value: { } value } => ForAggregate(new ValidAggregate(value, fn), "v0"),
+            { Value: null } => new ColumnInfo(chart.MetricId, "Count", "number", false),
+            { Fn: { } fn, Value: { } value } => ForAggregate(new ValidAggregate(value, fn), chart.MetricId),
         };
-        if (string.Equals(label.Name, metric.Name, StringComparison.OrdinalIgnoreCase))
-            metric = metric with { Name = $"{metric.Name}_metric" };
         return [label, metric];
     }
 

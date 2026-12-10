@@ -12,6 +12,22 @@ public sealed class StateStructureValidatorTests : IClassFixture<SqliteE2EFixtur
     public StateStructureValidatorTests(SqliteE2EFixture database)
         => _executor = new ReportExecutor(database, new SchemaCache());
 
+    [Theory]
+    [InlineData("group")]
+    [InlineData("pivot")]
+    public void Group_and_pivot_metrics_require_both_column_and_function(string kind)
+    {
+        var state = new ReportState
+        {
+            Tables = new() { ["output"] = new() { From = "definition", Composables =
+                [new() { Kind = kind, Values = [new() { Id = "ir1" }] }] } },
+        };
+
+        var paths = StateStructureValidator.Collect(state).Select(error => error.Path).ToArray();
+        Assert.Contains("tables.output.composables[0].values[0].col", paths);
+        Assert.Contains("tables.output.composables[0].values[0].fn", paths);
+    }
+
     [Fact]
     public void Collect_bounds_the_search_overlay_length()
     {
@@ -190,7 +206,7 @@ public sealed class StateStructureValidatorTests : IClassFixture<SqliteE2EFixtur
             })
             .ToList();
         var metrics = Enumerable.Range(0, StateStructureValidator.MaxShapeMetrics)
-            .Select(index => new MetricRule { Id = $"metric-{index}", Col = "AMOUNT" })
+            .Select(index => new MetricRule { Id = $"metric-{index}", Col = "AMOUNT", Fn = AggregateFn.Count })
             .ToList();
         var state = StateWith(
             new TableComposable { Kind = "compute", Computed = computed },
@@ -208,7 +224,7 @@ public sealed class StateStructureValidatorTests : IClassFixture<SqliteE2EFixtur
             Scope = "row",
             Expr = "AMOUNT > 1",
         });
-        metrics.Add(new MetricRule { Id = "metric-over-limit", Col = "AMOUNT" });
+        metrics.Add(new MetricRule { Id = "metric-over-limit", Col = "AMOUNT", Fn = AggregateFn.Count });
 
         var errors = StateStructureValidator.Collect(state);
 

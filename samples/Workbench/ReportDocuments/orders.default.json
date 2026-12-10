@@ -70,8 +70,7 @@
             "kind": "chart",
             "type": "bar",
             "label": "STATUS",
-            "value": "AMOUNT",
-            "fn": "sum",
+            "values": [{ "id": "ir4", "col": "AMOUNT", "fn": "sum" }],
             "sort": { "by": "value", "dir": "desc" }
           }
         ]

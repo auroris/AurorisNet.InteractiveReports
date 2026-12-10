@@ -566,10 +566,7 @@ internal static class ComposableSqlPlanner
             };
             source = source with { PhysicalColumns = inputs };
         }
-        var metricName = "__ir_chart_value";
-        while (source.Schema.Lookup.ContainsKey(metricName)
-               || string.Equals(metricName, chart.Label.Name, StringComparison.OrdinalIgnoreCase))
-            metricName = $"_{metricName}";
+        var metricName = chart.MetricId;
         var countName = UniqueLogicalName(
             source.Schema.Columns.Select(column => column.Name)
                 .Concat([chart.Label.Name, metricName]),
