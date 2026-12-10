@@ -24,7 +24,8 @@ async function watchHost(page) {
             const descriptor = Object.getOwnPropertyDescriptor(target, "addEventListener");
             const add = target.addEventListener;
             target.addEventListener = function (type, ...args) {
-                listeners.push(name + "." + type);
+                // Chart.js probes passive option support with a null callback, which installs no listener.
+                if (args[0] != null) listeners.push(name + "." + type);
                 return add.call(this, type, ...args);
             };
             restore.push(() => {
@@ -129,9 +130,14 @@ for (const hostFirst of [true, false]) {
         const builder = page.getByRole("dialog", { name: "Visualize" });
         const gallery = builder.getByRole("radiogroup", { name: "Visualization type" });
         await expect(gallery.getByRole("radio", { name: "Calendar" })).toBeChecked();
-        await gallery.getByRole("radio", { name: "Line" }).click();
-        await expect(gallery.getByRole("radio", { name: "Line" })).toBeChecked();
-        await builder.getByRole("combobox", { name: "Label", exact: true }).selectOption("STATUS");
+        await gallery.getByRole("radio", { name: "Calendar" }).press("Home");
+        await gallery.getByRole("radio", { name: "Bar", exact: true }).press("ArrowRight");
+        await gallery.getByRole("radio", { name: "Column" }).press("ArrowRight");
+        const line = gallery.getByRole("radio", { name: "Line" });
+        await expect(line).toBeFocused();
+        await expect(line).toBeChecked();
+        await expect(gallery.locator('[tabindex="0"]')).toHaveCount(1);
+        await builder.getByRole("combobox", { name: "Label", exact: true }).selectOption("CUSTOMER");
         const preview = builder.getByRole("region", { name: "Preview" });
         await expect(preview.getByRole("img", { name: /Line chart/ })).toBeVisible();
         await expect(preview.getByText("View chart data")).toHaveCount(0);
