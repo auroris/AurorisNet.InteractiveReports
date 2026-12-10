@@ -308,12 +308,14 @@ test("decimal binds retain REAL division, authored column names and exact parame
 test("decimal casts preserve nested parameter columns and quoted generated expression names", async t => {
     const { server } = await setup(t);
     server.registerReport({ name: "nested", parameters: { n: number }, sql: `
-        SELECT s."@n" / 2 AS bare, typeof(s."@n") AS storage, s.ratio AS aliased, s.[@n / 2] AS generated
-        FROM (SELECT DISTINCT 0 AS first, /* bare parameter */ @n, @n / 2 AS ratio, @n / 2) AS s` });
+        SELECT s."@n" / 2 AS bare, typeof(s."@n") AS storage, s.ratio AS aliased, s.[@n / 2] AS generated,
+            s.[@n / "d"] AS quoted
+        FROM (SELECT DISTINCT 0 AS first, /* bare parameter */ @n, @n / 2 AS ratio, @n / 2, @n / "d"
+            FROM (SELECT 2 AS d)) AS s` });
     const response = await request(server, "reports/nested/query", '{"parameters":{"n":1.00000000000000001}}');
     const result = await response.json();
     assert.equal(response.status, 200, JSON.stringify(result));
-    assert.deepEqual(result.rows, [{ bare: 0.5, storage: "real", aliased: 0.5, generated: 0 }]);
+    assert.deepEqual(result.rows, [{ bare: 0.5, storage: "real", aliased: 0.5, generated: 0.5, quoted: 0.5 }]);
 });
 
 test("required parameters returning no sample rows preserve aliased column types for charts and calendars", async t => {

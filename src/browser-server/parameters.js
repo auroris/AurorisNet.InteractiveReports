@@ -240,8 +240,8 @@ export function metadataSql(sql) {
     return sql.replace(sqlFragments, token => "@:$?".includes(token[0]) ? "NULL" : token);
 }
 
-/** Keeps SQLite's implicit names when an outer query reads columns from a nested SELECT. */
-function keepNestedColumnNames(sql, casts) {
+/** Applies REAL casts and keeps the implicit names used by consumers of nested SELECTs. */
+function castBaseSql(sql, casts) {
     const lexemes = new RegExp(sqlFragments.source + "|[A-Za-z_][\\w$]*|\\S", "g");
     const tokens = [...sql.matchAll(lexemes)].filter(([s]) => !s.startsWith("--") && !s.startsWith("/*"));
     const referenced = new Set();
@@ -259,12 +259,13 @@ function keepNestedColumnNames(sql, casts) {
         if (start != null && (word === "" || /^[,);]$/.test(word)
             || /^(FROM|WHERE|GROUP|HAVING|WINDOW|ORDER|LIMIT|UNION|INTERSECT|EXCEPT)$/.test(word))) {
             const first = tokens[start], last = tokens[i - 1];
-            if (i === start + 1 && casts.has(first.index)) {
-                casts.set(first.index, `${casts.get(first.index)} AS "${first[0]}"`);
-            } else if (i > start && referenced.has(sql.slice(first.index, last.index + last[0].length).toUpperCase())) {
-                // A caller named SQLite's expression text itself. Preserve that expression
-                // verbatim; an explicit AS alias lets the decimal cast apply normally.
-                for (let j = start; j < i; j++) casts.delete(tokens[j].index);
+            if (i > start) {
+                const name = sql.slice(first.index, last.index + last[0].length);
+                const bareParameter = i === start + 1 && casts.has(first.index);
+                if (bareParameter || (referenced.has(name.toUpperCase()) && tokens.slice(start, i).some(t => casts.has(t.index)))) {
+                    const expressionEnd = casts.get(last.index) ?? last[0];
+                    casts.set(last.index, `${expressionEnd} AS "${name.replaceAll('"', '""')}"`);
+                }
             }
             fields[level] = word === "," ? i + 1 : null;
         }
@@ -274,6 +275,7 @@ function keepNestedColumnNames(sql, casts) {
             fields[level] = /^(ALL|DISTINCT)$/i.test(tokens[i + 1]?.[0] ?? "") ? i + 2 : i + 1;
         }
     }
+    return sql.replace(lexemes, (token, offset) => casts.get(offset) ?? (/^\?\d+$/.test(token) ? "NULL" : token));
 }
 
 /** Binds the base SQL. Discovery supplies its original column names before any numeric casts. */
@@ -299,8 +301,7 @@ export function boundBaseSql(sql, values, columns) {
         return token;
     });
     if (casts.size) {
-        keepNestedColumnNames(sql, casts);
-        querySql = sql.replace(sqlFragments, (token, offset) => casts.get(offset) ?? (/^\?\d+$/.test(token) ? "NULL" : token));
+        querySql = castBaseSql(sql, casts);
         let source = "ir_bound";
         const authored = sql.toLowerCase();
         while (authored.includes(source)) source += "_";
