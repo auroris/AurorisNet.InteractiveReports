@@ -1,42 +1,39 @@
-// Named-table shape editors for Group By, Pivot, and Chart. Each authors a named table
+// Named-table editors for Group By and Pivot. Each authors a named table
 // containing the corresponding shape composable, while view switching changes only activeTable.
 // Editing a spec preserves the table's later composables (per-view columns, labels, formats,
 // computed, sorts, highlights); metrics keep their stable ids across edits when their column
 // and function survive, so per-metric state never silently re-attaches elsewhere.
 
 import { el, labeled, sel } from "../../core/dom.js";
+import { visualizationBuilder } from "../builder/builder.js";
 import { openDialog } from "../../core/dialog.js";
-import { formatDate } from "../../core/localization.js";
 import {
     assignShapeMetricIds,
     createView,
-    pruneRetiredChartOutputs,
     pruneRetiredMetrics,
     pruneRetiredPivotOutputs,
     removeTerminalComputedColumn,
     replaceComposable,
+    terminalComposableLocation,
     resolveCreationBase,
     resolveView,
     sameColumn,
 } from "../state.js";
-import { chartFnsFor } from "../schema.js";
 import { shapeEditable, shapeInputColumns } from "../table.js";
 import {
     aggregateRowList,
     colOptions,
-    dirOptions,
     fieldGroup,
     rowField,
     rowList,
 } from "./parts.js";
-import { fnLabel } from "../render/format.js";
 
 /**
  * Open the configuration dialog for a non-grid view mode. Toolbar switches and the view chip both land
  * here.
  *
  * @param {object} w - The report controller whose named-table graph and dialogs will be used.
- * @param {'groupBy'|'pivot'|'chart'} mode - The shape editor to open.
+ * @param {'groupBy'|'pivot'|'chart'|'calendar'} mode - The shape editor to open.
  * @returns {void} No value.
  *
  * Side effects: resolves an editable target and opens the selected shape dialog or displays a resolution error.
@@ -44,7 +41,10 @@ import { fnLabel } from "../render/format.js";
 export function openViewDialog(w, mode) {
     if (mode === "groupBy") groupByDialog(w);
     else if (mode === "pivot") pivotDialog(w);
-    else chartDialog(w);
+    else {
+        const target = shapeTarget(w, mode);
+        if (target) visualizationBuilder(w, mode, target);
+    }
 }
 
 /**
@@ -54,13 +54,13 @@ export function openViewDialog(w, mode) {
  * @param {string} mode - The canonical view mode.
  * @returns {string} The mode name.
  */
-const modeName = (w, mode) => w.t(mode === "groupBy" ? "group.label" : `toolbar.${mode}`);
+const modeName = (w, mode) => w.t(mode === "calendar" ? "calendar.label" : mode === "groupBy" ? "group.label" : `toolbar.${mode}`);
 
 /**
  * Resolves the shape location and creation point edited by a view dialog.
  *
  * @param {object} w - The report controller containing the named-table graph and error surface.
- * @param {'groupBy'|'pivot'|'chart'} mode - The shape family being edited or created.
+ * @param {'groupBy'|'pivot'|'chart'|'calendar'} mode - The shape family being edited or created.
  * @returns {{location: object|null, baseTableId: string|null}|null} An existing shape location or unambiguous creation base; `null` after displaying an error.
  *
  * Side effects: may display an ambiguity, read-only, or unavailable-base error.
@@ -75,7 +75,8 @@ function shapeTarget(w, mode) {
         return null;
     }
     if (resolution.candidate) {
-        if (!shapeEditable(resolution.candidate.shapeLocation)) {
+        const location = mode === "calendar" ? terminalComposableLocation(w.doc, "calendar", resolution.candidate.tableId) : resolution.candidate.shapeLocation;
+        if (!shapeEditable(location)) {
             w.showError(new Error(w.t("view.shapeReadOnly", {
                 mode: modeName(w, mode),
                 table: resolution.candidate.tableId,
@@ -83,7 +84,7 @@ function shapeTarget(w, mode) {
             return null;
         }
         return {
-            location: resolution.candidate.shapeLocation,
+            location,
             baseTableId: null,
         };
     }
@@ -246,152 +247,6 @@ export function pivotDialog(w) {
                     : createView(d, "pivot", replacement, target.baseTableId);
                 d.activeTable = location.tableId;
                 pruneRetiredPivotOutputs(d, location.tableId, shape, replacement, retired);
-            });
-        },
-    });
-}
-
-/**
- * Opens the Chart editor for an existing shape or a new table derived from an unambiguous base.
- *
- * @param {object} w - The report controller containing the table graph, chart capabilities, schema caches, and apply pipeline.
- * @returns {void} No value.
- *
- * Side effects: may display a target-resolution error or open a dialog; applying creates/replaces the chart, activates its table, prunes retired chart outputs, and runs the report.
- */
-export function chartDialog(w) {
-    const target = shapeTarget(w, "chart");
-    if (!target) return;
-    const active = target.location?.composable;
-    const inputColumns = shapeInputColumns(w, target.location, target.baseTableId);
-    const chartable = inputColumns.filter(c => c.type !== "other");
-    // Resolves the selected value column's protocol type for chart-function choices.
-    const sourceColumn = name => inputColumns.find(column => sameColumn(column.name, name));
-
-    const typeSel = sel([
-        { value: "bar", label: w.t("chart.bar") },
-        { value: "line", label: w.t("chart.line") },
-        { value: "area", label: w.t("chart.area") },
-        { value: "pie", label: w.t("chart.pie") },
-    ], active?.type ?? "bar");
-    typeSel.classList.add("ir-chart-type");
-    const labelSel = sel([
-        { value: "", label: w.t("common.select") },
-        ...chartable.map(c => ({ value: c.name, label: c.computed ? `ƒ ${c.label}` : c.label })),
-    ], sourceColumn(active?.label)?.name ?? "");
-    labelSel.required = true;
-    const bucketSel = sel(["", "day", "week", "month", "quarter", "year"].map(value => ({
-        value, label: w.t("chart.bucketUnit", { unit: value || "none" }),
-    })), active?.bucket ?? "");
-    const weekStartSel = sel(["monday", "sunday"].map((value, i) => ({
-        value, label: formatDate(w, new Date(Date.UTC(2026, 0, 5 - i)), { weekday: "long", timeZone: "UTC" }),
-    })), active?.weekStart ?? "monday");
-    const bucketField = labeled(w.t("chart.groupDatesBy"), bucketSel);
-    const weekStartField = labeled(w.t("calendar.weekStart"), weekStartSel);
-    const updateBucketFields = () => {
-        bucketField.hidden = sourceColumn(labelSel.value)?.type !== "date";
-        weekStartField.hidden = bucketField.hidden || bucketSel.value !== "week";
-    };
-    labelSel.addEventListener("change", updateBucketFields);
-    bucketSel.addEventListener("change", updateBucketFields);
-    updateBucketFields();
-    const valueSel = sel([
-        { value: "", label: w.t("chart.rowCount") },
-        ...inputColumns.map(c => ({ value: c.name, label: c.computed ? `ƒ ${c.label}` : c.label })),
-    ], sourceColumn(active?.values[0].col)?.name ?? "");
-
-    // The chart's function select is not fnSelectFor: count-alone is legal (no value column),
-    // the catalog is the stricter chartAggregateFunctions, and numeric columns offer "Each Row"
-    // (no aggregation at all).
-    const fnSel = el("select", { class: "ir-select" });
-    // Rebuilds function choices for the current value column while retaining a still-valid selection.
-    const refreshFns = keep => {
-        const options = [];
-        if (!valueSel.value) {
-            options.push({ value: "count", label: fnLabel(w, "count") });
-        } else {
-            const type = sourceColumn(valueSel.value)?.type ?? "other";
-            options.push(...chartFnsFor(w, type).map(f => ({ value: f, label: fnLabel(w, f) })));
-            if (type === "number") options.push({ value: "", label: w.t("chart.eachRow") });
-        }
-        fnSel.replaceChildren(...options.map(o => new Option(o.label, o.value)));
-        const match = options.find(option => option.value.toLowerCase() === keep?.toLowerCase());
-        if (match) fnSel.value = match.value;
-    };
-    valueSel.addEventListener("change", () => refreshFns(fnSel.value));
-    refreshFns(active ? (active.values[0].fn ?? "") : undefined);
-
-    const orientSel = sel([
-        { value: "vertical", label: w.t("chart.vertical") },
-        { value: "horizontal", label: w.t("chart.horizontal") },
-    ], active?.orientation ?? "vertical");
-    const sortBySel = sel([
-        { value: "label", label: w.t("chart.sortByLabel") },
-        { value: "value", label: w.t("chart.sortByValue") },
-    ], active?.sort?.by ?? "label");
-    const sortDirSel = sel(dirOptions(w), active?.sort?.dir ?? "asc");
-
-    const labelTitleInp = el("input", { class: "ir-input", type: "text", value: active?.labelAxisTitle ?? "", placeholder: w.t("common.optional") });
-    const valueTitleInp = el("input", { class: "ir-input", type: "text", value: active?.valueAxisTitle ?? "", placeholder: w.t("common.optional") });
-
-    const orientField = labeled(w.t("chart.orientation"), orientSel);
-    const updateOrientation = () => { orientField.hidden = typeSel.value !== "bar"; };
-    typeSel.addEventListener("change", updateOrientation);
-    updateOrientation();
-    const labelTitleField = labeled(w.t("chart.labelAxisTitle"), labelTitleInp);
-    const valueTitleField = labeled(w.t("chart.valueAxisTitle"), valueTitleInp);
-    for (const field of [orientField, labelTitleField, valueTitleField])
-        field.classList.add("ir-non-pie");
-
-    openDialog({
-        owner: w,
-        title: w.t("chart.title"),
-        width: "30rem",
-        build: body => body.append(
-            labeled(w.t("chart.type"), typeSel),
-            labeled(w.t("common.label"), labelSel),
-            fieldGroup(w.t("common.value"),
-                el("div", { class: "ir-dlgrow ir-chart-valuerow" },
-                    rowField(w.t("common.function"), fnSel),
-                    el("span", { class: "ir-row-of", "aria-hidden": "true" }, w.t("common.of")),
-                    rowField(w.t("common.column"), valueSel))),
-            bucketField,
-            weekStartField,
-            orientField,
-            fieldGroup(w.t("chart.sort"),
-                el("div", { class: "ir-dlgrow" },
-                    rowField(w.t("common.by"), sortBySel), rowField(w.t("common.direction"), sortDirSel))),
-            labelTitleField,
-            valueTitleField,
-            el("p", { class: "ir-dialog-note" },
-                w.t("chart.note"))),
-        onApply: () => {
-            const shape = {
-                kind: "chart",
-                type: typeSel.value,
-                label: labelSel.value,
-                sort: { by: sortBySel.value, dir: sortDirSel.value },
-            };
-            const metric = {};
-            if (sourceColumn(labelSel.value)?.type === "date" && bucketSel.value) {
-                shape.bucket = bucketSel.value;
-                if (shape.bucket === "week") shape.weekStart = weekStartSel.value;
-            }
-            if (valueSel.value) metric.col = valueSel.value;
-            if (fnSel.value) metric.fn = fnSel.value;
-            if (typeSel.value === "bar") shape.orientation = orientSel.value;
-            if (typeSel.value !== "pie") {
-                if (labelTitleInp.value.trim()) shape.labelAxisTitle = labelTitleInp.value.trim();
-                if (valueTitleInp.value.trim()) shape.valueAxisTitle = valueTitleInp.value.trim();
-            }
-            return w.apply(d => {
-                shape.values = assignShapeMetricIds(d, [metric], active?.values, inputColumns).values;
-                const location = target.location
-                    ? replaceComposable(d, target.location, shape)
-                    : createView(d, "chart", shape, target.baseTableId);
-                d.activeTable = location.tableId;
-                if (target.location)
-                    pruneRetiredChartOutputs(d, location.tableId, active, shape);
             });
         },
     });

@@ -105,9 +105,9 @@ export function renderChart(canvas, spec) {
         type: pie ? "pie" : spec.type === "bar" ? "bar" : "line",
         data: { labels: spec.labels, datasets: [dataset] },
         options: {
-            responsive: true,
+            responsive: !spec.preview,
             maintainAspectRatio: false,
-            animation: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+            animation: spec.preview || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
                 ? false
                 : { duration: 300 },
             indexAxis: horizontal ? "y" : "x",
@@ -124,6 +124,7 @@ export function renderChart(canvas, spec) {
                     ? { position: "right", labels: { color: theme.text, font, boxWidth: 10, boxHeight: 10 } }
                     : { display: false },
                 tooltip: {
+                    enabled: !spec.preview,
                     callbacks: {
                         label: ctx => {
                             const value = tooltipValue(ctx);

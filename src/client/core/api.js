@@ -88,6 +88,7 @@ export class ApiError extends Error {
         this.status = status;
         this.error = error;
         this.code = error.code ?? null;
+        this.validation = error.validation ?? null;
         this.traceId = error.traceId ?? null; // Protocol contract: sanitized server errors carry a correlation id.
     }
 }

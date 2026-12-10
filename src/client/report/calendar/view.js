@@ -104,7 +104,7 @@ function WeekEntries({ w, segments, edit, allDayRows }) {
 }
 
 /** Builds a month grid, timed week or chronological list from a bounded result. */
-function Calendar({ w, result }) {
+export function Calendar({ w, result, preview = false }) {
     const spec = terminalComposableLocation(result.document, "calendar")?.composable;
     const root = useRef(null);
     const focusAfter = useRef(null);
@@ -131,7 +131,7 @@ function Calendar({ w, result }) {
     const formats = composedFormats(result.document);
     const role = field => result.columns.find(c => c.name.toLowerCase() === spec[field]?.toLowerCase());
     const start = role("start"), end = role("end"), title = role("title"), category = role("category");
-    const edit = shapeLocations(result.document).length ? null : activeEditLink(w, "grid");
+    const edit = preview || shapeLocations(result.document).length ? null : activeEditLink(w, "grid");
     const formatted = (row, col) => formatValue(row[col.name], col.type, false, lookupValue(formats, col.name)?.mask, w);
     const groups = category ? [...new Set(result.rows.map(row => row[category.name]))]
         .sort((a, b) => a === b ? 0 : a == null ? -1 : b == null ? 1
@@ -148,7 +148,7 @@ function Calendar({ w, result }) {
     const partial = Number(result.totalRows) > result.rows.length;
     const unknown = day => partial && day > entries.at(-1)?.start;
     async function navigate(day, nextLayout = layout) {
-        if (loading) return;
+        if (loading || preview) return;
         const previous = w.calendarAnchor;
         w.calendarAnchor = day;
         const priorResult = w.lastResult;
@@ -203,15 +203,15 @@ function Calendar({ w, result }) {
     const button = (label, action, pressed) => h("button", { type: "button", class: "ir-btn", disabled: loading,
         onClick: action, "aria-pressed": pressed }, w.t("calendar." + label));
     return h("section", { ref: root, class: classes.calendar, "aria-label": w.t("calendar.label"),
-        onKeyDown: keyboard, onFocusIn: event => {
+        inert: preview, onKeyDown: preview ? undefined : keyboard, onFocusIn: event => {
             const cell = event.target.closest("[data-day]");
             if (cell) setFocusDay(cell.dataset.day);
         } },
-    h("header", {}, h("div", { class: classes.buttons },
+    h("header", {}, !preview && h("div", { class: classes.buttons },
         button("previous", () => navigate(movePeriod(anchor, layout, -1, active))), button("today", () => navigate(today)),
         button("next", () => navigate(movePeriod(anchor, layout, 1, active)))),
         h("h3", { "aria-live": "polite", "aria-atomic": "true" }, loading ? w.t("calendar.loading") : period),
-        h("div", { class: classes.buttons }, ["month", "week", "list"].map(value => button(value, () => navigate(active, value), layout === value)))),
+        !preview && h("div", { class: classes.buttons }, ["month", "week", "list"].map(value => button(value, () => navigate(active, value), layout === value)))),
     partial && h("p", { class: "ir-banner ir-banner-warn" }, w.t("calendar.truncated", { count: entries.length, total: Number(result.totalRows) })),
     layout === "list" ? h("div", { class: classes.list }, weeks.flat().map(day => {
         const matches = entries.filter(e => e.start <= day && e.end >= day);

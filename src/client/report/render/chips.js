@@ -15,7 +15,6 @@ import { chips as styles } from "../../.generated/styles.js";
 import { formatList } from "../../core/localization.js";
 import { featureEnabled, labelOf } from "../schema.js";
 import { fnLabel } from "./format.js";
-import { calendarDialog } from "../calendar/fields.js";
 import { chartSummary } from "./chart-view.js";
 import {
     activeShapeLocation, terminalComposableLocation,
@@ -160,7 +159,7 @@ function chipEdit(w, kind, index, location) {
         case "aggregate": aggregateDialog(w); break;
         case "computed": computeDialog(w, index); break;
         case "highlight": highlightDialog(w, index); break;
-        case "view": modeOf(w.doc) === "calendar" ? calendarDialog(w) : openViewDialog(w, modeOf(w.doc)); break;
+        case "view": openViewDialog(w, modeOf(w.doc)); break;
     }
 }
 

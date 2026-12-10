@@ -846,7 +846,7 @@ export function resolveCreationBase(doc) {
  * @param {string} prefix - The preferred table identifier and prefix for numeric fallbacks.
  * @returns {string} A case-insensitively unused table identifier.
  */
-const nextTableId = (doc, prefix) => {
+export const nextTableId = (doc, prefix) => {
     const used = new Set(Object.keys(doc.tables ?? {}).map(id => id.toLowerCase()));
     if (!used.has(prefix.toLowerCase())) return prefix;
     let suffix = 2;

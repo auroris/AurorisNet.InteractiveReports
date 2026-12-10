@@ -26,7 +26,6 @@ import { renderChips } from "./render/chips.js";
 import { renderGrid } from "./render/grid.js";
 import { canRenderChart, renderChartView } from "./render/chart-view.js";
 import { renderPager } from "./render/pager.js";
-import { calendarDialog } from "./calendar/fields.js";
 import { calendarRange, renderCalendar } from "./calendar/view.js";
 import { openViewDialog } from "./dialogs/view.js";
 import { retrieveExport } from "./export.js";
@@ -781,31 +780,9 @@ class ReportController {
         const requestId = ++this._requestId;
         const finishBusy = this.beginBusy();
         try {
-            const beforeHook = this.doc;
-            const detail = {
-                document: this.serialize(),
-                source,
-                requestId,
-                signal: ctrl.signal,
-            };
-            if (modeOf(this.doc) === "calendar") detail.document.range = calendarRange(this, this.doc);
-            const EventType = this.ownerDocument?.defaultView?.CustomEvent ?? globalThis.CustomEvent;
-            const proceed = this.dispatchEvent(new EventType("ir-before-query", {
-                bubbles: true,
-                composed: true,
-                cancelable: true,
-                detail,
-            }));
-            if (!proceed) {
-                if (ctrl === this._abort) this._abort = null;
-                return;
-            }
-
-            const submitted = copyReportDocument(detail.document);
-            invalidateChangedSchemas(beforeHook, submitted);
-            const result = await api(this.definitionUrl("query"), {
-                method: "POST", body: submitted, signal: ctrl.signal,
-            });
+            const response = await this.submitQuery(this.serialize(), source, ctrl.signal, requestId);
+            if (!response) return;
+            const { result, submitted } = response;
             if (ctrl !== this._abort) return;
             // Edits that arrived during the flight live in the working document. Render this
             // validated result so the user sees progress, but do not adopt its document; the
@@ -823,6 +800,35 @@ class ReportController {
             if (ctrl === this._abort) this._abort = null;
             finishBusy();
         }
+    }
+
+    /** Sends a detached document through the cancelable host hook and the ordinary query endpoint. */
+    async submitQuery(document, source, signal, requestId) {
+        const detail = { document: copyReportDocument(document), source, requestId, signal };
+        if (modeOf(document) === "calendar") detail.document.range = calendarRange(this, document);
+        const EventType = this.ownerDocument?.defaultView?.CustomEvent ?? globalThis.CustomEvent;
+        if (!this.dispatchEvent(new EventType("ir-before-query", {
+            bubbles: true, composed: true, cancelable: true, detail,
+        }))) return;
+        const submitted = copyReportDocument(detail.document);
+        invalidateChangedSchemas(document, submitted);
+        const result = await api(this.definitionUrl("query"), { method: "POST", body: submitted, signal });
+        return { submitted, result };
+    }
+
+    /** Runs a dialog-owned request without entering the report's busy, adoption or rollback lifecycle. */
+    async previewQuery(document, signal) {
+        invalidateChangedSchemas(this.doc, document);
+        const response = await this.submitQuery(document, "preview", signal, ++this._requestId);
+        return response?.result;
+    }
+
+    /** Draws into the preview's private container using the validated result as its local display context. */
+    async drawPreviewChart(container, result, signal, onPoints) {
+        const module = await loadChartModule();
+        if (signal.aborted) return;
+        const context = Object.assign(Object.create(this), { doc: result.document, lastResult: result });
+        return renderChartView(context, container, module, onPoints);
     }
 
     /** Loads the current visible period when a saved calendar arrives with an unbounded hydration result. */
@@ -1194,8 +1200,7 @@ class ReportController {
             this.showError(new Error(this.t("view.baseUnavailable")));
             return;
         }
-        if (mode === "calendar") calendarDialog(this);
-        else openViewDialog(this, mode);
+        openViewDialog(this, mode);
     }
 }
 

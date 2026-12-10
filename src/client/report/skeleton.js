@@ -4,6 +4,7 @@
 // to the widget and its feature modules.
 
 import { el, icon } from "../core/dom.js";
+import { openViewDialog } from "./dialogs/view.js";
 import { featureEnabled } from "./schema.js";
 import { doSearch, openSearchScopeMenu } from "./search.js";
 import { actionsMenuItems, openActionsMenu } from "./menus.js";
@@ -36,7 +37,7 @@ export function buildSkeleton(w) {
         type: "button", class: "ir-btn ir-viewbtn", dataset: { mode },
         title: label, "aria-label": label,
         "aria-pressed": "false",
-        onclick: () => w.switchView(mode),
+        onclick: () => mode === "chart" || mode === "calendar" ? openViewDialog(w, mode) : w.switchView(mode),
     }, icon(iconName));
     const views = el("div", { class: "ir-viewbtns", role: "group", "aria-label": w.t("toolbar.view") },
         viewBtn("grid", "grid", w.t("toolbar.grid")),

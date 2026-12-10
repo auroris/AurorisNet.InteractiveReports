@@ -12,7 +12,7 @@ import { columnSettingsDialog, columnsDialog, renameDialog } from "./dialogs/col
 import { filterDialog, computeDialog, highlightDialog } from "./dialogs/rules.js";
 import { sortDialog, breakDialog, aggregateDialog } from "./dialogs/grid.js";
 import { applyPageSize, currentPageSize, pageSizeChoices, pageSizeLabel } from "./page-size.js";
-import { groupByDialog, pivotDialog, chartDialog } from "./dialogs/view.js";
+import { groupByDialog, pivotDialog, openViewDialog } from "./dialogs/view.js";
 import { saveDialog } from "./dialogs/save.js";
 import { canManageCurrentSaved, deleteCurrentSaved, resetWorkingCopy } from "./saved.js";
 import { downloadExport } from "./export.js";
@@ -97,7 +97,7 @@ export function actionsMenuItems(w) {
         [
             ...feature("groupBy", { label: w.t("menu.groupBy"), onPick: () => groupByDialog(w) }),
             ...feature("pivot", { label: w.t("menu.pivot"), onPick: () => pivotDialog(w) }),
-            ...feature("chart", { label: w.t("menu.chart"), onPick: () => chartDialog(w) }),
+            ...feature("chart", { label: w.t("menu.chart"), onPick: () => openViewDialog(w, "chart") }),
         ],
     ]);
     // Saved-report management lives in a Report submenu. Reset stays on the base menu as long as

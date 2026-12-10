@@ -1,0 +1,38 @@
+import { h } from "preact";
+import { useRef } from "preact/hooks";
+import { featureEnabled } from "../schema.js";
+import { builder as styles } from "../../.generated/styles.js";
+
+const chart = w => featureEnabled(w, "chart");
+export const entries = [
+    { id: "bar", labelKey: "builder.bar", icon: "M2 2h10v3H2z M2 7h7v3H2z M2 12h12v3H2z", available: chart },
+    { id: "column", labelKey: "builder.column", icon: "M2 7h3v7H2z M7 2h3v12H7z M12 5h3v9h-3z", available: chart },
+    { id: "line", labelKey: "builder.line", icon: "m1 12 5-6 3 2 5-6 1 1-6 7-3-2-4 5z", available: chart },
+    { id: "area", labelKey: "builder.area", icon: "m1 12 5-6 3 2 6-6v12H1z", available: chart },
+    { id: "pie", labelKey: "builder.pie", icon: "M8 1v7h7a7 7 0 1 1-7-7z M10 1a6 6 0 0 1 5 5h-5z", available: chart },
+    { id: "calendar", labelKey: "calendar.label", icon: "M1 3h14v12H1z M3 6v7h10V6z M4 1h2v3H4z M10 1h2v3h-2z",
+        available: (w, columns) => featureEnabled(w, "calendar") && columns.some(c => c.type === "date") },
+];
+
+/** A keyboard-selectable gallery. Only the selected entry participates in the tab sequence. */
+export function Gallery({ w, columns, type, onChange, validity }) {
+    const group = useRef(null);
+    const visible = entries.filter(entry => entry.available(w, columns));
+    const keyDown = event => {
+        const index = visible.findIndex(entry => entry.id === type);
+        const forward = ["ArrowRight", "ArrowDown"].includes(event.key);
+        const back = ["ArrowLeft", "ArrowUp"].includes(event.key);
+        if (!forward && !back && !["Home", "End"].includes(event.key)) return;
+        event.preventDefault();
+        const next = event.key === "Home" ? 0 : event.key === "End" ? visible.length - 1
+            : (index + (forward ? 1 : -1) + visible.length) % visible.length;
+        onChange(visible[next].id);
+        group.current.querySelectorAll('[role="radio"]')[next].focus();
+    };
+    return h("div", { ref: group, role: "radiogroup", "aria-label": w.t("builder.type"), class: styles.gallery, onKeyDown: keyDown, ...validity("type") },
+        visible.map(entry => h("button", { key: entry.id, type: "button", role: "radio", "aria-checked": type === entry.id,
+            tabIndex: type === entry.id ? 0 : -1, class: entry.id === "calendar" ? styles.calendarChoice : undefined,
+            onClick: () => onChange(entry.id) },
+        h("svg", { viewBox: "0 0 16 16", width: 16, height: 16, "aria-hidden": "true", fill: "currentColor" },
+            h("path", { d: entry.icon, "fill-rule": "evenodd" })), w.t(entry.labelKey))));
+}

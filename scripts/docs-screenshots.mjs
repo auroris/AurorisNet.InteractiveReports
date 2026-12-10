@@ -216,7 +216,7 @@ await page.evaluate(async () => {
     const doc = report.getReportDocument();
     doc.tables.chart = {
         from: doc.activeTable, schema: null,
-        composables: [{ kind: "chart", type: "bar", label: "REGION", value: "AMOUNT", fn: "sum", sort: { by: "value", dir: "desc" }, orientation: "vertical" }],
+        composables: [{ kind: "chart", type: "bar", label: "REGION", values: [{ id: "ir1", col: "AMOUNT", fn: "sum" }], sort: { by: "value", dir: "desc" }, orientation: "vertical" }],
     };
     doc.activeTable = "chart";
     await report.submitReportDocument(doc);

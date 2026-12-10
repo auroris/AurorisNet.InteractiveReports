@@ -396,11 +396,13 @@ sorted, hidden, or formatted like an ordinary column.
 
 ### Chart
 
+Choose **Chart** on the toolbar to open **Visualize**. Select a type from the gallery and choose the label and metric. The preview updates after you pause, or when you select **Preview** on reports configured for manual previews. **Apply** opens the resulting view. In **More options** you can change sorting, orientation and axis titles.
+
 ![A bar chart of the sum of Amount by Region, with the chart-data disclosure beneath it](images/chart-view.png)
 
 | Field | Meaning |
 |---|---|
-| **Chart Type** | Bar, Line, Line with Area, or Pie. |
+| **Visualization type** | Bar (horizontal), Column (vertical), Line, Area or Pie. |
 | **Label** | The column whose values appear along the label axis (or as pie slices). |
 | **Group dates by** | For a date label, choose None, Day, Week, Month, Quarter, or Year. In label order, missing periods appear as zero for counts and sums or as gaps for other values. If filling the gaps would exceed the point limit, the chart shows the returned dates and a note. |
 | **Week starts on** | For weekly groups, choose Monday (default) or Sunday. |
@@ -416,7 +418,7 @@ is also what screen readers and copy-and-paste use.
 
 ### Calendar
 
-Choose **Calendar** on the toolbar. Select a **Start date** and an **Entry title**. Add an **End date** for events spanning several days, or a **Category** to label and colour related entries. Use the view chip to edit these choices later.
+Choose **Calendar** on the toolbar to open **Visualize**, then select **Calendar** in the gallery. Select a **Start date** and an **Entry title**. Add an **End date** for events spanning several days, or a **Category** to label and colour related entries. Use the view chip to edit these choices later.
 
 **Month** shows up to three entries per day. Select **+N more** to open the rest. **Week** places timed entries side by side when they overlap. **List** groups entries by day. **Previous**, **Today** and **Next** change the visible period. A saved calendar remembers its layout and opens on the current date.
 

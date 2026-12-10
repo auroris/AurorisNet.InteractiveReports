@@ -116,6 +116,8 @@ All events bubble and cross the shadow boundary.
 
 `source` is `initial`, `saved-report`, `user`, `host` or `refresh`.
 
+Visualization previews send `source: "preview"` with their own abort signal. A preview displays its result inside the dialog and leaves the active report document and query lifecycle untouched.
+
 A listener of `ir-before-query` may change `detail.document` during the event: the element sends the changed document. `preventDefault()` cancels the query. The first load and saved-report loads run on the server and fire only `ir-query-complete`, with `submitted` set to `null`.
 
 ```js

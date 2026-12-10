@@ -4,7 +4,7 @@ import { Window } from "happy-dom";
 import { hydratedResult, reportState } from "./report-state-fixture.js";
 import { reportControlNames } from "../../src/client/report/schema.js";
 import { translate } from "../../src/client/core/localization.js";
-import { chartDialog } from "../../src/client/report/dialogs/view.js";
+import { openViewDialog } from "../../src/client/report/dialogs/view.js";
 import { renderChartView } from "../../src/client/report/render/chart-view.js";
 
 const window = new Window({ url: "https://host.example/dashboard" });
@@ -123,6 +123,18 @@ async function until(predicate, what) {
     assert.ok(predicate(), `timed out waiting for ${what}`);
 }
 
+const field = (dialog, text) => [...dialog.querySelectorAll("label")].find(f => f.firstElementChild?.textContent === text);
+async function chooseField(dialog, label, value) {
+    const control = field(dialog, label).querySelector("select");
+    control.value = value;
+    control.dispatchEvent(new window.Event("change", { bubbles: true }));
+    await tick();
+}
+async function chooseType(dialog, name) {
+    [...dialog.querySelectorAll('[role="radio"]')].find(button => button.textContent === name).click();
+    await tick();
+}
+
 test("chart view renders behind the dialog with an accessible data table, and grid returns intact", async () => {
     const report = document.createElement("interactive-report");
     report.setAttribute("report", "orders");
@@ -142,9 +154,8 @@ test("chart view renders behind the dialog with an accessible data table, and gr
     assert.ok(dialog, "the chart dialog should open");
 
     // Pie of row counts by Status. Value stays "— Row Count —", locking fn=count.
-    const selects = [...dialog.querySelectorAll("select")];
-    selects[0].value = "pie";                                        // chart type
-    selects[1].value = "STATUS";                                     // label
+    await chooseType(dialog, "Pie");
+    await chooseField(dialog, "Label", "STATUS");
     [...dialog.querySelectorAll("button")].find(b => b.textContent === "Apply").click();
 
     await until(() => {
@@ -188,10 +199,12 @@ test("chart view renders behind the dialog with an accessible data table, and gr
     assert.equal(root.querySelector(".ir-chartwrap").children.length, 0, "chart content should be disposed");
     assert.ok(root.querySelector(".ir-table tbody tr"), "grid rows should render again");
 
-    // The chart config survives in report state: switching back skips the dialog.
+    // Reopening the saved chart restores its gallery selection and fields.
     root.querySelector('.ir-viewbtn[data-mode="chart"]').click();
-    await until(() => chartStageOf(JSON.parse(requests.at(-1).body)), "the remembered chart query");
-    assert.equal(root.querySelector(".ir-dialog"), null, "no dialog when view memory holds a chart");
+    const reopened = root.querySelector(".ir-dialog");
+    assert.equal(reopened.querySelector('[role="radio"][aria-checked="true"]').textContent, "Pie");
+    reopened.querySelector(".ir-btn-primary").click();
+    await until(() => !root.querySelector(".ir-dialog") && JSON.parse(requests.at(-1).body).activeTable === "chart", "the remembered chart query");
 
     report.remove();
 });
@@ -212,10 +225,9 @@ test("reapplying a case-varied saved metric keeps its identity and output settin
     root.querySelector(".ir-actionsbtn").click();
     [...root.querySelectorAll(".ir-menu-item")].find(item => item.textContent.includes("Chart")).click();
     const dialog = root.querySelector(".ir-dialog");
-    const selects = [...dialog.querySelectorAll("select")];
-    assert.equal(selects[1].value, "STATUS");
-    assert.equal(selects[2].value, "sum");
-    assert.equal(selects[3].value, "AMOUNT");
+    assert.equal(field(dialog, "Label").querySelector("select").value, "STATUS");
+    assert.equal(field(dialog, "Function").querySelector("select").value, "sum");
+    assert.equal(field(dialog, "Column").querySelector("select").value, "AMOUNT");
     const priorRequests = requests.length;
     [...dialog.querySelectorAll("button")].find(b => b.textContent === "Apply").click();
     await until(() => requests.slice(priorRequests).some(r => r.url.endsWith("/query")), "the edited chart query");
@@ -231,7 +243,7 @@ test("the chart editor restores and submits only the date and orientation fields
     const opener = w.shadowRoot.appendChild(document.createElement("button"));
     t.after(() => w.remove());
     const columns = [{ name: "START", label: "Start", type: "date" }, { name: "TITLE", label: "Title", type: "text" }];
-    w.schema = { columns, capabilities: {} };
+    w.schema = { columns, capabilities: {}, features: ["chart", "calendar"], visualizationPreview: "manual" };
     w.doc = reportState({}, { kind: "chart", type: "bar", label: "START",
         values: [{ id: "ir1", fn: "count" }], bucket: "week", weekStart: "sunday" });
     w.doc.tables.base.schema = columns;
@@ -239,14 +251,8 @@ test("the chart editor restores and submits only the date and orientation fields
     w.t = (key, values) => translate("en", key, values);
     const open = () => {
         opener.focus();
-        chartDialog(w);
+        openViewDialog(w, "chart");
         return w.shadowRoot.querySelector(".ir-dialog");
-    };
-    const field = (dialog, text) => [...dialog.querySelectorAll("label")].find(f => f.firstElementChild?.textContent === text);
-    const choose = (dialog, label, value) => {
-        const control = field(dialog, label).querySelector("select");
-        control.value = value;
-        control.dispatchEvent(new window.Event("change", { bubbles: true }));
     };
     const apply = async dialog => {
         dialog.querySelector(".ir-btn-primary").click();
@@ -258,38 +264,41 @@ test("the chart editor restores and submits only the date and orientation fields
     assert.equal(field(dialog, "Week starts on").querySelector("select").value, "sunday");
     assert.deepEqual([...field(dialog, "Group dates by").querySelectorAll("option")].map(o => o.text),
         ["None", "Day", "Week", "Month", "Quarter", "Year"]);
-    choose(dialog, "Chart Type", "line");
-    assert.equal(field(dialog, "Orientation").hidden, true);
-    field(dialog, "Label Axis Title").querySelector("input").value = "When";
+    await chooseType(dialog, "Line");
+    assert.equal(field(dialog, "Orientation"), undefined);
+    const title = field(dialog, "Label Axis Title").querySelector("input");
+    title.value = "When";
+    title.dispatchEvent(new window.Event("input", { bubbles: true }));
+    await tick();
     const line = await apply(dialog);
     assert.equal(line.orientation, undefined);
     assert.equal(line.labelAxisTitle, "When");
     assert.equal(line.weekStart, "sunday");
     dialog = open();
-    choose(dialog, "Chart Type", "area");
-    choose(dialog, "Group dates by", "quarter");
-    assert.equal(field(dialog, "Week starts on").hidden, true);
+    await chooseType(dialog, "Area");
+    await chooseField(dialog, "Group dates by", "quarter");
+    assert.equal(field(dialog, "Week starts on"), undefined);
     const area = await apply(dialog);
     assert.equal(area.orientation, undefined);
     assert.equal(area.labelAxisTitle, "When");
     assert.equal(area.bucket, "quarter");
     assert.equal(area.weekStart, undefined);
     dialog = open();
-    choose(dialog, "Chart Type", "bar");
+    await chooseType(dialog, "Column");
     assert.equal(field(dialog, "Orientation").hidden, false);
-    choose(dialog, "Orientation", "horizontal");
-    choose(dialog, "Group dates by", "week");
+    await chooseField(dialog, "Orientation", "bar");
+    await chooseField(dialog, "Group dates by", "week");
     assert.equal(field(dialog, "Week starts on").querySelector("select").value, "monday");
-    choose(dialog, "Label", "TITLE");
-    assert.equal(field(dialog, "Week starts on").hidden, true);
-    assert.equal(field(dialog, "Group dates by").hidden, true);
+    await chooseField(dialog, "Label", "TITLE");
+    assert.equal(field(dialog, "Week starts on"), undefined);
+    assert.equal(field(dialog, "Group dates by"), undefined);
     const bar = await apply(dialog);
     assert.equal(bar.bucket, undefined);
     assert.equal(bar.weekStart, undefined);
     assert.equal(bar.orientation, "horizontal");
     dialog = open();
-    choose(dialog, "Chart Type", "pie");
-    choose(dialog, "Label", "START");
+    await chooseType(dialog, "Pie");
+    await chooseField(dialog, "Label", "START");
     const pie = await apply(dialog);
     assert.equal(pie.bucket, undefined);
     assert.equal(pie.orientation, undefined);

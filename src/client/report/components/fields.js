@@ -10,8 +10,9 @@ export function Field({ label, row, children }) {
 }
 
 /** Selects a named schema column using its display label. */
-export function ColumnSelect({ columns, value, onChange, placeholder, required, "aria-label": ariaLabel }) {
+export function ColumnSelect({ columns, value, onChange, placeholder, required, "aria-label": ariaLabel, "aria-invalid": invalid, "aria-describedby": describedBy }) {
     return h("select", { class: "ir-select", value: value ?? (placeholder == null ? columns[0]?.name : ""), required, "aria-label": ariaLabel,
+        "aria-invalid": invalid, "aria-describedby": describedBy,
         onChange: event => onChange(event.currentTarget.value) },
         placeholder != null && h("option", { value: "" }, placeholder),
         columns.map(c => h("option", { key: c.name, value: c.name }, c.label ?? c.name)));

@@ -77,20 +77,24 @@ function bucketSortBy(w, view) {
  * @param {object} w - The report controller containing state, schema, localization, and the latest result.
  * @param {Element} container - The chart-view region whose children will be replaced.
  * @param {{renderChart: Function}} chartModule - The lazily loaded Chart.js adapter.
+ * @param {Function|null} [onPreviewPoints] - Reports the displayed point count when drawing a passive dialog preview.
  * @returns {object|null} The live chart instance, or `null` for empty, invalid, or canvas-less results.
  *
  * Side effects: replaces the chart region and may initialize Chart.js on a new canvas.
  */
-export function renderChartView(w, container, chartModule) {
+export function renderChartView(w, container, chartModule, onPreviewPoints = null) {
+    const preview = onPreviewPoints !== null;
     const result = w.lastResult;
     const view = activeShapeLocation(w.doc, "chart")?.composable ?? {};
     if (!result?.rows.length) {
+        onPreviewPoints?.(0);
         container.replaceChildren(el("div", { class: "ir-chart-empty" }, translate(w, "grid.noData")));
         return null;
     }
 
     const chartColumns = chartResultColumns(w);
     if (!chartColumns) {
+        onPreviewPoints?.(0);
         container.replaceChildren();
         return null;
     }
@@ -125,6 +129,7 @@ export function renderChartView(w, container, chartModule) {
         return formatValue(value, valueCol.type, decimal, valueFormat?.mask, w);
     });
 
+    onPreviewPoints?.(points.length);
     const heading = metricLabel(w, view);
 
     const description = translate(w, "chart.description", {
@@ -133,7 +138,7 @@ export function renderChartView(w, container, chartModule) {
         count: labels.length,
     });
     const canvas = el("canvas", { class: "ir-chart-canvas", role: "img", "aria-label": description });
-    const table = el("table", { class: "ir-table ir-chart-table" },
+    const table = !preview && el("table", { class: "ir-table ir-chart-table" },
         el("thead", {}, el("tr", {},
             el("th", { scope: "col" }, labelOf(w, labelCol.name)),
             el("th", { scope: "col", class: "ir-num" }, heading))),
@@ -144,16 +149,22 @@ export function renderChartView(w, container, chartModule) {
     container.replaceChildren(
         el("div", { class: "ir-chart-region" }, canvas),
         ...(reason === "limit" ? [el("p", { class: "ir-dialog-note" }, translate(w, "chart.gapLimit", { limit }))] : []),
-        el("details", { class: "ir-chart-data" },
+        ...(!preview ? [el("details", { class: "ir-chart-data" },
             el("summary", {}, translate(w, "chart.viewData")),
-            el("div", { class: "ir-tablewrap" }, table)));
+            el("div", { class: "ir-tablewrap" }, table))] : []));
 
     // Invariant: no 2d context (headless/print environments): the description and data table
     // still stand on their own; only the pixels are skipped.
     if (!canvas.getContext?.("2d")) return null;
+    if (preview) {
+        const bounds = canvas.parentElement.getBoundingClientRect();
+        canvas.width = Math.max(1, Math.round(bounds.width));
+        canvas.height = Math.max(1, Math.round(bounds.height));
+    }
 
     return chartModule.renderChart(canvas, {
         type: view.type,
+        preview,
         horizontal: view.orientation === "horizontal",
         labels,
         values,
