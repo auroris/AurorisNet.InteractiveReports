@@ -22,7 +22,8 @@ export async function executeReport(db, definition, requestedState, discoveredSc
     if (forDownload) delete document.range;
     const activeTable = document.activeTable || "base";
 
-    const base = boundBaseSql(definition.sql, resolveParameters(document, parameterSchema(definition, now), false, now));
+    const base = boundBaseSql(definition.sql, resolveParameters(document, parameterSchema(definition, now), false, now),
+        discoveredSchema.columns.map(column => column.name));
     const compiler = new ComposableCompiler(db, definition, discoveredSchema, base);
     const relation = await compiler.compileDocument(document);
 
@@ -424,7 +425,8 @@ export async function executeLov(db, definition, request, discoveredSchema, now 
         throw new Error(`LOV search cannot exceed ${MAX_LOV_SEARCH_LENGTH} characters.`);
     }
 
-    const base = boundBaseSql(definition.sql, resolveParameters(document, parameterSchema(definition, now), false, now));
+    const base = boundBaseSql(definition.sql, resolveParameters(document, parameterSchema(definition, now), false, now),
+        discoveredSchema.columns.map(column => column.name));
     const compiler = new ComposableCompiler(db, definition, discoveredSchema, base);
     const relation = await compiler.compileTable(activeTable, document);
 

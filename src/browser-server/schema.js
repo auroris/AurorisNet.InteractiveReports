@@ -153,7 +153,8 @@ export function discoverSchema(db, definition, now = new Date()) {
 
     validateParameterDefinition(definition, now);
     const parameters = parameterSchema(definition, now);
-    const base = boundBaseSql(definition.sql, resolveParameters({}, parameters, true, now));
+    const bindings = resolveParameters({}, parameters, true, now);
+    const base = boundBaseSql(definition.sql, bindings);
     const probeSql = `SELECT * FROM (${base.querySql}) AS ir_probe WHERE 1 = 0`;
     const probe = db.query(probeSql, base.bindings);
     const colNames = probe.columns;
@@ -166,7 +167,8 @@ export function discoverSchema(db, definition, now = new Date()) {
     let sampleRow = {};
     if (colNames.some((_, i) => !declaredTypes[i]?.type)) {
         try {
-            sampleRow = db.query(`SELECT * FROM (${base.querySql}) AS ir_sample LIMIT 1`, base.bindings).rows[0] ?? {};
+            const sample = boundBaseSql(definition.sql, bindings, colNames);
+            sampleRow = db.query(`SELECT * FROM (${sample.querySql}) AS ir_sample LIMIT 1`, sample.bindings).rows[0] ?? {};
         } catch {
             // Sample query failure is non-fatal
         }

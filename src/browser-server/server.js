@@ -160,7 +160,7 @@ export class InteractiveReportServer {
         const document = resolveReportState(definition.defaultState, state, definition.defaultPageSize);
         delete document.range;
         const schema = this.getSchema(definition.name, now);
-        const base = boundBaseSql(definition.sql, resolveParameters(document, schema, false, now));
+        const base = boundBaseSql(definition.sql, resolveParameters(document, schema, false, now), schema.columns.map(column => column.name));
         const compiler = new ComposableCompiler(this.db, definition, schema, base);
         await compiler.compileDocument(document);
         return document;

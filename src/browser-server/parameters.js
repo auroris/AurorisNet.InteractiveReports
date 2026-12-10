@@ -240,20 +240,72 @@ export function metadataSql(sql) {
     return sql.replace(sqlFragments, token => "@:$?".includes(token[0]) ? "NULL" : token);
 }
 
-/** Supplies SQLite's positional argument vector in code-span order. Named slots retain their spelling in column metadata. */
-export function boundBaseSql(sql, values) {
+/** Keeps SQLite's implicit names when an outer query reads columns from a nested SELECT. */
+function keepNestedColumnNames(sql, casts) {
+    const lexemes = new RegExp(sqlFragments.source + "|[A-Za-z_][\\w$]*|\\S", "g");
+    const tokens = [...sql.matchAll(lexemes)].filter(([s]) => !s.startsWith("--") && !s.startsWith("/*"));
+    const referenced = new Set();
+    for (const [i, [token]] of tokens.entries()) {
+        if ('"[`'.includes(token[0]) || (token[0] === "'" && tokens[i - 1]?.[0] === ".")) {
+            const quote = token.at(-1);
+            referenced.add(token.slice(1, -1).replaceAll(quote + quote, quote).toUpperCase());
+        }
+    }
+    const fields = [null];
+    for (let i = 0; i <= tokens.length; i++) {
+        const word = tokens[i]?.[0].toUpperCase() ?? "";
+        const level = fields.length - 1;
+        const start = fields[level];
+        if (start != null && (word === "" || /^[,);]$/.test(word)
+            || /^(FROM|WHERE|GROUP|HAVING|WINDOW|ORDER|LIMIT|UNION|INTERSECT|EXCEPT)$/.test(word))) {
+            const first = tokens[start], last = tokens[i - 1];
+            if (i === start + 1 && casts.has(first.index)) {
+                casts.set(first.index, `${casts.get(first.index)} AS "${first[0]}"`);
+            } else if (i > start && referenced.has(sql.slice(first.index, last.index + last[0].length).toUpperCase())) {
+                // A caller named SQLite's expression text itself. Preserve that expression
+                // verbatim; an explicit AS alias lets the decimal cast apply normally.
+                for (let j = start; j < i; j++) casts.delete(tokens[j].index);
+            }
+            fields[level] = word === "," ? i + 1 : null;
+        }
+        if (word === "(") fields.push(null);
+        else if (word === ")") fields.pop();
+        else if (word === "SELECT") {
+            fields[level] = /^(ALL|DISTINCT)$/i.test(tokens[i + 1]?.[0] ?? "") ? i + 2 : i + 1;
+        }
+    }
+}
+
+/** Binds the base SQL. Discovery supplies its original column names before any numeric casts. */
+export function boundBaseSql(sql, values, columns) {
     const bindings = [];
     const names = new Set();
-    const querySql = sql.replace(sqlFragments, token => {
+    const casts = new Map();
+    let querySql = sql.replace(sqlFragments, (token, offset) => {
         if (!"@:$?".includes(token[0])) return token;
         // The browser server has no provider for host context or numbered inputs.
         // A numbered placeholder must not refer to a positional slot in an outer expression.
         if (token[0] === "?" && token.length > 1) return "NULL";
+        const value = "@:".includes(token[0]) ? values.get(token.slice(1).toLowerCase()) ?? null : null;
         if (token === "?" || !names.has(token)) {
-            bindings.push("@:".includes(token[0]) ? values.get(token.slice(1).toLowerCase()) ?? null : null);
+            bindings.push(value);
             names.add(token);
+        }
+        // Exact integers bind as BigInt. sql.js would bind a fractional decimal that rounds
+        // to an Int32 double as INTEGER, changing division and SQLite's storage class.
+        if (columns && typeof value === "number" && value === (value | 0)) {
+            casts.set(offset, `CAST(${token} AS REAL)`);
         }
         return token;
     });
+    if (casts.size) {
+        keepNestedColumnNames(sql, casts);
+        querySql = sql.replace(sqlFragments, (token, offset) => casts.get(offset) ?? (/^\?\d+$/.test(token) ? "NULL" : token));
+        let source = "ir_bound";
+        const authored = sql.toLowerCase();
+        while (authored.includes(source)) source += "_";
+        const labels = columns.map(name => '"' + name.replace(/"/g, '""') + '"');
+        querySql = `WITH ${source}(${labels.join(", ")}) AS (${querySql}) SELECT * FROM ${source}`;
+    }
     return { querySql, bindings };
 }

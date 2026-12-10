@@ -280,6 +280,42 @@ test("decimal SQL binds round to even at the final supported digit and retain th
     }
 });
 
+test("decimal binds retain REAL division, authored column names and exact parameter digits", async t => {
+    const { server, db } = await setup(t);
+    db.exec("CREATE TABLE ir_bound (divisor INTEGER); INSERT INTO ir_bound VALUES (2)");
+    const sql = `SELECT @n, typeof(@n), @n / divisor, q.v AS "quoted""alias", :other AS extra
+        FROM ir_bound CROSS JOIN (SELECT :N AS v) AS q`;
+    server.registerReport({ name: "r", sql, parameters: { n: number, other: text } });
+    const columns = ["@n", "typeof(@n)", "@n / divisor", 'quoted"alias', "extra"];
+    assert.deepEqual(server.getSchema("r").columns.map(c => c.name), columns);
+    for (const [wire, kind, value, quotient] of [
+        ["1.00000000000000001", "real", 1, 0.5], ["-1.00000000000000001", "real", -1, -0.5],
+        ["1", "integer", 1, 0], ["1.25", "real", 1.25, 0.625],
+    ]) {
+        const body = '{"parameters":{"n":' + wire + ',"other":"retained"}}';
+        const response = await request(server, "reports/r/query", body);
+        const result = await response.text();
+        assert.equal(response.status, 200, result);
+        assert.ok(result.includes('"parameters":{"n":' + wire + ','));
+        assert.deepEqual(JSON.parse(result).rows, [{
+            "@n": value, "typeof(@n)": kind, "@n / divisor": quotient, 'quoted"alias': value, extra: "retained",
+        }]);
+        const csv = await request(server, "download/r/csv", body);
+        assert.ok((await csv.text()).includes([value, kind, quotient, value, "retained"].join(",")));
+    }
+});
+
+test("decimal casts preserve nested parameter columns and quoted generated expression names", async t => {
+    const { server } = await setup(t);
+    server.registerReport({ name: "nested", parameters: { n: number }, sql: `
+        SELECT s."@n" / 2 AS bare, typeof(s."@n") AS storage, s.ratio AS aliased, s.[@n / 2] AS generated
+        FROM (SELECT DISTINCT 0 AS first, /* bare parameter */ @n, @n / 2 AS ratio, @n / 2) AS s` });
+    const response = await request(server, "reports/nested/query", '{"parameters":{"n":1.00000000000000001}}');
+    const result = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(result));
+    assert.deepEqual(result.rows, [{ bare: 0.5, storage: "real", aliased: 0.5, generated: 0 }]);
+});
+
 test("required parameters returning no sample rows preserve aliased column types for charts and calendars", async t => {
     const { server, db } = await setup(t);
     db.exec(`CREATE TABLE tickets (owner TEXT, effort INTEGER, opened DATE, done BOOLEAN);
