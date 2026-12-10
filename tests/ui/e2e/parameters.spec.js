@@ -103,6 +103,7 @@ test("decimal digits survive hydration, editing, document copies, saving and CSV
     }));
     const amount = page.getByRole("spinbutton", { name: "Amount" });
     await expect(amount).toHaveValue("9007199254740993");
+    await expect(report.getByRole("cell", { name: "Exact integer", exact: true })).toBeVisible();
 
     const exact = "9007199254740993.125";
     const wire = '"amount":' + exact;

@@ -32,7 +32,7 @@ export default defineConfig({
             InteractiveReportTest__SavedReportsPath: savedReportsPath,
             InteractiveReport__SavedReports__Connection: "PlaywrightSavedReports",
             InteractiveReport__Reports__decimalTest__connection: "SampleDb",
-            InteractiveReport__Reports__decimalTest__sql: "SELECT ORDER_ID FROM ORDERS WHERE @amount > 0 AND ORDER_ID = 1",
+            InteractiveReport__Reports__decimalTest__sql: "SELECT ORDER_ID, CASE WHEN @amount = 9007199254740993 THEN 'Exact integer' ELSE 'Other amount' END AS MATCH_RESULT FROM ORDERS WHERE ORDER_ID = 1",
             InteractiveReport__Reports__decimalTest__parameters__amount__type: "number",
             InteractiveReport__Reports__decimalTest__parameters__amount__label: "Amount",
             InteractiveReport__Reports__decimalTest__parameters__amount__default: "9007199254740993",
