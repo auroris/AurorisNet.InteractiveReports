@@ -107,6 +107,12 @@ const semanticTableSignature = table => {
  */
 export function invalidateChangedSchemas(before, after) {
     const next = after?.tables ?? {};
+    // Pivot columns can change when the definition's input rows or their cutoff change.
+    if (before?.asOf !== after?.asOf
+        || JSON.stringify(stableValue(before?.parameters)) !== JSON.stringify(stableValue(after?.parameters))) {
+        for (const table of Object.values(next)) if (table) table.schema = null;
+        return after;
+    }
     const changed = new Set();
     const retainedIds = new Set(Object.keys(next).map(id => id.toLowerCase()));
     for (const id of Object.keys(before?.tables ?? {}))

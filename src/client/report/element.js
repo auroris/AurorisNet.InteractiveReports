@@ -28,6 +28,7 @@ import { renderGrid } from "./render/grid.js";
 import { canRenderChart, renderChartView } from "./render/chart-view.js";
 import { renderKpiView } from "./render/kpi-view.js";
 import { renderPager } from "./render/pager.js";
+import { renderParameters } from "./render/parameters.js";
 import { calendarRange, renderCalendar } from "./calendar/view.js";
 import { openViewDialog } from "./dialogs/view.js";
 import { retrieveExport } from "./export.js";
@@ -331,6 +332,8 @@ class ReportController {
      */
     clearReportView() {
         this.els.search.value = "";
+        unmountWithin(this, this.els.parameters);
+        this.els.parameters.hidden = true;
         unmountWithin(this, this.els.chartWrap);
         this._calendarUnmount?.();
         this._calendarUnmount = null;
@@ -435,14 +438,31 @@ class ReportController {
                     return api(this.definitionUrl("default"));
                 }
             };
-            const [loaded, schema] = await Promise.all([
-                loadRequested(),
-                api(this.definitionUrl("schema")),
+            const loadSchema = async () => {
+                const schema = await api(this.definitionUrl("schema"));
+                if (seq !== this._seq || !this.isCurrentStateTransition(revision)) return;
+                this.schema = schema;
+                validateEditProjection(this);
+                if (schema.parameters?.length) {
+                    // Required inputs may prevent hydration. Keep the requested view ready for Apply.
+                    this.doc = this.normalize(requestedSaved ? null : initial);
+                    if (size != null && !requestedSaved) this.doc.page.size = size;
+                    renderParameters(this, this.els.parameters);
+                    this.refreshEmbedding();
+                }
+            };
+            const [outcome] = await Promise.all([
+                loadRequested().then(loaded => ({ loaded }), error => ({ error })),
+                loadSchema(),
                 loadSavedList(this),
             ]);
             if (seq !== this._seq) return false;
-            this.schema = schema;
-            validateEditProjection(this);
+            if (outcome.error || !this.isCurrentStateTransition(revision)) {
+                refreshSavedSelect(this);
+                if (outcome.error) throw outcome.error;
+                return false;
+            }
+            const { loaded } = outcome;
             this.currentSaved = loaded.summary;
             applyFeatureChrome(this);
             await this.acceptLoadedResult(loaded.result, { source: "initial", requestId, revision });
@@ -451,7 +471,8 @@ class ReportController {
             if (requestedUnavailable) this.notify(this.t("saved.unavailable"), "warn");
             return seq === this._seq && this.lastResult !== null;
         } catch (err) {
-            if (!quiet && err.name !== "AbortError" && seq === this._seq) this.showError(err);
+            if (!quiet && err.name !== "AbortError" && seq === this._seq && this.isCurrentStateTransition(revision))
+                this.showError(err);
             return false;
         } finally {
             finishBusy();
@@ -872,6 +893,7 @@ class ReportController {
         this.lastResult = result;
         this.commitLastGood(accepted, revision);
         this.clearError();
+        if (this.schema.parameters?.length) renderParameters(this, this.els.parameters);
         renderChips(this, this.els.chips);
         this.renderView();
         renderPager(this, this.els.pager);
@@ -992,6 +1014,14 @@ class ReportController {
             if (this.isCurrentStateTransition(transition)) this.restoreLastGood(prev);
             throw err;
         }
+    }
+
+    /** Applies the bar's validated values and requests a fresh cutoff for the report. */
+    applyParameters(values) {
+        return this.applyOrBanner(doc => {
+            doc.parameters = values;
+            delete doc.asOf;
+        });
     }
 
     /**

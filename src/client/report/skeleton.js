@@ -34,6 +34,7 @@ export function buildSkeleton(w) {
 
     mount(w, w._mount, h(Fragment, {},
         h("h2", { ref: ref("heading"), class: "ir-heading", part: "heading", hidden: true }),
+        h("div", { ref: ref("parameters"), hidden: true }),
         h("div", { class: "ir-toolbar", part: "toolbar" },
             h(SearchForm, { w, searchRef: ref("search"), formRef: ref("searchWrap") }),
             h("div", { ref: ref("views"), class: styles.views, role: "group", "aria-label": w.t("toolbar.view") },
