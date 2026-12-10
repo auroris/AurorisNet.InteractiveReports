@@ -127,6 +127,19 @@ test("row lists start empty with a blank control, cap added rows, retain focus a
     assert.equal(slot.querySelector("input").value, "");
 });
 
+test("row lists preserve every initial row and allow additions with an unlimited cap", async t => {
+    const { w, slot, render } = fixture(t);
+    for (const max of [0, null]) {
+        let values;
+        render(h(RowList, { key: String(max), w, initial: ["first", "second"], max,
+            renderRow: item => h("input", { value: item ?? "" }), onChange: next => { values = next; } }));
+        assert.deepEqual(values, ["first", "second"]);
+        slot.querySelector(".ir-add-row").click();
+        await Promise.resolve();
+        assert.equal(slot.querySelectorAll("input").length, 3);
+    }
+});
+
 test("function select preserves eligible choices and falls back on terminal column type changes", t => {
     const { w, slot, render } = fixture(t);
     const values = [];
@@ -175,6 +188,24 @@ test("aggregate rows emit eligible function and column pairs in order and omit u
     slot.querySelector('[aria-label="Remove row"]').click();
     await Promise.resolve();
     assert.deepEqual(values, [{ col: "GROUP NAME", fn: "count" }]);
+});
+
+test("aggregate rows omit stale columns until the reader selects an available option", async t => {
+    const { w, slot, render } = fixture(t);
+    w.schema.capabilities.aggregateFunctions.other = ["count"];
+    let values;
+    const initial = ["GONE", "qty", "QTY"].map(col => ({ col, fn: "count" }));
+    render(h(AggregateRows, { w, initial, onChange: next => { values = next; } }));
+    assert.deepEqual(values, [{ col: "QTY", fn: "count" }]);
+    const [first, second] = slot.querySelectorAll(".ir-dlgrow");
+    for (const row of [first, second]) {
+        const [fn, col] = row.querySelectorAll("select");
+        assert.equal(fn.options.length, 0);
+        assert.equal(col.value, "");
+    }
+    change(first.querySelectorAll("select")[1], "GROUP NAME");
+    await Promise.resolve();
+    assert.deepEqual(values, [{ col: "GROUP NAME", fn: "count" }, { col: "QTY", fn: "count" }]);
 });
 
 test("expressions preserve selections, keyboard activation, required messages and value-picker focus", t => {

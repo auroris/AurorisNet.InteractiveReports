@@ -52,7 +52,8 @@ export function ColorPick({ w, label, value, fallback, onChange }) {
 /** Edits a repeatable set of rows and emits only their populated values in display order. */
 export function RowList({ w, initial = [], renderRow, readRow = value => value, onChange, addLabel = w.t("common.add"), max }) {
     const nextId = useRef(0);
-    const [rows, setRows] = useState(() => (initial.length ? initial.slice(0, max) : [null])
+    const [rows, setRows] = useState(() => (initial.length ? initial : [null])
+        .filter((_, index) => !max || index < max)
         .map(value => ({ id: nextId.current++, value })));
     const draft = useRef(rows);
     const publish = items => onChange(items.map(row => readRow(row.value)).filter(value => value != null));
@@ -92,7 +93,8 @@ export function FunctionSelect({ w, col, columns, value = "", onChange }) {
 /** Edits the aggregate function/column pairs shared by grid and grouped views. */
 export function AggregateRows({ w, initial, columns, onChange, addLabel = w.t("common.value") }) {
     const options = colOptions(w, { columns }).map(option => ({ name: option.value, label: option.label }));
-    return h(RowList, { w, initial: initial ?? [], addLabel, onChange,
+    const initialRows = (initial ?? []).map(item => options.some(option => option.name === item?.col) ? item : null);
+    return h(RowList, { w, initial: initialRows, addLabel, onChange,
         readRow: item => item?.col && item.fn ? item : null,
         renderRow: (item, change) => {
             const col = item?.col ?? "", fn = item?.fn ?? "";
