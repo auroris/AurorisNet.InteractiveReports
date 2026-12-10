@@ -21,7 +21,7 @@ const browser = await chromium.launch();
 // Starting width only: fitToolbar() widens the window until the toolbar sits on one row.
 const page = await browser.newPage({
     viewport: { width: Number(process.env.IR_DOCS_WIDTH ?? 1000), height: 760 },
-    deviceScaleFactor: 2,
+    deviceScaleFactor: 2, locale: "en-US", timezoneId: "UTC",
 });
 
 /** Waits until the packaged report has rendered at least one data row. */
@@ -216,7 +216,7 @@ await page.evaluate(async () => {
     const doc = report.getReportDocument();
     doc.tables.chart = {
         from: doc.activeTable, schema: null,
-        composables: [{ kind: "chart", type: "bar", label: "REGION", values: [{ id: "ir1", col: "AMOUNT", fn: "sum" }], sort: { by: "value", dir: "desc" }, orientation: "vertical" }],
+        composables: [{ kind: "chart", type: "bar", label: "REGION", values: [{ id: "ir4", col: "AMOUNT", fn: "sum" }], sort: { by: "value", dir: "desc" }, orientation: "vertical" }],
     };
     doc.activeTable = "chart";
     await report.submitReportDocument(doc);
@@ -227,5 +227,81 @@ await page.waitForFunction(() => {
 }, null, { timeout: 30_000 });
 await page.waitForTimeout(600);
 await shoot("chart-view.png");
+
+// The visualization examples share the same seeded orders and a fixed civil date.
+await page.setViewportSize({ width: 1080, height: 900 });
+await page.emulateMedia({ reducedMotion: "reduce" });
+await page.clock.setFixedTime(new Date("2026-02-17T12:00:00Z"));
+
+const report = page.locator("interactive-report");
+const chart = report.locator('[part~="chart-container"]');
+const calendar = report.getByRole("region", { name: "Calendar", exact: true });
+const imagePath = name => path.join(outDir, name + ".png");
+
+/** Submits a local view to the packaged Orders report without changing its saved definition. */
+async function showView(composables, computed = []) {
+    await page.evaluate(async ({ composables, computed }) => {
+        const report = document.querySelector("interactive-report");
+        await report.submitReportDocument({
+            activeTable: "visualization",
+            tables: {
+                orders: { from: "definition", composables: computed.length ? [{ kind: "compute", computed }] : [] },
+                visualization: { from: "orders", composables },
+            },
+        });
+    }, { composables, computed });
+}
+
+await showView([
+    { kind: "chart", type: "bar", orientation: "vertical", label: "STATUS", series: "REGION",
+        values: [{ id: "ir2", fn: "count" }], labelAxisTitle: "Order status", valueAxisTitle: "Orders" },
+    { kind: "labels", labels: { ir2: "Orders" } },
+], [{ id: "ir1", label: "Order date", expr: "TO_DATE(ORDER_DATE)" }]);
+await chart.getByRole("img", { name: /16 data points/ }).waitFor();
+await chart.screenshot({ path: imagePath("chart-series") });
+
+await report.getByRole("button", { name: "Chart", exact: true }).click();
+const builder = report.getByRole("dialog", { name: "Visualize" });
+await builder.getByRole("img", { name: /16 data points/ }).waitFor();
+await builder.getByRole("status").filter({ hasText: "16 points" }).waitFor();
+await builder.screenshot({ path: imagePath("visualize-builder") });
+await builder.getByRole("button", { name: "Cancel" }).click();
+
+await showView([
+    { kind: "chart", type: "kpi", values: [
+        { id: "ir1", fn: "count" }, { id: "ir2", col: "AMOUNT", fn: "sum" }, { id: "ir3", col: "AMOUNT", fn: "avg" },
+    ] },
+    { kind: "labels", labels: { ir1: "Orders", ir2: "Total order value", ir3: "Average order value" } },
+    { kind: "formats", formats: { ir2: { mask: "$#,##0.00" }, ir3: { mask: "$#,##0.00" } } },
+]);
+await chart.getByText("Average order value").waitFor();
+await chart.screenshot({ path: imagePath("kpi-tiles") });
+
+// Illustrative handling windows use the seeded order dates; pending orders span two calendar days.
+const windowStart = "CASE WHEN REGION = 'NORTH' THEN ' 09:00' WHEN REGION = 'SOUTH' THEN ' 10:00' WHEN REGION = 'EAST' THEN ' 13:00' ELSE ' 14:00' END";
+const windowEnd = "CASE WHEN REGION = 'NORTH' THEN ' 11:00' WHEN REGION = 'SOUTH' THEN ' 12:00' WHEN REGION = 'EAST' THEN ' 15:00' ELSE ' 16:00' END";
+await showView([
+    { kind: "calendar", start: "ir1", end: "ir2", title: "CUSTOMER", category: "STATUS", layout: "month", weekStart: "sunday" },
+], [
+    { id: "ir1", label: "Handling start", expr: `CASE WHEN STATUS = 'PENDING' THEN TO_DATE(ORDER_DATE) ELSE TO_DATE(ORDER_DATE || (${windowStart})) END` },
+    { id: "ir2", label: "Handling end", expr: `CASE WHEN STATUS = 'PENDING' THEN TO_DATE(ORDER_DATE) + 1 ELSE TO_DATE(ORDER_DATE || (${windowEnd})) END` },
+]);
+await calendar.getByRole("grid", { name: "February 2026" }).waitFor();
+await calendar.locator('[data-day="2026-02-17"] [data-entry]').first().waitFor();
+await calendar.screenshot({ path: imagePath("calendar-month") });
+
+await calendar.getByRole("button", { name: "Week", exact: true }).click();
+await calendar.getByRole("grid", { name: /February 15.*February 21/ }).waitFor();
+await calendar.locator('[data-day="2026-02-17"] [data-entry]').first().waitFor();
+await calendar.screenshot({ path: imagePath("calendar-week") });
+
+await calendar.getByRole("button", { name: "List", exact: true }).click();
+await calendar.getByRole("heading", { name: "Sunday, February 1, 2026" }).waitFor();
+await calendar.locator('[data-day="2026-02-01"] [data-entry]').first().waitFor();
+const list = await calendar.boundingBox();
+const lastDay = await calendar.locator('[data-day="2026-02-07"]').boundingBox();
+await page.screenshot({ path: imagePath("calendar-list"), clip: {
+    x: list.x, y: list.y, width: list.width, height: lastDay.y + lastDay.height - list.y,
+} });
 
 await browser.close();
