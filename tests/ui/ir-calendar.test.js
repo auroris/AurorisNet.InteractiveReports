@@ -104,7 +104,7 @@ test("a rejected saved calendar range restores the previous grid and selection",
         const root = report.shadowRoot;
         await until(() => root.querySelector(".ir-table tbody tr"));
         const original = report.getReportDocument();
-        const saved = root.querySelector(".ir-saved-select") ?? root.querySelector("select");
+        const saved = root.querySelector("[part~=toolbar] select") ?? root.querySelector("select");
         rejectRange = true;
         saved.value = "2";
         saved.dispatchEvent(new window.Event("change", { bubbles: true }));

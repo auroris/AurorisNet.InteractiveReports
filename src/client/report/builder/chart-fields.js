@@ -1,9 +1,8 @@
 import { h } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { formatDate } from "../../core/localization.js";
-import { Field, ColumnSelect, FieldGroup } from "../components/fields.js";
+import { dirOptions, Field, ColumnSelect, FieldGroup } from "../components/fields.js";
 import { chartFnsFor } from "../schema.js";
-import { dirOptions } from "../dialogs/parts.js";
 import { fnLabel } from "../render/format.js";
 import { sameColumn } from "../state.js";
 import { isPie } from "./draft.js";

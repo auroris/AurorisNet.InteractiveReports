@@ -146,10 +146,10 @@ test("the create button joins the toolbar after Actions and dispatches ir-create
     assert.equal(create.tagName, "A");
     assert.equal(create.getAttribute("href"), "/rows/new");
     assert.equal(create.textContent.trim(), "New row");
-    assert.equal(create.closest(".ir-create").hidden, false);
+    assert.equal(create.parentElement.hidden, false);
     const order = [...toolbar.children];
     assert.equal(
-        order.indexOf(create.closest(".ir-create")) - order.indexOf(toolbar.querySelector(".ir-actionsbtn")), 1,
+        order.indexOf(create.parentElement) - order.indexOf(toolbar.querySelector("[part~=toolbar] > button[aria-haspopup=menu]")), 1,
         "the create control immediately follows Actions");
 
     create.click();
@@ -207,7 +207,7 @@ test("restricted columns lose sort, filter, and break entries but gain the help 
 test("sort and break pickers omit restricted columns while filters omit theirs", async () => {
     const report = await mount();
 
-    report.shadowRoot.querySelector(".ir-actionsbtn").click();
+    report.shadowRoot.querySelector("[part~=toolbar] > button[aria-haspopup=menu]").click();
     [...report.shadowRoot.querySelectorAll(".ir-popup .ir-menu-item")]
         .find(item => item.textContent.includes("Sort…")).click();
     await settle(() => report.shadowRoot.querySelector(".ir-dialog select"));
@@ -217,7 +217,7 @@ test("sort and break pickers omit restricted columns while filters omit theirs",
     assert.equal(sortOptions.includes("NOTES"), false, "the sort picker omits the restricted column");
     report.shadowRoot.querySelector(".ir-dialog .ir-btn-cancel, .ir-dialog [aria-label='Close']")?.click();
 
-    report.shadowRoot.querySelector(".ir-actionsbtn").click();
+    report.shadowRoot.querySelector("[part~=toolbar] > button[aria-haspopup=menu]").click();
     [...report.shadowRoot.querySelectorAll(".ir-popup .ir-menu-item")]
         .find(item => item.textContent.includes("Filter…")).click();
     await settle(() => report.shadowRoot.querySelector(".ir-dialog .ir-token-group"));

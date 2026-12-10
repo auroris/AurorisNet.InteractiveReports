@@ -70,7 +70,8 @@ test("ir.css component elements use theme variables instead of hardcoded light c
 
     // Form inputs
     assert.match(irCss, /\.ir-input,\s*\.ir-select,\s*\.ir-textarea\s*\{[^}]*border:\s*1px solid var\(--ir-control-border\);/);
-    assert.match(irCss, /\.ir-search-input\s*\{[^}]*border:\s*1px solid var\(--ir-control-border\);/);
+    const toolbarCss = fs.readFileSync(path.resolve("src/client/report/toolbar.module.css"), "utf8");
+    assert.match(toolbarCss, /\.searchInput\s*\{[^}]*border:\s*1px solid var\(--ir-control-border\);/);
 
     // Banners
     assert.match(irCss, /\.ir-banner-error\s*\{[^}]*background:\s*var\(--ir-banner-error-bg\);/);

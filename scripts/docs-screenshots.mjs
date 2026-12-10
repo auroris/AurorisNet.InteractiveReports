@@ -93,7 +93,7 @@ async function fitToolbar() {
     for (let width = page.viewportSize().width; width <= 1800; width += 150) {
         await page.setViewportSize({ width, height: page.viewportSize().height });
         const oneRow = await page.evaluate(() => {
-            const toolbar = document.querySelector("interactive-report").shadowRoot.querySelector(".ir-toolbar");
+            const toolbar = document.querySelector("interactive-report").shadowRoot.querySelector("[part~=toolbar]");
             // Compare row centres: the flex spacer has no height, so its top is meaningless.
             const centres = [...toolbar.children]
                 .filter(node => !node.hidden && !node.classList.contains("ir-spacer"))
@@ -114,17 +114,17 @@ const open = async (report, ready = waitForRows) => {
 // 1. Toolbar with every control visible.
 await open("orders");
 const toolbarBox = await label([
-    { selector: ".ir-search-scope" },
-    { selector: ".ir-search-input" },
-    { selector: ".ir-go" },
-    { selector: ".ir-viewbtns" },
-    { selector: ".ir-actionsbtn" },
-    { selector: ".ir-saved" },
-    { selector: ".ir-helpbtn" },
+    { selector: "[role=search] button[aria-haspopup=menu]" },
+    { selector: "input[type=search]" },
+    { selector: "[role=search] button[type=submit]" },
+    { selector: "[part~=toolbar] [role=group]" },
+    { selector: "[part~=toolbar] > button[aria-haspopup=menu]" },
+    { selector: "[part~=toolbar] label" },
+    { selector: "[part~=toolbar] > button[aria-label]" },
 ]);
 {
     const toolbar = await page.evaluate(() => {
-        const rect = document.querySelector("interactive-report").shadowRoot.querySelector(".ir-toolbar").getBoundingClientRect();
+        const rect = document.querySelector("interactive-report").shadowRoot.querySelector("[part~=toolbar]").getBoundingClientRect();
         return { top: rect.top, bottom: rect.bottom };
     });
     // Stop at the toolbar's bottom border so the chip strip beneath does not peek in.
@@ -132,7 +132,7 @@ const toolbarBox = await label([
 }
 
 // 2. Actions menu, opened.
-await page.locator("interactive-report .ir-actionsbtn").click();
+await page.locator("interactive-report [part~=toolbar] > button[aria-haspopup=menu]").click();
 await page.locator("interactive-report .ir-popup").waitFor();
 {
     const menu = await page.evaluate(() => {
@@ -140,7 +140,7 @@ await page.locator("interactive-report .ir-popup").waitFor();
         return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
     });
     const toolbar = await page.evaluate(() => {
-        const rect = document.querySelector("interactive-report").shadowRoot.querySelector(".ir-toolbar").getBoundingClientRect();
+        const rect = document.querySelector("interactive-report").shadowRoot.querySelector("[part~=toolbar]").getBoundingClientRect();
         return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
     });
     await shoot("actions-menu.png", {
@@ -183,7 +183,7 @@ await page.evaluate(async () => {
 });
 await waitForRows();
 const anatomy = await label([
-    { selector: ".ir-toolbar" },
+    { selector: "[part~=toolbar]" },
     { selector: ".ir-chips" },
     { selector: ".ir-table thead" },
     { selector: ".ir-break-header" },

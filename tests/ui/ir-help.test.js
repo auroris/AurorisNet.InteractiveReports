@@ -97,10 +97,10 @@ const helpRequests = () => requests.filter(r => /\/help\.[A-Za-z-]+\.html$/.test
 test("the Help button survives an empty feature list and opens the packaged guide", async () => {
     requests.length = 0;
     const report = await mount();
-    const button = report.shadowRoot.querySelector(".ir-helpbtn");
+    const button = report.shadowRoot.querySelector("[part~=toolbar] > button[aria-label]");
     assert.equal(button.hidden, false, "help is not a report feature");
     assert.equal(button.getAttribute("aria-label"), "Help");
-    assert.equal(report.shadowRoot.querySelector(".ir-actionsbtn").hidden, true, "control: the empty whitelist hid Actions");
+    assert.equal(report.shadowRoot.querySelector("[part~=toolbar] > button[aria-haspopup=menu]").hidden, true, "control: the empty whitelist hid Actions");
 
     button.click();
     const dialog = report.shadowRoot.querySelector(".ir-dialog.ir-help-window");
@@ -129,7 +129,7 @@ test("the Help button survives an empty feature list and opens the packaged guid
 test("the guide follows the widget locale", async () => {
     requests.length = 0;
     const report = await mount("fr-CA");
-    report.shadowRoot.querySelector(".ir-helpbtn").click();
+    report.shadowRoot.querySelector("[part~=toolbar] > button[aria-label]").click();
     const dialog = report.shadowRoot.querySelector(".ir-help-window");
     assert.equal(dialog.querySelector(".ir-dialog-title-text").textContent, "Aide");
     await settle(() => dialog.querySelector(".ir-help"));

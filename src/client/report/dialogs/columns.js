@@ -7,12 +7,11 @@ import { createRef, h } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { columnDialogs as styles } from "../../.generated/styles.js";
 import { mount } from "../../core/preact-mount.js";
-import { ColorPick, ColumnSelect, Field } from "../components/fields.js";
+import { pickerColumns, ColorPick, ColumnSelect, Field } from "../components/fields.js";
 import { openDialog } from "../../core/dialog.js";
 import { featureEnabled, typeOf } from "../schema.js";
 import { structuralTableColumns, tableContext, visibleTableColumnNames } from "../table.js";
 import { lookupValue, sameColumn, setMapEntry } from "../state.js";
-import { colOptions } from "./parts.js";
 import { MAX_MASK_LENGTH, maskIsValid, masksFor } from "../render/format.js";
 import { formatForColumn, renderColumnValue } from "../render/column-renderers.js";
 import { columnClasses } from "../classes.js";
@@ -115,7 +114,7 @@ export function columnSettingsDialog(w, initialCol) {
     const formatsOf = d => ctx.node(d, "formats")?.formats ?? {};
     const staged = new Map();
 
-    const options = colOptions(w, { columns: universe }).map(({ value, label }) => ({ name: value, label }));
+    const options = pickerColumns(w, universe);
 
     // Saved documents may key formats or source columns under different casing than the live
     // schema; resolve everything to canonical names so the staged edits and the final write

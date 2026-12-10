@@ -11,12 +11,12 @@ import { openDialog } from "../../core/dialog.js";
 import { tableContext } from "../table.js";
 import {
     composableLocations,
+    expressionIdentifier,
     nextFreeId,
     nextSyntheticColumnId,
     normalizedHighlightRules,
 } from "../state.js";
-import { ColorPick, ColumnSelect, ExpressionEditor, Field } from "../components/fields.js";
-import { colOptions, expressionColumnToken } from "./parts.js";
+import { pickerColumns, ColorPick, ColumnSelect, ExpressionEditor, Field } from "../components/fields.js";
 import { lovDialog, valueFilterExpression } from "../lov.js";
 
 /**
@@ -39,9 +39,6 @@ const kindOf = composable => String(composable?.kind ?? "").trim().toLowerCase()
 const ownedHighlights = doc => composableLocations(doc)
     .filter(location => location.owned && kindOf(location.composable) === "highlight")
     .flatMap(location => location.composable?.highlights ?? []);
-
-/** Builds named choices with the existing display marker for computed columns. */
-const pickerColumns = (w, columns) => colOptions(w, { columns }).map(({ value: name, label }) => ({ name, label }));
 
 /** The expression palette and, for a predicate, its current-table value picker. */
 function RuleExpression({ w, editor, initial = "", columns, initialColumn, placeholder, result }) {
@@ -79,7 +76,7 @@ export function filterDialog(w, { editIndex, col } = {}) {
         title: w.t(editIndex !== undefined ? "filter.editTitle" : "filter.addTitle"),
         width: "30rem",
         build: body => mount(w, body, h(RuleExpression, { w, editor, columns, initialColumn, result: "predicate",
-            initial: existing?.expr ?? (col ? `${expressionColumnToken(col)} = ` : ""),
+            initial: existing?.expr ?? (col ? `${expressionIdentifier(col)} = ` : ""),
             placeholder: w.t("expression.filterPlaceholder") })),
         onApply: () => {
             const rule = { expr: editor.current.read(), enabled: existing?.enabled ?? true };

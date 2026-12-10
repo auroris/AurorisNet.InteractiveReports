@@ -207,7 +207,7 @@ test("the report is style-isolated and uses its explicit API base", async () => 
         requests.some(r => r.url === "/custom-report-api/orders/default" && r.method === "GET"),
         `expected a hydrated default request; received ${JSON.stringify(requests)}`);
 
-    report.shadowRoot.querySelector(".ir-actionsbtn").click();
+    report.shadowRoot.querySelector("[part~=toolbar] > button[aria-haspopup=menu]").click();
     const menu = report.shadowRoot.querySelector(".ir-popup");
     assert.ok(menu, "menus should remain in the component shadow root");
     assert.equal(menu.getAttribute("part"), "menu");
@@ -319,11 +319,11 @@ test("the report chrome and dialogs follow the host language", async () => {
     for (let attempt = 0; attempt < 40 && !report.shadowRoot.querySelector("tbody tr"); attempt++)
         await new Promise(resolve => setTimeout(resolve, 5));
 
-    assert.equal(report.shadowRoot.querySelector(".ir-search-input").placeholder, "Rechercher");
-    assert.match(report.shadowRoot.querySelector(".ir-saved-label").textContent, /Rapport enregistré/);
-    assert.match(report.shadowRoot.querySelector(".ir-actionsbtn").textContent, /Actions/);
+    assert.equal(report.shadowRoot.querySelector("input[type=search]").placeholder, "Rechercher");
+    assert.match(report.shadowRoot.querySelector("[part~=toolbar] label > span").textContent, /Rapport enregistré/);
+    assert.match(report.shadowRoot.querySelector("[part~=toolbar] > button[aria-haspopup=menu]").textContent, /Actions/);
 
-    report.shadowRoot.querySelector(".ir-actionsbtn").click();
+    report.shadowRoot.querySelector("[part~=toolbar] > button[aria-haspopup=menu]").click();
     const columns = [...report.shadowRoot.querySelectorAll(".ir-popup .ir-menu-item")]
         .find(item => item.textContent.includes("Colonnes"));
     assert.ok(columns, "the French Actions menu contains the columns command");
@@ -404,7 +404,7 @@ test("saved-report loads its hydrated result directly", async () => {
     for (let attempt = 0; attempt < 20 && !report.shadowRoot.querySelector("tbody tr"); attempt++)
         await new Promise(resolve => setTimeout(resolve, 1));
 
-    assert.equal(report.shadowRoot.querySelector(".ir-saved-select").value, "21");
+    assert.equal(report.shadowRoot.querySelector("[part~=toolbar] select").value, "21");
     assert.ok(requests.some(r => r.url === "/custom-report-api/orders/21"));
     const queries = requests.filter(r => r.url === "/custom-report-api/orders/query");
     assert.equal(queries.length, 0, "the requested saved report is already hydrated");
@@ -436,7 +436,7 @@ test("a saved-report attribute naming a missing document falls back to the defau
         "the requested document is tried first");
     assert.equal(requests.some(r => r.url === "/custom-report-api/orders/default"), true,
         "the default document is loaded in its place");
-    assert.equal(report.shadowRoot.querySelector(".ir-saved-select").value, "1");
+    assert.equal(report.shadowRoot.querySelector("[part~=toolbar] select").value, "1");
     assert.match(report.shadowRoot.textContent, /no longer available/,
         "the user learns why the requested document is not shown");
 
@@ -462,7 +462,7 @@ test("the flagged default report represents the schema Default", async () => {
     for (let attempt = 0; attempt < 20 && !report.shadowRoot.querySelector("tbody tr"); attempt++)
         await new Promise(resolve => setTimeout(resolve, 1));
 
-    const select = report.shadowRoot.querySelector(".ir-saved-select");
+    const select = report.shadowRoot.querySelector("[part~=toolbar] select");
     assert.equal(select.value, "1");
     assert.equal(select.options[0].text, "Default");
     assert.equal(select.options[0].value, "1");
@@ -496,7 +496,7 @@ test("a read-only saved report never offers Save or Delete, even to an administr
     for (let attempt = 0; attempt < 40 && !report.shadowRoot.querySelector("tbody tr"); attempt++)
         await new Promise(resolve => setTimeout(resolve, 5));
 
-    report.shadowRoot.querySelector(".ir-actionsbtn").click();
+    report.shadowRoot.querySelector("[part~=toolbar] > button[aria-haspopup=menu]").click();
     // Saved-report commands live in the Report submenu.
     [...report.shadowRoot.querySelectorAll(".ir-popup .ir-menu-item")]
         .find(item => item.querySelector(".ir-menu-label").textContent === "Report")

@@ -166,7 +166,7 @@ async function mount() {
     return report;
 }
 
-const savedSelect = report => report.shadowRoot.querySelector(".ir-saved-select");
+const savedSelect = report => report.shadowRoot.querySelector("[part~=toolbar] select");
 
 const selectSaved = (report, id) => {
     const select = savedSelect(report);
@@ -177,7 +177,7 @@ const selectSaved = (report, id) => {
 // Walks a path of entry labels: the first is found on the Actions menu, each later one inside the
 // submenu the previous pick opened.
 const clickAction = (report, ...labels) => {
-    report.shadowRoot.querySelector(".ir-actionsbtn").click();
+    report.shadowRoot.querySelector("[part~=toolbar] > button[aria-haspopup=menu]").click();
     labels.forEach((label, depth) => {
         const scope = depth === 0 ? ".ir-popup > .ir-menu-item" : ".ir-submenu > .ir-menu-item";
         const item = [...report.shadowRoot.querySelectorAll(scope)]
@@ -523,7 +523,7 @@ test("a successful save remains in the local list when its refresh fails", async
 
     assert.equal(!!savedSelect(report).querySelector('option[value="31"]'), true);
     assert.equal(savedSelect(report).value, "31");
-    assert.equal(report.shadowRoot.querySelector(".ir-saved").hidden, false);
+    assert.equal(report.shadowRoot.querySelector("[part~=toolbar] label").hidden, false);
     assert.match(warnText(report), /could not be refreshed/i);
 
     savedMutationResult = null;
@@ -605,6 +605,55 @@ test("a successful delete stays removed from the local list when its refresh fai
     report.remove();
 });
 
+test("toolbar search keeps its native field and result slots through scoped and unscoped submissions", async () => {
+    const report = await mount();
+    const root = report.shadowRoot;
+    const form = root.querySelector("form[role=search]");
+    const input = form.querySelector("input[type=search]");
+    const table = root.querySelector("[part~=table]");
+    const pager = root.querySelector("[part~=pager]");
+    requests.length = 0;
+    input.value = "  pending  ";
+    input.dispatchEvent(new window.Event("input", { bubbles: true }));
+    assert.equal(requests.length, 0);
+    assert.equal(form.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true })), false);
+    await settle(() => report.getReportDocument().search === "pending");
+    assert.equal(report.getReportDocument().search, "pending");
+    assert.equal(requests.filter(r => r.url.endsWith("/query")).length, 1);
+
+    const scope = form.querySelector("button[aria-haspopup=menu]");
+    scope.click();
+    assert.equal(scope.getAttribute("aria-expanded"), "true");
+    const id = [...root.querySelectorAll(".ir-menu-item")].find(item => item.textContent.trim() === "ID");
+    id.click();
+    assert.equal(root.activeElement, input);
+    assert.equal(scope.getAttribute("aria-expanded"), "false");
+    assert.match(input.getAttribute("aria-label"), /ID/);
+    input.value = "7";
+    form.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
+    await settle(() => report.getReportDocument().tables.base.composables.some(node => node.kind === "filter"));
+    const filters = report.getReportDocument().tables.base.composables.find(node => node.kind === "filter").filters;
+    assert.deepEqual(filters, [{ enabled: true, expr: "ID = 7" }]);
+    assert.equal(root.querySelector("input[type=search]"), input);
+    assert.equal(root.querySelector("[part~=table]"), table);
+    assert.equal(root.querySelector("[part~=pager]"), pager);
+    report.remove();
+});
+
+test("clearing the saved-report selector restores the definition default", async () => {
+    const report = await mount();
+    const edited = report.getReportDocument();
+    edited.search = "edited";
+    await report.submitReportDocument(edited);
+    requests.length = 0;
+    selectSaved(report, "");
+    await settle(() => !report.getReportDocument().search);
+    assert.equal(report.getReportDocument().search ?? "", "");
+    assert.equal(savedSelect(report).value, "1");
+    assert.deepEqual(requests.map(r => r.url), ["/txn-api/orders/default"]);
+    report.remove();
+});
+
 test("a failed hydration load preserves doc, selection, and search together", async () => {
     requests.length = 0;
     savedReports = [{
@@ -618,14 +667,14 @@ test("a failed hydration load preserves doc, selection, and search together", as
     const report = await mount();
 
     failNextLoad = { problem: { title: "The query could not run" }, status: 500 };
-    const select = report.shadowRoot.querySelector(".ir-saved-select");
+    const select = report.shadowRoot.querySelector("[part~=toolbar] select");
     select.value = "61";
     select.dispatchEvent(new window.Event("change", { bubbles: true }));
     await settle(() => errorText(report).includes("could not run"));
 
     assert.equal(report.getReportDocument().search ?? "", "",
         "the working copy reverts to the validated state");
-    assert.equal(report.shadowRoot.querySelector(".ir-search-input").value, "",
+    assert.equal(report.shadowRoot.querySelector("input[type=search]").value, "",
         "the search box follows the reverted doc");
     assert.equal(select.value, "1", "the select returns to the previous default document");
 
@@ -643,7 +692,7 @@ test("a saved report deleted elsewhere adopts the server fallback without a seco
     savedDocuments = new Map();   // the row exists in the list; the document is gone
     const report = await mount();
 
-    const select = report.shadowRoot.querySelector(".ir-saved-select");
+    const select = report.shadowRoot.querySelector("[part~=toolbar] select");
     select.value = "62";
     select.dispatchEvent(new window.Event("change", { bubbles: true }));
     await settle(() => savedSelect(report).value === "1");
@@ -670,7 +719,7 @@ test("a saved report with a stale schema cache is adopted — the server is the 
     savedDocuments = new Map([["63", { summary: savedReports[0], state }]]);
     const report = await mount();
 
-    const select = report.shadowRoot.querySelector(".ir-saved-select");
+    const select = report.shadowRoot.querySelector("[part~=toolbar] select");
     select.value = "63";
     select.dispatchEvent(new window.Event("change", { bubbles: true }));
     // Wait on a rendered outcome (the search chip), not on the request log.

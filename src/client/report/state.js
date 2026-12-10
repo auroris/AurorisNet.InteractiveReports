@@ -1583,7 +1583,7 @@ function quote(value) {
  * @param {string} name - The column identifier to encode.
  * @returns {string} The bare identifier when legal and non-keyword, otherwise a backtick-quoted identifier.
  */
-function expressionIdentifier(name) {
+export function expressionIdentifier(name) {
     const ordinary = /^[A-Za-z_][A-Za-z0-9_$#]*$/.test(name);
     const keyword = /^(CASE|WHEN|THEN|ELSE|END|AND|OR|NOT|IS|NULL|BETWEEN)$/i.test(name);
     return ordinary && !keyword ? name : `\`${name.replaceAll("`", "``")}\``;

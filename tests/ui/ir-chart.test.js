@@ -144,10 +144,10 @@ test("chart view renders behind the dialog with an accessible data table, and gr
     await until(() => report.shadowRoot.querySelector("tbody tr"), "the hydrated initial grid");
 
     const root = report.shadowRoot;
-    assert.ok(root.querySelector('.ir-viewbtn[data-mode="chart"]'), "the toolbar should offer a Chart view");
+    assert.ok(root.querySelector('button[data-mode="chart"]'), "the toolbar should offer a Chart view");
 
     // Open the chart dialog from the Actions menu.
-    root.querySelector(".ir-actionsbtn").click();
+    root.querySelector("[part~=toolbar] > button[aria-haspopup=menu]").click();
     [...root.querySelectorAll(".ir-menu-item")]
         .find(item => item.textContent.includes("Chart"))
         .click();
@@ -190,7 +190,7 @@ test("chart view renders behind the dialog with an accessible data table, and gr
 
     // Back to grid: the chart region empties and the table returns. The chart
     // table remains configured instead of being discarded.
-    root.querySelector('.ir-viewbtn[data-mode="grid"]').click();
+    root.querySelector('button[data-mode="grid"]').click();
     await until(() => {
         const body = JSON.parse(requests.at(-1).body);
         return body.activeTable === "base";
@@ -201,7 +201,7 @@ test("chart view renders behind the dialog with an accessible data table, and gr
     assert.ok(root.querySelector(".ir-table tbody tr"), "grid rows should render again");
 
     // Reopening the saved chart restores its gallery selection and fields.
-    root.querySelector('.ir-viewbtn[data-mode="chart"]').click();
+    root.querySelector('button[data-mode="chart"]').click();
     const reopened = root.querySelector(".ir-dialog");
     assert.equal(reopened.querySelector('[role="radio"][aria-checked="true"]').textContent, "Pie");
     reopened.querySelector(".ir-btn-primary").click();
@@ -223,7 +223,7 @@ test("reapplying a case-varied saved metric keeps its identity and output settin
     t.after(() => report.remove());
     const root = report.shadowRoot;
     await until(() => root.querySelector(".ir-chart-canvas"), "the saved chart");
-    root.querySelector(".ir-actionsbtn").click();
+    root.querySelector("[part~=toolbar] > button[aria-haspopup=menu]").click();
     [...root.querySelectorAll(".ir-menu-item")].find(item => item.textContent.includes("Chart")).click();
     const dialog = root.querySelector(".ir-dialog");
     assert.equal(field(dialog, "Label").querySelector("select").value, "STATUS");

@@ -5,11 +5,7 @@ import { Fragment, h } from "preact";
 import { mount } from "../../core/preact-mount.js";
 import { openDialog } from "../../core/dialog.js";
 import { tableContext } from "../table.js";
-import { AggregateRows, ColumnSelect, DirectionSelect, Field, NullsSelect, RowList } from "../components/fields.js";
-import { colOptions } from "./parts.js";
-
-/** Builds the choices shared by sort and break, including the computed-column marker. */
-const sortChoices = (w, ctx) => colOptions(w, { columns: ctx.sortColumns }).map(({ value: name, label }) => ({ name, label }));
+import { pickerColumns, AggregateRows, ColumnSelect, DirectionSelect, Field, NullsSelect, RowList } from "../components/fields.js";
 
 /**
  * Opens the active table's ordered multi-column sort editor.
@@ -21,7 +17,7 @@ const sortChoices = (w, ctx) => colOptions(w, { columns: ctx.sortColumns }).map(
  */
 export function sortDialog(w) {
     const ctx = tableContext(w);
-    const columns = sortChoices(w, ctx);
+    const columns = pickerColumns(w, ctx.sortColumns);
     let sorts;
     openDialog({
         owner: w,
@@ -54,7 +50,7 @@ export function sortDialog(w) {
  */
 export function breakDialog(w) {
     const ctx = tableContext(w);
-    const columns = sortChoices(w, ctx);
+    const columns = pickerColumns(w, ctx.sortColumns);
     let breaks;
     openDialog({
         owner: w,

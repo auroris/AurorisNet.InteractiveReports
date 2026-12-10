@@ -2,9 +2,25 @@
 // columns; scoped search compiles the raw value into a typed filter
 // expression client-side and adds it to the active table as a regular exported filter rule.
 
+import { h } from "preact";
+import { toolbar as styles } from "../.generated/styles.js";
+import { Icon } from "../core/preact-mount.js";
 import { popupMenu } from "../core/menu.js";
 import { editTerminalComposable, scopedSearchExpression } from "./state.js";
 import { tableContext } from "./table.js";
+
+/** Submits the native toolbar search field and anchors its column-scope menu. */
+export function SearchForm({ w, searchRef, formRef }) {
+    const prompt = w.t("toolbar.chooseSearchColumn");
+    return h("form", { ref: formRef, class: styles.search, role: "search",
+        onSubmit: event => { event.preventDefault(); doSearch(w); } },
+        h("button", { type: "button", class: `ir-btn ${styles.scope}`, title: prompt, "aria-label": prompt,
+            "aria-haspopup": "menu", "aria-expanded": "false", onClick: event => openSearchScopeMenu(w, event.currentTarget) },
+            h(Icon, { name: "search" }), h(Icon, { name: "caret" })),
+        h("input", { ref: searchRef, class: styles.searchInput, type: "search", name: "search",
+            placeholder: w.t("toolbar.search"), "aria-label": w.t("toolbar.search") }),
+        h("button", { type: "submit", class: `ir-btn ${styles.go}` }, w.t("toolbar.go")));
+}
 
 /**
  * Returns the schema column selected by the current search scope.

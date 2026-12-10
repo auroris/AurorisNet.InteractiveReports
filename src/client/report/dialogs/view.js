@@ -21,8 +21,7 @@ import {
     sameColumn,
 } from "../state.js";
 import { shapeEditable, shapeInputColumns } from "../table.js";
-import { AggregateRows, ColumnSelect, Field, FieldGroup, RowList } from "../components/fields.js";
-import { colOptions } from "./parts.js";
+import { pickerColumns, AggregateRows, ColumnSelect, Field, FieldGroup, RowList } from "../components/fields.js";
 
 /**
  * Open the configuration dialog for a non-grid view mode. Toolbar switches and the view chip both land
@@ -104,7 +103,7 @@ function shapeTarget(w, mode) {
 
 /** Edits the ordered grouping or pivot dimensions using the shape's input columns. */
 function DimensionRows({ w, legend, columns, initial, addLabel, max, onChange }) {
-    const options = colOptions(w, { columns }).map(({ value: name, label }) => ({ name, label }));
+    const options = pickerColumns(w, columns);
     return h(FieldGroup, { label: legend },
         h(RowList, { w, initial: initial ?? [], addLabel, max, onChange,
             readRow: col => options.some(option => option.name === col) ? col : null,

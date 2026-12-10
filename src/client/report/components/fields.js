@@ -1,8 +1,35 @@
 import { h } from "preact";
 import { useImperativeHandle, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { colOptions, dirOptions, expressionColumnToken, nullsOptions } from "../dialogs/parts.js";
+import { expressionIdentifier } from "../state.js";
 import { expressionFunctions, fnsFor, pickable, typeOf } from "../schema.js";
 import { fnLabel } from "../render/format.js";
+
+/**
+ * Builds localized ascending and descending choices.
+ *
+ * @param {object} w - The report controller providing localization.
+ * @returns {Array<{value: string, label: string}>} Sort-direction options in ascending-first order.
+ */
+export const dirOptions = w => [
+    { value: "asc", label: w.t("sort.ascending") },
+    { value: "desc", label: w.t("sort.descending") },
+];
+/**
+ * Builds localized provider-default, nulls-first, and nulls-last choices.
+ *
+ * @param {object} w - The report controller providing localization.
+ * @returns {Array<{value: string, label: string}>} Null-ordering options with the empty protocol token first.
+ */
+const nullsOptions = w => [
+    { value: "", label: w.t("sort.nullDefault") },
+    { value: "first", label: w.t("sort.nullFirst") },
+    { value: "last", label: w.t("sort.nullLast") },
+];
+
+/** Returns the display choices for a column field, including the computed-column marker. */
+export const pickerColumns = (w, columns) => (columns ?? pickable(w)).map(c => ({
+    name: c.name, label: c.computed ? `ƒ ${c.label}` : c.label,
+}));
 
 /** Labels a packaged dialog control, optionally in a compact repeatable row. */
 export function Field({ label, row, children }) {
@@ -93,7 +120,7 @@ export function FunctionSelect({ w, col, columns, value = "", onChange }) {
 
 /** Edits the aggregate function/column pairs shared by grid and grouped views. */
 export function AggregateRows({ w, initial, columns, onChange, addLabel = w.t("common.value") }) {
-    const options = colOptions(w, { columns }).map(option => ({ name: option.value, label: option.label }));
+    const options = pickerColumns(w, columns);
     const initialRows = (initial ?? []).map(item => options.some(option => option.name === item?.col) ? item : null);
     return h(RowList, { w, initial: initialRows, addLabel, onChange,
         readRow: item => item?.col && item.fn ? item : null,
@@ -140,7 +167,7 @@ export function ExpressionEditor({ w, value = "", onChange, editorRef, placehold
         h(Field, { label: w.t("expression.expression") }, h("textarea", { ref: area, class: "ir-textarea",
             rows: result === "predicate" ? 4 : 3, spellcheck: false, placeholder, required: true, value,
             onInput: event => onChange(event.currentTarget.value) })),
-        palette("columns", (columns ?? pickable(w)).map(c => token(c.label, expressionColumnToken(c.name)))),
+        palette("columns", (columns ?? pickable(w)).map(c => token(c.label, expressionIdentifier(c.name)))),
         palette("functions", expressionFunctions(w).map(fn => token(fn, fn + "("))),
         palette("conditions", [
             result === "value" && token("CASE WHEN … END", "CASE WHEN  THEN  ELSE  END"),

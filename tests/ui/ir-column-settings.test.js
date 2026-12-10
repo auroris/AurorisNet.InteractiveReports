@@ -202,7 +202,7 @@ const applyDialog = async report => {
 test("the column shuttle retains multi-selection and ordering when moving available columns", async () => {
     const report = await mount("links");
     try {
-        report.shadowRoot.querySelector(".ir-actionsbtn").click();
+        report.shadowRoot.querySelector("[part~=toolbar] > button[aria-haspopup=menu]").click();
         clickMenuItem(report, "Columns…");
         const dialog = report.shadowRoot.querySelector(".ir-dialog");
         const [hidden, shown] = dialog.querySelectorAll("select");
@@ -341,7 +341,7 @@ test("a hidden computed column offers display settings and can source another co
     requests.length = 0;
     const report = await mount("computed-renderer");
 
-    report.shadowRoot.querySelector(".ir-actionsbtn").click();
+    report.shadowRoot.querySelector("[part~=toolbar] > button[aria-haspopup=menu]").click();
     clickMenuItem(report, "Column Settings");
     const dialog = report.shadowRoot.querySelector(".ir-dialog");
     const column = fieldControl(dialog, "Column");
@@ -461,7 +461,7 @@ test("the visible checkbox edits doc.columns: hiding removes, re-showing appends
     requests.length = 0;
     const report = await mount("orders");
 
-    report.shadowRoot.querySelector(".ir-actionsbtn").click();
+    report.shadowRoot.querySelector("[part~=toolbar] > button[aria-haspopup=menu]").click();
     clickMenuItem(report, "Column Settings");
     let dialog = report.shadowRoot.querySelector(".ir-dialog");
     const visChk = () => dialog.querySelectorAll('input[type="checkbox"]')[0];
@@ -473,7 +473,7 @@ test("the visible checkbox edits doc.columns: hiding removes, re-showing appends
     await settle(() => report.shadowRoot.querySelectorAll("th").length === 1);
     assert.equal(report.shadowRoot.querySelectorAll("th").length, 1);
 
-    report.shadowRoot.querySelector(".ir-actionsbtn").click();
+    report.shadowRoot.querySelector("[part~=toolbar] > button[aria-haspopup=menu]").click();
     clickMenuItem(report, "Column Settings");
     dialog = report.shadowRoot.querySelector(".ir-dialog");
     const colSel = dialog.querySelector("select");
@@ -491,7 +491,7 @@ test("without the columns feature the dialog offers no visibility checkbox", asy
     requests.length = 0;
     const report = await mount("nocheckbox");
 
-    report.shadowRoot.querySelector(".ir-actionsbtn").click();
+    report.shadowRoot.querySelector("[part~=toolbar] > button[aria-haspopup=menu]").click();
     const labels = [...report.shadowRoot.querySelectorAll(".ir-popup .ir-menu-item, .ir-popup .ir-menu-heading")]
         .map(item => item.textContent.replace("✓", "").trim());
     assert.deepEqual(labels, ["Column Settings…", "Reset"]);

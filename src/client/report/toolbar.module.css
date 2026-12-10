@@ -1,0 +1,53 @@
+.search { display: inline-flex; align-items: stretch; margin: 0; }
+.search .scope {
+    border-radius: var(--ir-radius) 0 0 var(--ir-radius);
+    border-right: none;
+    color: var(--ir-text-muted);
+    padding: 4px 7px;
+    gap: 2px;
+}
+.searchInput {
+    font: inherit;
+    font-size: var(--ir-font-size);
+    color: var(--ir-text);
+    background: var(--ir-bg);
+    border: 1px solid var(--ir-control-border);
+    padding: 4px 8px;
+    width: clamp(140px, 26vw, 260px); /* Pre-container-query hosts. */
+    width: clamp(140px, 26cqi, 260px);
+}
+.search .go { border-radius: 0 var(--ir-radius) var(--ir-radius) 0; border-left: none; }
+
+.views { display: inline-flex; }
+.view { border-radius: 0; border-right-width: 0; color: var(--ir-text-muted); padding: 4px 8px; justify-content: center; }
+.view:first-child { border-radius: var(--ir-radius) 0 0 var(--ir-radius); }
+.view:last-child { border-radius: 0 var(--ir-radius) var(--ir-radius) 0; border-right-width: 1px; }
+.view[aria-pressed="true"] { background: var(--ir-accent-soft); color: var(--ir-accent); }
+
+.actions { font-weight: 500; }
+.create { display: inline-flex; }
+.help { color: var(--ir-text-muted); padding: 4px 7px; justify-content: center; }
+.help:hover:not(:disabled) { color: var(--ir-accent); }
+.saved { display: inline-flex; align-items: center; gap: 6px; }
+.savedLabel { font-size: 12px; color: var(--ir-text-muted); }
+.savedSelect { max-width: 16rem; }
+
+/* Indeterminate progress strip driven by the widget's aria-busy state. */
+
+.busy { height: 2px; position: relative; overflow: hidden; }
+[aria-busy="true"] .busy::after {
+    content: "";
+    position: absolute;
+    top: 0; bottom: 0; left: 0;
+    width: 40%;
+    background: var(--ir-accent);
+    animation: slide 1s linear infinite;
+}
+@keyframes slide {
+    from { transform: translateX(-100%); }
+    to { transform: translateX(350%); }
+}
+@media (prefers-reduced-motion: reduce) {
+    /* Busy state stays visible as a static bar instead of a moving one. */
+    [aria-busy="true"] .busy::after { animation: none; width: 100%; }
+}

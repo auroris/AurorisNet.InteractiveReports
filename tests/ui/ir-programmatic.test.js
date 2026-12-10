@@ -213,7 +213,7 @@ test("a synthetic default supports public document, query, LOV, and export APIs 
     const report = await mount();
     assert.equal(report.reportId, null);
     assert.equal(report.definitionName, "orders");
-    assert.equal(report.shadowRoot.querySelector(".ir-saved-select").options.length, 0);
+    assert.equal(report.shadowRoot.querySelector("[part~=toolbar] select").options.length, 0);
     const document = report.getReportDocument();
     document.search = "working copy";
     await report.submitReportDocument(document);
@@ -231,12 +231,12 @@ test("client control overrides win over server suggestions and global disabled i
 
     assert.equal(report.isControlEnabled("search"), true);
     assert.equal(report.isControlEnabled("filter"), false);
-    assert.equal(report.shadowRoot.querySelector(".ir-search").hidden, false);
+    assert.equal(report.shadowRoot.querySelector("[role=search]").hidden, false);
     assert.equal(requests.some(request => request.url === "/programmatic-api/orders"), true);
 
     assert.equal(report.setControlEnabled("FILTER", true), true, "control names are case-insensitive");
     assert.equal(report.isControlEnabled("filter"), true);
-    report.shadowRoot.querySelector(".ir-actionsbtn").click();
+    report.shadowRoot.querySelector("[part~=toolbar] > button[aria-haspopup=menu]").click();
     assert.equal(
         [...report.shadowRoot.querySelectorAll(".ir-menu-item")]
             .some(item => item.textContent.includes("Filter")),
@@ -260,7 +260,7 @@ test("client control overrides win over server suggestions and global disabled i
             .find(composable => composable.kind === "filter").filters.at(-1).expr,
         "ID = 1");
 
-    report.shadowRoot.querySelector(".ir-actionsbtn").click();
+    report.shadowRoot.querySelector("[part~=toolbar] > button[aria-haspopup=menu]").click();
     [...report.shadowRoot.querySelectorAll(".ir-menu-item")]
         .find(item => item.textContent.trim() === "Filter…")
         .click();
@@ -275,8 +275,8 @@ test("client control overrides win over server suggestions and global disabled i
     report.shadowRoot.querySelector(".ir-dialog .ir-dialog-footer .ir-btn").click();
 
     report.setControlOverrides({ search: false, sort: true, filter: false });
-    assert.equal(report.shadowRoot.querySelector(".ir-search").hidden, true);
-    report.shadowRoot.querySelector(".ir-actionsbtn").click();
+    assert.equal(report.shadowRoot.querySelector("[role=search]").hidden, true);
+    report.shadowRoot.querySelector("[part~=toolbar] > button[aria-haspopup=menu]").click();
     const labels = [...report.shadowRoot.querySelectorAll(".ir-menu-item")]
         .map(item => item.textContent.trim());
     assert.equal(labels.some(label => label.includes("Sort")), true);
@@ -285,13 +285,13 @@ test("client control overrides win over server suggestions and global disabled i
 
     report.setControlEnabled("search", null);
     assert.equal(report.isControlEnabled("search"), true, "null resumes following the server suggestion");
-    assert.equal(report.shadowRoot.querySelector(".ir-search").hidden, false);
+    assert.equal(report.shadowRoot.querySelector("[role=search]").hidden, false);
 
     report.setControlEnabled("savedReports", true);
     await settle(() => requests.some(request => request.url === "/programmatic-api/orders"));
     assert.equal(report.isControlEnabled("savedReports"), true);
 
-    report.shadowRoot.querySelector(".ir-actionsbtn").click();
+    report.shadowRoot.querySelector("[part~=toolbar] > button[aria-haspopup=menu]").click();
     assert.ok(report.shadowRoot.querySelector(".ir-popup"));
     report.disabled = true;
     assert.equal(report.hasAttribute("disabled"), true);

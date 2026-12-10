@@ -110,15 +110,15 @@ test("a whitelisted report hides the chrome its features do not cover", async ()
     requests.length = 0;
     const report = await mount("kiosk");
 
-    assert.equal(report.shadowRoot.querySelector(".ir-search").hidden, false, "search stays: whitelisted");
-    assert.equal(report.shadowRoot.querySelector(".ir-search").tagName, "FORM");
-    assert.equal(report.shadowRoot.querySelector(".ir-search").getAttribute("role"), "search");
-    assert.equal(report.shadowRoot.querySelector(".ir-viewbtns").hidden, true, "no alternate view feature → the switcher goes");
-    assert.equal(report.shadowRoot.querySelector(".ir-actionsbtn").hidden, false);
+    assert.equal(report.shadowRoot.querySelector("[role=search]").hidden, false, "search stays: whitelisted");
+    assert.equal(report.shadowRoot.querySelector("[role=search]").tagName, "FORM");
+    assert.equal(report.shadowRoot.querySelector("[role=search]").getAttribute("role"), "search");
+    assert.equal(report.shadowRoot.querySelector("[part~=toolbar] [role=group]").hidden, true, "no alternate view feature → the switcher goes");
+    assert.equal(report.shadowRoot.querySelector("[part~=toolbar] > button[aria-haspopup=menu]").hidden, false);
     assert.equal(requests.some(r => r.url === "/feature-api/kiosk"), true,
         "the report-document list remains part of activation even when save controls are hidden");
 
-    report.shadowRoot.querySelector(".ir-actionsbtn").click();
+    report.shadowRoot.querySelector("[part~=toolbar] > button[aria-haspopup=menu]").click();
     const labels = menuLabels(report);
     assert.deepEqual(labels, ["Sort…", "Reset", "Download"]);
     // Download is a submenu of the two built-in formats.
@@ -127,7 +127,7 @@ test("a whitelisted report hides the chrome its features do not cover", async ()
     assert.equal(download.getAttribute("aria-haspopup"), "menu");
     download.click();
     assert.deepEqual([...report.shadowRoot.querySelectorAll(".ir-submenu .ir-menu-label")].map(l => l.textContent), ["CSV", "HTML"]);
-    report.shadowRoot.querySelector(".ir-actionsbtn").click();
+    report.shadowRoot.querySelector("[part~=toolbar] > button[aria-haspopup=menu]").click();
 
     // The header menu only offers what survived: sorting.
     const headerButton = report.shadowRoot.querySelector("th.ir-th-menu .ir-th-button");
@@ -144,12 +144,12 @@ test("a schema listing every control leaves everything on", async () => {
     requests.length = 0;
     const report = await mount("orders");
 
-    assert.equal(report.shadowRoot.querySelector(".ir-search").hidden, false);
-    assert.equal(report.shadowRoot.querySelector(".ir-viewbtns").hidden, false);
-    assert.equal(report.shadowRoot.querySelector('.ir-viewbtn[data-mode="grid"]').getAttribute("aria-pressed"), "true");
+    assert.equal(report.shadowRoot.querySelector("[role=search]").hidden, false);
+    assert.equal(report.shadowRoot.querySelector("[part~=toolbar] [role=group]").hidden, false);
+    assert.equal(report.shadowRoot.querySelector('button[data-mode="grid"]').getAttribute("aria-pressed"), "true");
     assert.equal(requests.some(r => r.url === "/feature-api/orders"), true);
 
-    report.shadowRoot.querySelector(".ir-actionsbtn").click();
+    report.shadowRoot.querySelector("[part~=toolbar] > button[aria-haspopup=menu]").click();
     const labels = menuLabels(report);
     assert.equal(labels.includes("Columns…"), true);
     assert.equal(labels.includes("Pagination"), true);
@@ -184,7 +184,7 @@ test("state owned by an absent feature renders as a locked chip", async () => {
         assert.equal(chip.querySelectorAll("input").length, 0, "locked chips offer no enable toggle");
         assert.equal(!!chip.querySelector("span.ir-chip-label"), true);
     }
-    assert.equal(report.shadowRoot.querySelector(".ir-search").hidden, true);
+    assert.equal(report.shadowRoot.querySelector("[role=search]").hidden, true);
 
     const pager = report.shadowRoot.querySelector('[part~="pager"] button');
     assert.ok(pager);
@@ -202,9 +202,9 @@ test("an empty whitelist yields a static grid: no toolbar chrome, inert headers"
     requests.length = 0;
     const report = await mount("none");
 
-    assert.equal(report.shadowRoot.querySelector(".ir-search").hidden, true);
-    assert.equal(report.shadowRoot.querySelector(".ir-viewbtns").hidden, true);
-    assert.equal(report.shadowRoot.querySelector(".ir-actionsbtn").hidden, true, "no surviving entry → no Actions button");
+    assert.equal(report.shadowRoot.querySelector("[role=search]").hidden, true);
+    assert.equal(report.shadowRoot.querySelector("[part~=toolbar] [role=group]").hidden, true);
+    assert.equal(report.shadowRoot.querySelector("[part~=toolbar] > button[aria-haspopup=menu]").hidden, true, "no surviving entry → no Actions button");
     // Boolean, not the element: a DOM node in a failed assertion makes the
     // reporter serialize the whole happy-dom graph.
     assert.equal(!report.shadowRoot.querySelector("th.ir-th-menu"), true, "headers stop advertising a menu");

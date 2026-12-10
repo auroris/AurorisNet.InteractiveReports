@@ -105,7 +105,7 @@ const helpRequests = () => requests.filter(r => /\/help\.[A-Za-z-]+\.html$/.test
 test("a locale without a guide falls back to the English page", async () => {
     requests.length = 0;
     const report = await mount("fr-CA");
-    report.shadowRoot.querySelector(".ir-helpbtn").click();
+    report.shadowRoot.querySelector("[part~=toolbar] > button[aria-label]").click();
     const dialog = report.shadowRoot.querySelector(".ir-help-window");
     assert.equal(dialog.querySelector(".ir-dialog-title-text").textContent, "Aide", "chrome stays localized");
     await settle(() => dialog.querySelector(".ir-help"));
@@ -119,7 +119,7 @@ test("a missing guide reports the failure inside the window", async () => {
     englishHelpAvailable = false;
     requests.length = 0;
     const report = await mount();
-    report.shadowRoot.querySelector(".ir-helpbtn").click();
+    report.shadowRoot.querySelector("[part~=toolbar] > button[aria-label]").click();
     const dialog = report.shadowRoot.querySelector(".ir-help-window");
     await settle(() => !dialog.querySelector(".ir-dialog-error").hidden);
     assert.deepEqual(helpRequests(), ["help.en.html"]);
@@ -127,7 +127,7 @@ test("a missing guide reports the failure inside the window", async () => {
     // A failure is not cached: the next opening tries again.
     dialog.querySelector(".ir-dialog-x").click();
     englishHelpAvailable = true;
-    report.shadowRoot.querySelector(".ir-helpbtn").click();
+    report.shadowRoot.querySelector("[part~=toolbar] > button[aria-label]").click();
     const retry = report.shadowRoot.querySelector(".ir-help-window");
     await settle(() => retry.querySelector(".ir-help"));
     assert.deepEqual(helpRequests(), ["help.en.html", "help.en.html"]);

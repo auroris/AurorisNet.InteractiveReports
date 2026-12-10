@@ -130,7 +130,7 @@ test("invalid initial query does not fall back to another default", async () => 
 
 test("Print is an optional host capability and follows the download control", async () => {
     const report = await mount();
-    const open = () => report.shadowRoot.querySelector(".ir-actionsbtn").click();
+    const open = () => report.shadowRoot.querySelector("[part~=toolbar] > button[aria-haspopup=menu]").click();
     const printItem = () => [...report.shadowRoot.querySelectorAll(".ir-menu-item")].find(node => node.textContent.includes("Print"));
     open(); assert.equal(Boolean(printItem()), false);
     document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
@@ -153,7 +153,7 @@ test("Download offers CSV and HTML without host configuration and follows the do
     const report = await mount();
     const state = report.getReportDocument(), count = requests.length;
     const menuItem = text => [...report.shadowRoot.querySelectorAll(".ir-menu-item")].find(node => node.querySelector(".ir-menu-label")?.textContent === text);
-    const open = () => report.shadowRoot.querySelector(".ir-actionsbtn").click();
+    const open = () => report.shadowRoot.querySelector("[part~=toolbar] > button[aria-haspopup=menu]").click();
     const close = () => document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     open(); menuItem("Download").click();
     assert.ok(menuItem("CSV")); assert.ok(menuItem("HTML")); close(); close();
