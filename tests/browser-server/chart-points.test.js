@@ -102,7 +102,10 @@ test("field, role, numeric and aggregation errors retain their authored paths", 
     for (const [doc, path] of cases) {
         const r = await server.handleRequest("/api/reports/points/query", { method: "POST", body: JSON.stringify(doc) });
         assert.equal(r.status, 400, path);
-        assert.ok((await r.json()).details.startsWith("tables.view.composables[0]." + path + ":"), path);
+        const error = await r.json();
+        const field = "tables.view.composables[0]." + path;
+        assert.equal(error.validation[field].length, 1, path);
+        assert.equal(error.details, field + ": " + error.validation[field][0]);
     }
 });
 
@@ -136,6 +139,10 @@ test("point caps count repeated rows, series caps count null and negative sizes 
     await assert.rejects(server.query("points", state("bubble", coords, { series: "S" })), /3 series, more than the limit of 2/);
     db.exec("UPDATE points SET Z=-20 WHERE S='k'");
     for (const doc of [state("bubble", coords), state("bubble", sums, { label: "L" })]) {
-        await assert.rejects(server.query("points", doc), /\.values\[2\]: bubble sizes must not be negative/);
+        const result = await server.handleRequest("/api/reports/points/query", { method: "POST", body: JSON.stringify(doc) });
+        assert.equal(result.status, 400);
+        const error = await result.json();
+        assert.equal(error.details, "tables.view.composables[0].values[2]: bubble sizes must not be negative");
+        assert.deepEqual(error.validation, { "tables.view.composables[0].values[2]": ["bubble sizes must not be negative"] });
     }
 });
