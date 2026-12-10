@@ -252,6 +252,9 @@ public sealed partial class ConfigurationReportDefinitionStore :
         if (def.MaxPivotColumns < 1 || def.MaxPivotColumns > ReportExecutor.MaxPivotGroups)
             throw new InvalidOperationException(
                 $"Report '{def.Name}': maxPivotColumns must be between 1 and {ReportExecutor.MaxPivotGroups}.");
+        if (def.MaxCalendarEvents is < 1 or > 10_000)
+            throw new InvalidOperationException(
+                $"Report '{def.Name}': maxCalendarEvents must be between 1 and 10000.");
         if (def.MaxChartPoints < 1 || def.MaxChartPoints > ReportExecutor.MaxChartPointsCeiling)
             throw new InvalidOperationException(
                 $"Report '{def.Name}': maxChartPoints must be between 1 and {ReportExecutor.MaxChartPointsCeiling}.");

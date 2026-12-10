@@ -188,7 +188,8 @@ public sealed record InteractiveReportLimits(
     int DefaultPageSize,
     int MaxPageSize,
     int MaxRows,
-    int MaxChartPoints);
+    int MaxChartPoints,
+    int MaxCalendarEvents);
 
 /// <summary>
 /// A presentation hint for administration controls. It is not an authorization grant;

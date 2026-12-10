@@ -1,0 +1,120 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createSqliteDb, InteractiveReportServer } from "../../src/browser-server/index.js";
+
+/** Creates dated rows with overlapping intervals, filter values and an edit-link key. */
+async function events() {
+    const db = await createSqliteDb();
+    db.exec(`CREATE TABLE events (id INTEGER, start_date DATE, end_date DATE, title TEXT, cat INTEGER, notes TEXT, data BLOB);
+        INSERT INTO events VALUES
+        (1, '2026-01-01', '2026-01-10', 'overlap', 0, 'match', X'00'),
+        (2, '2026-01-10', '2026-01-09', 'short', 0, 'match', NULL),
+        (3, '2026-01-10', NULL, 'absent end', 0, 'match', NULL),
+        (4, '2026-01-11', '2026-01-11', 'outside', 0, 'match', NULL),
+        (5, NULL, '2026-01-10', 'no start', 0, 'match', NULL),
+        (6, '2026-01-01', '2026-01-10', 'filtered', 1, 'match', NULL),
+        (7, '2026-01-01', '2026-01-10', 'unsearched', 0, 'other', NULL)`);
+    const server = new InteractiveReportServer(db);
+    const definition = { name: "events", sql: "SELECT * FROM events", maxCalendarEvents: 2,
+        editLink: { urlTemplate: "/edit/{ID}" } };
+    server.registerReport(definition);
+    const calendar = { kind: "calendar", start: "start_date", end: "end_date", title: "title", category: "cat" };
+    const state = { activeTable: "events", page: { index: 3, size: 1 }, search: "match",
+        range: { from: "2026-01-10", to: "2026-01-11" },
+        tables: { events: { from: "definition", composables: [calendar, { kind: "filter", filters: [{ expr: "cat = 0" }] }] } } };
+    return { server, definition, calendar, state };
+}
+
+test("calendar POST filters the full relation and returns a capped ordered projection with edit-link data", async () => {
+    const { server, definition, calendar, state } = await events();
+    assert.equal(server.getSchema("events").limits.maxCalendarEvents, 2);
+    assert.ok(server.getSchema("events").features.includes("calendar"));
+    const response = await server.handleRequest("/api/reports/events/query", { method: "POST", body: JSON.stringify(state) });
+    assert.equal(response.status, 200);
+    const result = await response.json();
+    assert.equal(result.totalRows, 3);
+    assert.deepEqual(result.columns.map(c => c.name), ["start_date", "end_date", "title", "cat"]);
+    assert.deepEqual(Object.keys(result.rows[0]), ["start_date", "end_date", "title", "cat", "id"]);
+    assert.deepEqual(result.rows.map(r => r.id), [1, 3]);
+    assert.deepEqual(result.document.range, state.range);
+    assert.deepEqual(result.page, { index: 1, size: 2 });
+
+    delete calendar.end;
+    const single = await server.query("events", state);
+    assert.deepEqual(single.rows.map(r => r.id), [3, 2]);
+
+    delete state.range;
+    const all = await server.query("events", state);
+    assert.equal(all.totalRows, 4);
+    assert.equal(all.rows.length, 2);
+
+    server.registerReport({ ...definition, maxCalendarEvents: undefined });
+    assert.equal(server.getSchema("events").limits.maxCalendarEvents, 2000);
+    for (const maxCalendarEvents of [0, 10001])
+        assert.throws(() => {
+            server.registerReport({ ...definition, maxCalendarEvents });
+            server.getSchema("events");
+        }, /maxCalendarEvents must be between 1 and 10000/);
+});
+
+test("calendar roles bind to computed columns before the calendar filters run", async () => {
+    const { server, calendar, state } = await events();
+    Object.assign(calendar, { start: "ir1", title: "ir2", category: "ir3", layout: "list", weekStart: "monday" });
+    state.tables.events.composables.push(
+        { kind: "filter", filters: [{ expr: "ir3 = 0" }] },
+        { kind: "compute", computed: [
+            { id: "ir1", expr: "TO_DATE(start_date)" },
+            { id: "ir2", expr: "UPPER(title)" },
+            { id: "ir3", expr: "cat" },
+        ] });
+    const result = await server.query("events", state);
+    assert.deepEqual(result.columns.map(c => c.type), ["date", "date", "text", "number"]);
+    assert.deepEqual(result.rows.map(r => r.ir2), ["OVERLAP", "ABSENT END"]);
+});
+
+test("calendar column, setting and composable errors identify their document paths", async () => {
+    const { server, definition, calendar, state } = await events();
+    const cases = [
+        ["start", null, "start requires a column"], ["start", "?", "unknown column '?'"],
+        ["start", "title", "start must be a filterable and sortable date column"],
+        ["end", "cat", "end must be a filterable date column"],
+        ["title", null, "title requires a column"], ["title", "data", "title must be a text, number, date or bool column"],
+        ["category", "end_date", "category must be a text, number or bool column"],
+        ["layout", "day", "layout must be month, week or list"], ["weekStart", "friday", "weekStart must be monday or sunday"],
+    ];
+    for (const [field, value, message] of cases) {
+        const previous = calendar[field];
+        calendar[field] = value;
+        await assert.rejects(server.query("events", state), { message: `tables.events.composables[0].${field}: ${message}` });
+        calendar[field] = previous;
+    }
+    for (const kind of ["select", "sort", "aggregate", "highlight", "break", "group", "pivot", "chart", "calendar"]) {
+        state.tables.events.composables.push({ kind });
+        const errorPath = ["group", "pivot", "chart"].includes(kind) ? 0 : 2;
+        await assert.rejects(server.query("events", state), e => e.message.startsWith(`tables.events.composables[${errorPath}]:`));
+        state.tables.events.composables.pop();
+    }
+    for (const [column, field, policy] of [["START_DATE", "start", { sortable: false }], ["start_DATE", "start", { filterable: false }], ["end_date", "end", { filterable: false }]]) {
+        server.registerReport({ ...definition, columns: { [column]: policy } });
+        await assert.rejects(server.query("events", state), e => e.message.startsWith(`tables.events.composables[0].${field}:`));
+    }
+});
+
+test("calendar range checks civil dates and 400-day span only on its own active table", async () => {
+    const { server, state } = await events();
+    for (const [from, to, field] of [[undefined, "2026-01-01", "from"], ["2026-02-29", "2026-03-01", "from"],
+        ["2026-01-01", undefined, "to"], ["2025-01-01", "2026-02-06", "to"], ["2026-01-01", "2026-01-01", "to"],
+        ["2026-01-02", "2026-01-01", "to"], ["0000-01-01", "0001-01-01", "from"]]) {
+        state.range = { from, to };
+        await assert.rejects(server.query("events", state), e => e.message.startsWith(`range.${field}:`));
+    }
+    state.range = { from: "2025-01-01", to: "2026-02-05" };
+    assert.equal((await server.query("events", state)).totalRows, 4);
+    state.range = { from: "invalid" };
+    state.tables.rows = { from: "events" };
+    state.activeTable = "rows";
+    const result = await server.query("events", state);
+    assert.equal(result.totalRows, 5);
+    assert.ok(!Object.hasOwn(result.document, "range"));
+    assert.ok(result.columns.some(c => c.name === "notes"));
+});

@@ -600,7 +600,8 @@ internal sealed class InteractiveReportServer(
                     definition.DefaultPageSize,
                     definition.MaxPageSize,
                     definition.MaxRows,
-                    definition.MaxChartPoints),
+                    definition.MaxChartPoints,
+                    definition.MaxCalendarEvents),
                 // A presentation hint, not a grant. Every mutation is still evaluated against its
                 // concrete action and resource.
                 Authorization: new InteractiveReportAuthorizationHint(

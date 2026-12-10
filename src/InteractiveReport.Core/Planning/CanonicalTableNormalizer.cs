@@ -35,6 +35,7 @@ internal static class CanonicalTableNormalizer
         ArgumentException.ThrowIfNullOrWhiteSpace(tablePath);
 
         var errors = new List<ValidationError>();
+        CanonicalCalendar? calendar = null;
         var shapes = new List<ShapeDeclaration>();
         var computed = new List<PendingComputed>();
         var filters = new List<CanonicalFilter>();
@@ -83,6 +84,15 @@ internal static class CanonicalTableNormalizer
                 case ComposableKind.Pivot:
                 case ComposableKind.Chart:
                     shapes.Add(new ShapeDeclaration(semantics.Kind, composable, composablePath));
+                    break;
+
+                case ComposableKind.Calendar:
+                    if (calendar is not null)
+                        errors.Add(new ValidationError(composablePath, "a table may contain at most one calendar"));
+                    else
+                        calendar = new CanonicalCalendar(
+                            composable.Start, composable.End, composable.Title, composable.Category,
+                            composable.Layout, composable.WeekStart, composablePath);
                     break;
 
                 case ComposableKind.Compute:
@@ -137,6 +147,20 @@ internal static class CanonicalTableNormalizer
             }
         }
 
+        if (calendar is not null)
+        {
+            if (shapes.Count > 0)
+                errors.Add(new ValidationError(calendar.SourcePath, "a calendar cannot share a table with a shape"));
+            for (var index = 0; index < composables.Count; index++)
+            {
+                if (ComposableSemanticsCatalog.TryResolve(composables[index]?.Kind, out var kind)
+                    && kind.Kind is ComposableKind.Select or ComposableKind.Sort or ComposableKind.Break
+                        or ComposableKind.Aggregate or ComposableKind.Highlight)
+                    errors.Add(new ValidationError(
+                        $"{tablePath}.composables[{index}]", $"a calendar table cannot contain '{kind.DocumentKind}'"));
+            }
+        }
+
         var shape = NormalizeShape(shapes, errors);
         var orderedComputed = OrderComputed(computed, errors);
         var orderedFilters = filters
@@ -184,7 +208,8 @@ internal static class CanonicalTableNormalizer
                 authoredHighlightCount,
                 highlightCollectionPaths.ToImmutableArray()),
             breaks,
-            orderedAggregates);
+            orderedAggregates,
+            calendar);
 
         if (errors.Count > 0)
             throw new ReportValidationException(errors);
@@ -1016,6 +1041,8 @@ internal static class CanonicalTableNormalizer
         if (formatPaths.Count > 0)
             Add(ComposableKind.Formats, formatPaths.Min(StringComparer.Ordinal)!);
 
+        if (local.Calendar is { } calendar)
+            Add(ComposableKind.Calendar, calendar.SourcePath);
         if (local.Selection is { } selection)
             Add(ComposableKind.Select, selection.SourcePath);
         if (local.Ordering is { } ordering)

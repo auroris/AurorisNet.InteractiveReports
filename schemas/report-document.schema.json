@@ -56,6 +56,16 @@
           ],
           "description": "Toolbar search text applied as case-insensitive contains across eligible text columns."
         },
+        "range": {
+          "type": "object",
+          "description": "Civil-date interval requested for the active calendar, up to 400 days.",
+          "properties": {
+            "from": { "type": "string", "format": "date", "description": "First included date." },
+            "to": { "type": "string", "format": "date", "description": "First excluded date." }
+          },
+          "required": ["from", "to"],
+          "additionalProperties": false
+        },
         "page": {
           "$ref": "#/$defs/pageRequest",
           "description": "Paging configuration for the active table."
@@ -224,8 +234,26 @@
         },
         {
           "$ref": "#/$defs/chartComposable"
+        },
+        {
+          "$ref": "#/$defs/calendarComposable"
         }
       ]
+    },
+    "calendarComposable": {
+      "type": "object",
+      "description": "Present dated rows as calendar events.",
+      "properties": {
+        "kind": { "enum": ["calendar", "Calendar"] },
+        "start": { "type": "string", "minLength": 1 },
+        "end": { "type": "string", "minLength": 1 },
+        "title": { "type": "string", "minLength": 1 },
+        "category": { "type": "string", "minLength": 1 },
+        "layout": { "enum": ["month", "week", "list"], "default": "month" },
+        "weekStart": { "enum": ["monday", "sunday"] }
+      },
+      "required": ["kind", "start", "title"],
+      "additionalProperties": false
     },
     "selectComposable": {
       "type": "object",

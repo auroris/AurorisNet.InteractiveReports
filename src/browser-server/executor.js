@@ -24,9 +24,39 @@ export async function executeReport(db, definition, requestedState, discoveredSc
 
     // 1. Toolbar Search
     const searched = applyToolbarSearch(relation, document.search);
-    const searchableSql = searched.querySql;
-    const searchBindings = searched.searchBindings;
+    let searchableSql = searched.querySql;
     const currentBindings = searched.bindings;
+
+    if (relation.calendar) {
+        const field = name => `"${relation.physicalColumns[name.toUpperCase()]}"`;
+        const start = field(relation.calendar.start);
+        let predicate = `${start} IS NOT NULL`;
+        if (document.range != null) {
+            const civilDate = key => {
+                const value = document.range[key];
+                const date = typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)
+                    ? new Date(`${value}T00:00:00Z`) : null;
+                if (!date || !Number.isFinite(date.valueOf()) || value.startsWith("0000")
+                    || date.toISOString().slice(0, 10) !== value)
+                    throw new Error(`range.${key}: ${key} must be a date in YYYY-MM-DD form`);
+                return date;
+            };
+            const from = civilDate("from");
+            const to = civilDate("to");
+            if (to <= from) throw new Error("range.to: to must be later than from");
+            if ((to - from) / 86400000 > 400) throw new Error("range.to: range cannot exceed 400 days");
+            let last = start;
+            if (relation.calendar.end) {
+                const end = field(relation.calendar.end);
+                last = `CASE WHEN ${end} IS NULL OR ${end} < ${start} THEN ${start} ELSE ${end} END`;
+            }
+            predicate = `${start} < date(?) AND ${last} >= date(?)`;
+            currentBindings.push(to, from);
+        }
+        searchableSql = `SELECT * FROM (${searchableSql}) AS ir_calendar WHERE ${predicate}`;
+    } else {
+        delete document.range;
+    }
 
     // 2. Visible vs Available Columns
     const availableColumns = relation.schema.map(c => ({
@@ -42,9 +72,10 @@ export async function executeReport(db, definition, requestedState, discoveredSc
     if (!visibleColumnNames || visibleColumnNames.length === 0) {
         visibleColumnNames = availableColumns.map(c => c.name);
     }
-    const columns = availableColumns.filter(c =>
-        visibleColumnNames.some(vc => vc.toUpperCase() === c.name.toUpperCase())
-    );
+    const columns = relation.calendar
+        ? visibleColumnNames.map(name => availableColumns.find(c => c.name === name))
+        : availableColumns.filter(c =>
+            visibleColumnNames.some(vc => vc.toUpperCase() === c.name.toUpperCase()));
 
     // 3. Highlight markers
     const highlightMarkers = [];
@@ -89,7 +120,10 @@ export async function executeReport(db, definition, requestedState, discoveredSc
     const fetchLimit = !pageAll && hasBreaks ? pageSize + 1 : pageSize;
     const maxChartPoints = definition.limits?.maxChartPoints || definition.maxChartPoints || 1000;
 
-    if (isChartTerminal) {
+    const calendarCap = discoveredSchema.limits.maxCalendarEvents;
+    if (relation.calendar) {
+        limitClause = ` LIMIT ${calendarCap + 1}`;
+    } else if (isChartTerminal) {
         limitClause = ` LIMIT ${maxChartPoints + 1}`;
     } else if (pageAll) {
         const maxRows = definition.maxRows || 10000;
@@ -103,7 +137,7 @@ export async function executeReport(db, definition, requestedState, discoveredSc
     // ride along as hidden values so the grid and the CSV export can render them, matching the
     // .NET server's hidden projections.
     const projected = [...columns];
-    for (const c of columns) {
+    for (const c of relation.calendar ? [] : columns) {
         const format = relation.formats[c.name.toUpperCase()];
         const renderer = String(format?.displayAs ?? "").trim().toLowerCase();
         if (renderer !== "link" && renderer !== "image") continue;
@@ -114,9 +148,15 @@ export async function executeReport(db, definition, requestedState, discoveredSc
                 projected.push(column);
         }
     }
+    if (relation.calendar && !relation.hasShape && definition.editLink?.urlTemplate) {
+        for (const [, name] of definition.editLink.urlTemplate.matchAll(/\{([^{}]+)\}/g)) {
+            const column = availableColumns.find(c => c.name.toUpperCase() === name.toUpperCase());
+            if (column && !projected.includes(column)) projected.push(column);
+        }
+    }
     const selectColPieces = projected.map(c => {
         const phys = relation.physicalColumns[c.name.toUpperCase()] || c.name;
-        return `"${phys}" AS "${c.name}"`;
+        return `"${phys}" AS "${c.name.replace(/"/g, '""')}"`;
     });
 
     const allSelectPieces = [...selectColPieces, ...highlightMarkers];
@@ -124,7 +164,7 @@ export async function executeReport(db, definition, requestedState, discoveredSc
     const pageParams = [...highlightBindings, ...currentBindings];
 
     const pageResult = db.query(pageSql, pageParams);
-    let rows = pageResult.rows;
+    let rows = relation.calendar ? pageResult.rows.slice(0, calendarCap) : pageResult.rows;
 
     let breakContinues = false;
     if (!pageAll && hasBreaks && rows.length > pageSize) {
@@ -266,7 +306,7 @@ export async function executeReport(db, definition, requestedState, discoveredSc
         availableColumns,
         configuredLabels: definition.columnLabels || {},
         rows,
-        page: isChartTerminal
+        page: relation.calendar || isChartTerminal
             ? { index: 1, size: Math.max(1, rows.length) }
             : { index: pageIndex, size: pageSize },
         totalRows,

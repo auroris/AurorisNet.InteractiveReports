@@ -1,3 +1,4 @@
+using System.Globalization;
 using InteractiveReport.Core.Model;
 
 namespace InteractiveReport.Core.Validation;
@@ -9,6 +10,20 @@ namespace InteractiveReport.Core.Validation;
 /// </summary>
 internal static class StateStructureValidator
 {
+    /// <summary>Validates the active calendar's civil-date interval before it is bound to SQL.</summary>
+    internal static (DateOnly From, DateOnly To)? BindRange(DateRange? range, List<ValidationError> errors)
+    {
+        if (range is null) return null;
+        var hasFrom = DateOnly.TryParseExact(range.From, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var from);
+        var hasTo = DateOnly.TryParseExact(range.To, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var to);
+        if (!hasFrom) errors.Add(new ValidationError("range.from", "from must be a date in YYYY-MM-DD form"));
+        if (!hasTo) errors.Add(new ValidationError("range.to", "to must be a date in YYYY-MM-DD form"));
+        if (!hasFrom || !hasTo) return null;
+        if (from >= to) errors.Add(new ValidationError("range.to", "to must be later than from"));
+        else if (to.DayNumber - from.DayNumber > 400) errors.Add(new ValidationError("range.to", "range cannot exceed 400 days"));
+        return (from, to);
+    }
+
     // These are document-complexity ceilings, not UI conventions. They bound
     // ancestry validation and the number of null schema caches one submission can ask the
     // server to refresh while leaving ample room for externally authored alternatives.

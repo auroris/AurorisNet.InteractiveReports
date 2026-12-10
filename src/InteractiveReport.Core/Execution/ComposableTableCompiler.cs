@@ -137,11 +137,13 @@ internal sealed class ComposableTableCompiler
             ignored);
         ValidateTerminalWidths(plan, terminal, errors);
         ValidatePivotFooterAggregateCompatibility(plan, terminal, errors);
-        var projection = ColumnBindingRules.ResolveRendererColumns(
-            plan.Formats,
-            terminal.SelectColumns,
-            plan.Relation.Schema,
-            ignored);
+        var projection = terminal.Calendar is not null
+            ? terminal.SelectColumns.ToList()
+            : ColumnBindingRules.ResolveRendererColumns(
+                plan.Formats,
+                terminal.SelectColumns,
+                plan.Relation.Schema,
+                ignored);
         foreach (var breakColumn in terminal.Breaks)
             if (!projection.Any(column => string.Equals(
                     column.Name,
@@ -160,13 +162,19 @@ internal sealed class ComposableTableCompiler
             Formats = plan.Formats.ToImmutableDictionary(StringComparer.OrdinalIgnoreCase),
             ProjectionColumns = projection.ToImmutableArray(),
         };
+        if (terminal.Calendar is null) _document.Range = null;
+        var range = StateStructureValidator.BindRange(_document.Range, errors);
         if (errors.Count > 0) throw new ReportValidationException(errors);
-        var chartTerminal = plan.LastShape is { Kind: ShapeKind.Chart }
+        TerminalLimit? limit = null;
+        if (terminal.Calendar is not null)
+            limit = new TerminalLimit(_definition.MaxCalendarEvents, OverflowPolicy.Truncate);
+        else if (plan.LastShape is { Kind: ShapeKind.Chart }
             && plan.Relation.Schema.Columns.Take(2).All(shapeColumn =>
                 terminal.SelectColumns.Any(selected => string.Equals(
                     selected.Name,
                     shapeColumn.Name,
-                    StringComparison.OrdinalIgnoreCase)));
+                    StringComparison.OrdinalIgnoreCase))))
+            limit = new TerminalLimit(_definition.MaxChartPoints, OverflowPolicy.Fail);
         var bundle = TerminalExecutionBundleBuilder.Build(
             _definition,
             plan.Relation,
@@ -174,7 +182,8 @@ internal sealed class ComposableTableCompiler
             _evaluationUtcNow,
             request,
             plan.LastShape,
-            chartTerminal);
+            limit,
+            range);
         return plan with
         {
             Local = plan.Local with

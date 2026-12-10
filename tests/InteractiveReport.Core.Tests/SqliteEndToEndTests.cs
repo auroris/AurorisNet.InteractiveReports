@@ -34,6 +34,49 @@ public sealed class SqliteEndToEndTests : IClassFixture<SqliteE2EFixture>
     };
 
     [Fact]
+    public async Task Calendar_filters_the_full_relation_orders_events_and_truncates_with_true_total()
+    {
+        var def = Definition;
+        def.Sql = "SELECT ORDER_ID, CUSTOMER, STATUS, AMOUNT, NOTES, ORDER_DATE FROM ORDERS";
+        def.MaxCalendarEvents = 1;
+        def.EditLink = new() { UrlTemplate = "/edit/{ORDER_ID}" };
+        var calendar = new TableComposable { Kind = "calendar", Start = "ir1", End = "ir2", Title = "CUSTOMER" };
+        var state = new ReportState
+        {
+            ActiveTable = "events",
+            Search = "pending",
+            Page = new() { Index = 9, Size = 1 },
+            Range = new() { From = "2026-02-16", To = "2026-02-19" },
+            Tables = new() { ["events"] = new() { From = "definition", Composables = [
+                calendar,
+                new TableComposable { Kind = "filter", Filters = [new() { Expr = "AMOUNT < 10000" }] },
+                new TableComposable { Kind = "compute", Computed = [
+                    new() { Id = "ir1", Expr = "TO_DATE(ORDER_DATE)" },
+                    new() { Id = "ir2", Expr = "CASE WHEN ORDER_ID = 7 THEN TO_DATE('2026-02-16') ELSE TO_DATE('2020-01-01') END" },
+                ] },
+            ] } },
+        };
+        var result = await _executor.Query(def, state, NoParams, TestContext.Current.CancellationToken);
+        Assert.Equal(2, result.TotalRows);
+        Assert.Equal(["ir1", "ir2", "CUSTOMER"], result.Columns.Select(c => c.Name));
+        var first = Assert.Single(result.Rows);
+        Assert.Equal(["ir1", "ir2", "CUSTOMER", "ORDER_ID"], first.Keys);
+        Assert.Equal("Umbrella", first["CUSTOMER"]);
+        Assert.Equal(1, result.Page.Index);
+        Assert.Equal(state.Range.From, result.Document!.Range!.From);
+
+        calendar.End = null;
+        result = await _executor.Query(def, state, NoParams, TestContext.Current.CancellationToken);
+        Assert.Equal(1, result.TotalRows);
+        Assert.Equal("acme llc", Assert.Single(result.Rows)["CUSTOMER"]);
+
+        state.Range = null;
+        result = await _executor.Query(def, state, NoParams, TestContext.Current.CancellationToken);
+        Assert.Equal(2, result.TotalRows);
+        Assert.Equal("Umbrella", Assert.Single(result.Rows)["CUSTOMER"]);
+    }
+
+    [Fact]
     public async Task Hydrated_document_supplies_default_paging_and_can_be_submitted_for_the_next_page()
     {
         var definition = Definition;

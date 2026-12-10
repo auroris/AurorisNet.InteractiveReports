@@ -24,7 +24,8 @@ internal static class ComposableTerminalQueryComposer
     /// <param name="pageSize">The positive page size when paging is active.</param>
     /// <param name="pageAll">Whether the request selected the explicit unpaged mode.</param>
     /// <param name="terminalShape">The optional group, pivot, or chart shape that supplies default ordering.</param>
-    /// <param name="chartTerminal">Whether chart point limits replace ordinary paging.</param>
+    /// <param name="cap">Optional unpaged terminal row cap.</param>
+    /// <param name="range">Optional civil-date interval for the calendar.</param>
     /// <returns>Independent SQLKata queries plus public names for the main-row projection.</returns>
     public static MappedTerminalQueries Compose(
         ReportDefinition definition,
@@ -35,7 +36,8 @@ internal static class ComposableTerminalQueryComposer
         int pageSize,
         bool pageAll,
         CompiledShape? terminalShape,
-        bool chartTerminal = false)
+        int? cap,
+        (DateOnly From, DateOnly To)? range)
     {
         var dialect = definition.GetEffectiveDialect();
         // ComposableSqlRelation still owns a mutable physical-name allocator.
@@ -43,6 +45,26 @@ internal static class ComposableTerminalQueryComposer
         // query cannot rename aliases in an unrelated statement.
         var rowRelation = Isolate(relation);
         var core = Addressable(rowRelation);
+        if (terminal.Calendar is { } calendar)
+        {
+            var startColumn = rowRelation.PhysicalColumns[calendar.Start.Name];
+            if (range is { } interval)
+            {
+                var start = SqlKataSyntax.Identifier(dialect, startColumn);
+                var last = start;
+                if (calendar.End is not null)
+                {
+                    var end = SqlKataSyntax.Identifier(dialect, rowRelation.PhysicalColumns[calendar.End.Name]);
+                    last = $"CASE WHEN {end} IS NULL OR {end} < {start} THEN {start} ELSE {end} END";
+                }
+                // ODP.NET accepts a DateTime for a civil midnight. The other providers bind DateOnly directly.
+                object DateParameter(DateOnly date) => dialect is ReportDialect.Oracle or ReportDialect.Oracle11g
+                    ? date.ToDateTime(TimeOnly.MinValue) : date;
+                core.WhereRaw($"{start} < ? AND {last} >= ?", DateParameter(interval.To), DateParameter(interval.From));
+            }
+            else
+                core.WhereNotNull(startColumn);
+        }
         var count = core.Clone().AsCount();
         var effectiveSorts = EffectiveSorts(terminal, terminalShape, relation.Schema).ToList();
         var aggregates = terminal.Aggregates.Length == 0
@@ -77,9 +99,9 @@ internal static class ComposableTerminalQueryComposer
         foreach (var sort in effectiveSorts)
             ApplySort(page, sort, rowRelation.PhysicalColumns[sort.Column.Name], dialect);
 
-        if (chartTerminal)
+        if (cap.HasValue)
         {
-            page.Limit(definition.MaxChartPoints + 1);
+            page.Limit(cap.Value + 1);
         }
         else if (!pageAll)
         {
@@ -271,6 +293,7 @@ internal static class ComposableTerminalQueryComposer
         CompiledShape? shape,
         ReportSchema schema)
     {
+        if (terminal.Calendar is not null) return terminal.Sorts;
         var owned = ShapeSorts(shape, schema, terminal.Sorts.Length > 0).ToList();
         var declared = terminal.Sorts.Concat(owned.Where(candidate => !terminal.Sorts.Any(sort =>
             string.Equals(sort.Column.Name, candidate.Column.Name, StringComparison.OrdinalIgnoreCase)))).ToList();

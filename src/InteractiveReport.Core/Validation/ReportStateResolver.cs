@@ -37,6 +37,7 @@ public static class ReportStateResolver
         return new ReportState
         {
             Search = requested.Search ?? defaults?.Search,
+            Range = requested.Range is { } range ? new DateRange { From = range.From, To = range.To } : null,
             Page = Copy(requested.Page ?? defaults?.Page),
             ActiveTable = requested.ActiveTable ?? defaults?.ActiveTable,
             Tables = CopyTables(requested.Tables ?? defaults?.Tables),
@@ -121,6 +122,12 @@ public static class ReportStateResolver
                 : new ChartSortSpec { By = composable.Sort.By, Dir = composable.Sort.Dir },
             LabelAxisTitle = composable.LabelAxisTitle,
             ValueAxisTitle = composable.ValueAxisTitle,
+            Start = composable.Start,
+            End = composable.End,
+            Title = composable.Title,
+            Category = composable.Category,
+            Layout = composable.Layout,
+            WeekStart = composable.WeekStart,
             Columns = Copy(composable.Columns),
             Labels = Copy(composable.Labels),
             Formats = Copy(composable.Formats),

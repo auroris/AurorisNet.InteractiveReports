@@ -44,6 +44,8 @@ public static class ReportFeatures
     public const string Pivot = "pivot";
     /// <summary>Enables chart result shapes.</summary>
     public const string Chart = "chart";
+    /// <summary>Enables the event calendar view.</summary>
+    public const string Calendar = "calendar";
 
     /// <summary>
     /// Enables end-user saved-report management: Save, Save As, Delete, and the saved-report
@@ -59,7 +61,7 @@ public static class ReportFeatures
     public static readonly IReadOnlyList<string> All =
     [
         Search, Columns, Rename, ColumnSettings, Filter, Sort, Pagination, ControlBreak, Highlight,
-        Aggregate, Compute, GroupBy, Pivot, Chart, SavedReports, Download,
+        Aggregate, Compute, GroupBy, Pivot, Chart, Calendar, SavedReports, Download,
     ];
 
     /// <summary>

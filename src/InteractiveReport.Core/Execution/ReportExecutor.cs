@@ -454,7 +454,7 @@ public sealed class ReportExecutor
         CancellationToken ct)
     {
         var request = plan.RequestOverlay;
-        var chartTerminal = IsChartTerminal(plan);
+        var limit = plan.ExecutionBundle.Limit;
         var queryRows = await reader.ReadTableQueries(
             plan.ExecutionBundle,
             ct);
@@ -472,13 +472,13 @@ public sealed class ReportExecutor
                 pivotTotals.Metrics,
                 pivotTotals.Keys);
         }
-        if (chartTerminal && plan.LastShape is { Kind: ShapeKind.Chart, Chart: { } chart })
+        if (limit is { Overflow: OverflowPolicy.Fail } && plan.LastShape is { Kind: ShapeKind.Chart, Chart: { } chart })
         {
-            if (queryRows.TotalRows > definition.MaxChartPoints)
+            if (queryRows.TotalRows > limit.Cap)
                 throw new ReportValidationException(
                     [new ValidationError(
                         plan.LastShape.Path,
-                        $"chart would draw more than {definition.MaxChartPoints} points — filter further or aggregate to fewer categories")]);
+                        $"chart would draw more than {limit.Cap} points — filter further or aggregate to fewer categories")]);
             if (chart.Type == ChartType.Pie)
             {
                 var metric = plan.Relation.Schema.Columns[1].Name;
@@ -489,8 +489,10 @@ public sealed class ReportExecutor
         }
 
         var executionRows = queryRows.Rows;
+        if (limit is { Overflow: OverflowPolicy.Truncate } && executionRows.Count > limit.Cap)
+            executionRows.RemoveRange(limit.Cap, executionRows.Count - limit.Cap);
         var breakContinues = false;
-        if (!chartTerminal
+        if (limit is null
             && plan.Terminal.Breaks.Length > 0
             && !request.PageAll
             && executionRows.Count > request.PageSize)
@@ -529,7 +531,7 @@ public sealed class ReportExecutor
             ConfiguredLabels = definition.GetEffectiveColumnLabels()
                 ?? new Dictionary<string, string>(),
             Rows = rows,
-            Page = chartTerminal
+            Page = limit is not null
                 ? new PageRequest { Index = 1, Size = Math.Max(1, rows.Count) }
                 : new PageRequest
                 {
@@ -669,19 +671,6 @@ public sealed class ReportExecutor
         var errors = SyntheticColumnIdentityValidator.Collect(document);
         if (errors.Count > 0) throw new ReportValidationException(errors);
     }
-
-    /// <summary>
-    /// Determines whether the terminal relation is a chart.
-    /// </summary>
-    /// <param name="plan">The completed plan and its terminal selection.</param>
-    /// <returns><see langword="true"/> when the relation terminates in a chart; otherwise, <see langword="false"/>.</returns>
-    private static bool IsChartTerminal(CompiledComposableTable plan)
-        => plan.LastShape is { Kind: ShapeKind.Chart }
-            && plan.Relation.Schema.Columns.Take(2).All(shapeColumn =>
-                plan.Terminal.SelectColumns.Any(selected => string.Equals(
-                    selected.Name,
-                    shapeColumn.Name,
-                    StringComparison.OrdinalIgnoreCase)));
 
     /// <summary>
     /// Determines whether a non-null provider numeric value is negative.

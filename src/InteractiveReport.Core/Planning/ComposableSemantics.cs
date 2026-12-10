@@ -18,6 +18,7 @@ internal enum ComposableKind
     Highlight,
     Break,
     Aggregate,
+    Calendar,
 }
 
 /// <summary>
@@ -192,6 +193,12 @@ internal static class ComposableSemanticsCatalog
             ComposablePhase.Metadata,
             ComposableEffect.ExportedMetadata | ComposableEffect.TableLocal,
             ComposableMerge.MetadataOverlay),
+        new(
+            ComposableKind.Calendar,
+            "calendar",
+            ComposablePhase.TableLocal,
+            ComposableEffect.TableLocal,
+            ComposableMerge.Singleton),
         new(
             ComposableKind.Select,
             "select",

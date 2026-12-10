@@ -11,6 +11,9 @@ public sealed class ReportState
     /// <summary>Gets or sets toolbar search text, applied as case-insensitive contains across eligible input text columns.</summary>
     public string? Search { get; set; }
 
+    /// <summary>Gets or sets the visible civil-date interval of the active calendar.</summary>
+    public DateRange? Range { get; set; }
+
     /// <summary>Gets or sets paging for the active table.</summary>
     public PageRequest? Page { get; set; }
 
@@ -107,6 +110,21 @@ public sealed class TableComposable
     public string? LabelAxisTitle { get; set; }
     /// <summary>Gets or sets the optional value-axis title.</summary>
     public string? ValueAxisTitle { get; set; }
+
+    // Calendar presentation.
+
+    /// <summary>Gets or sets the required calendar start date column.</summary>
+    public string? Start { get; set; }
+    /// <summary>Gets or sets the optional calendar end date column.</summary>
+    public string? End { get; set; }
+    /// <summary>Gets or sets the calendar entry title column.</summary>
+    public string? Title { get; set; }
+    /// <summary>Gets or sets the optional calendar category column.</summary>
+    public string? Category { get; set; }
+    /// <summary>Gets or sets the calendar layout (month, week or list).</summary>
+    public string? Layout { get; set; }
+    /// <summary>Gets or sets the optional first weekday (monday or sunday).</summary>
+    public string? WeekStart { get; set; }
 
     // Ordinary table composables.
 
@@ -234,6 +252,15 @@ public sealed class SortRule
     /// existing default; serialized values are "first" and "last".
     /// </summary>
     public NullPlacement? Nulls { get; set; }
+}
+
+/// <summary>Requests calendar entries overlapping an inclusive start and exclusive end date.</summary>
+public sealed class DateRange
+{
+    /// <summary>Gets or sets the first included date in YYYY-MM-DD form.</summary>
+    public string? From { get; set; }
+    /// <summary>Gets or sets the first excluded date in YYYY-MM-DD form.</summary>
+    public string? To { get; set; }
 }
 
 /// <summary>Requests one page from the active table.</summary>

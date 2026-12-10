@@ -48,7 +48,41 @@ export function resolveReportState(defaults, requested, defaultPageSize = 50) {
         }
     }
 
+    if (req.range != null) state.range = req.range;
     return state;
+}
+
+/**
+ * Finds a computed calendar column's result kind from its expression and input schema.
+ * @param {object} node Parsed expression node.
+ * @param {Array<object>} schema Available columns, including preceding computations.
+ * @returns {string|null} The expression's result kind, or null for a null literal.
+ */
+function expressionType(node, schema) {
+    switch (node.type) {
+        case "col": return schema.find(c => c.name.toUpperCase() === node.name.toUpperCase())?.type;
+        case "string": return "text";
+        case "null": return null;
+        case "case": return node.whens.map(w => expressionType(w.then, schema)).find(Boolean)
+            ?? (node.else ? expressionType(node.else, schema) : null);
+        case "null_test": case "between": return "bool";
+        case "unary": return node.op === "NOT" ? "bool" : "number";
+        case "binary":
+            if (node.op === "||") return "text";
+            if (["=", "<>", "<", ">", "<=", ">=", "AND", "OR"].includes(node.op)) return "bool";
+            if (node.op === "+" || node.op === "-") {
+                const left = expressionType(node.left, schema);
+                const right = expressionType(node.right, schema);
+                if ((left === "date") !== (right === "date")) return "date";
+            }
+            return "number";
+        case "call":
+            if (["NOW", "TO_DATE", "DATE_TRUNC"].includes(node.name)) return "date";
+            if (["LOWER", "UPPER", "TRIM", "CONCAT", "SUBSTR", "TO_STRING"].includes(node.name)) return "text";
+            if (["CONTAINS", "STARTS_WITH", "ENDS_WITH", "WILDCARD_MATCH", "IN_LIST"].includes(node.name)) return "bool";
+            if (node.name === "COALESCE") return node.args.map(a => expressionType(a, schema)).find(Boolean);
+    }
+    return "number";
 }
 
 /**
@@ -152,6 +186,7 @@ export class ComposableCompiler {
                 physicalColumns: { ...parent.physicalColumns },
                 formats: { ...parent.formats },
                 labels: { ...parent.labels },
+                hasShape: parent.hasShape,
                 visibleColumns: parent.visibleColumns ? [...parent.visibleColumns] : null,
                 sorts: [],
                 breaks: [],
@@ -162,8 +197,59 @@ export class ComposableCompiler {
 
         // Apply composables in sequence
         const composables = table.composables || [];
-        for (const composable of composables) {
-            await this.applyComposable(relation, composable);
+        const kinds = composables.map(c => String(c.kind).trim().toLowerCase());
+        const calendarIndex = kinds.indexOf("calendar");
+        const hasShape = kinds.some(k => ["group", "pivot", "chart"].includes(k));
+        relation.hasShape ||= hasShape;
+        if (calendarIndex >= 0) {
+            const path = `tables.${tableId}.composables`;
+            const duplicate = kinds.indexOf("calendar", calendarIndex + 1);
+            if (duplicate >= 0) throw new Error(`${path}[${duplicate}]: a table may contain at most one calendar`);
+            if (hasShape) throw new Error(`${path}[${calendarIndex}]: a calendar cannot share a table with a shape`);
+            for (const [i, kind] of kinds.entries()) {
+                if (["select", "sort", "break", "aggregate", "highlight"].includes(kind))
+                    throw new Error(`${path}[${i}]: a calendar table cannot contain '${kind}'`);
+            }
+        }
+        // Calendar roles and filters can refer to computed columns regardless of declaration order.
+        const operations = calendarIndex < 0 ? composables : [
+            ...composables.filter((_, i) => kinds[i] === "compute"),
+            ...composables.filter((_, i) => kinds[i] !== "compute" && kinds[i] !== "calendar"),
+        ];
+        for (const composable of operations) await this.applyComposable(relation, composable);
+        if (calendarIndex >= 0 && tableId === document.activeTable) {
+            const spec = composables[calendarIndex];
+            const path = `tables.${tableId}.composables[${calendarIndex}]`;
+            const invalid = (field, message) => { throw new Error(`${path}.${field}: ${message}`); };
+            const column = (field, required) => {
+                const name = spec[field];
+                if (name == null && !required) return null;
+                if (typeof name !== "string" || !name.trim()) invalid(field, `${field} requires a column`);
+                const found = relation.schema.find(c => c.name.toUpperCase() === name.toUpperCase());
+                if (!found) invalid(field, `unknown column '${name}'`);
+                return found;
+            };
+            const start = column("start", true);
+            const end = column("end", false);
+            const title = column("title", true);
+            const category = column("category", false);
+            const policy = c => c.computed ? null : Object.entries(this.definition.columns || {})
+                .find(([name]) => name.toUpperCase() === c.name.toUpperCase())?.[1];
+            if (start.type !== "date" || policy(start)?.filterable === false || policy(start)?.sortable === false)
+                invalid("start", "start must be a filterable and sortable date column");
+            if (end && (end.type !== "date" || policy(end)?.filterable === false))
+                invalid("end", "end must be a filterable date column");
+            if (title.type === "other") invalid("title", "title must be a text, number, date or bool column");
+            if (category && !["text", "number", "bool"].includes(category.type))
+                invalid("category", "category must be a text, number or bool column");
+            if (spec.layout != null && !["month", "week", "list"].includes(spec.layout))
+                invalid("layout", "layout must be month, week or list");
+            if (spec.weekStart != null && !["monday", "sunday"].includes(spec.weekStart))
+                invalid("weekStart", "weekStart must be monday or sunday");
+
+            relation.calendar = { start: start.name, end: end?.name };
+            relation.visibleColumns = [...new Set([start, end, title, category].filter(Boolean).map(c => c.name))];
+            relation.sorts = [...new Set([start.name, title.name])].map(col => ({ col, dir: "asc" }));
         }
 
         return relation;
@@ -210,12 +296,12 @@ export class ComposableCompiler {
                     const relAlias = this.nextRel();
 
                     rel.querySql = `SELECT *, (${exprSql}) AS "${compAlias}" FROM (${rel.querySql}) AS ${relAlias}`;
-                    rel.bindings.push(...exprBindings);
+                    rel.bindings.unshift(...exprBindings);
                     rel.physicalColumns[rule.id.toUpperCase()] = compAlias;
                     rel.schema.push({
                         name: rule.id,
                         label: rule.label || prettify(rule.id),
-                        type: "number",
+                        type: expressionType(ast, rel.schema),
                         computed: true,
                         formatSource: null,
                         pivotMetricId: null,

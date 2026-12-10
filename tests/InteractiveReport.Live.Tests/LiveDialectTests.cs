@@ -404,6 +404,67 @@ public class LiveDialectTests
 
     [Theory]
     [MemberData(nameof(Dialects))]
+    public async Task Calendar_zoned_range_includes_the_lower_midnight_and_excludes_the_upper(ReportDialect dialect)
+    {
+        var live = LiveDb.For(dialect);
+        var def = live.Definition();
+        def.Name = $"calendar-midnight-{dialect}";
+        def.TimeZone = "Pacific/Auckland";
+        // The SQL predicate compares the unwrapped column with a native date. An implicit
+        // datetimeoffset conversion uses +00:00 on SQL Server; Oracle and Postgres use the
+        // configured session zone. Store different offsets so the comparison must use instants.
+        var sqlServer = dialect == ReportDialect.SqlServer;
+        var localTimes = sqlServer
+            ? new[] { "2026-01-10 01:59:59 +02:00", "2026-01-10 02:00:00 +02:00",
+                "2026-01-10 18:59:59 -05:00", "2026-01-10 19:00:00 -05:00" }
+            : new[] { "2026-01-09 12:59:59 +02:00", "2026-01-09 13:00:00 +02:00",
+                "2026-01-10 05:59:59 -05:00", "2026-01-10 06:00:00 -05:00" };
+        def.Sql = string.Join(" UNION ALL ", localTimes.Select((time, index) => dialect switch
+        {
+            ReportDialect.SqlServer => $"SELECT {index} AS ID, CAST('{time}' AS datetimeoffset) AS EVENT_DATE",
+            ReportDialect.Postgres => $"SELECT {index} AS ID, TIMESTAMPTZ '{time}' AS EVENT_DATE",
+            _ => $"SELECT {index} AS ID, TO_TIMESTAMP_TZ('{time}', 'YYYY-MM-DD HH24:MI:SS TZH:TZM') AS EVENT_DATE FROM DUAL",
+        }));
+        var state = new ReportState
+        {
+            ActiveTable = "events",
+            Range = new() { From = "2026-01-10", To = "2026-01-11" },
+            Tables = new() { ["events"] = new() { From = "definition", Composables = [
+                new TableComposable { Kind = "calendar", Start = "EVENT_DATE", Title = "ID" },
+            ] } },
+        };
+        var result = await live.Executor.Query(def, state, NoParams, TestContext.Current.CancellationToken);
+        Assert.Equal([1, 2], result.Rows.Select(row => Convert.ToInt32(row[result.Columns[1].Name])));
+    }
+
+    [Theory]
+    [MemberData(nameof(Dialects))]
+    public async Task Calendar_keeps_overlaps_and_shortened_events_at_range_edges(ReportDialect dialect)
+    {
+        var live = LiveDb.For(dialect);
+        var def = live.Definition();
+        def.Name = $"calendar-{dialect}";
+        def.Sql = "SELECT ORDER_ID, ORDER_DATE, ORDER_DATE_TEXT, CUSTOMER, NOTES FROM IR_TEST_ORDERS";
+        var calendar = new TableComposable { Kind = "calendar", Start = "ORDER_DATE", End = "ir1", Title = "CUSTOMER" };
+        var state = new ReportState
+        {
+            ActiveTable = "events",
+            Range = new() { From = "2026-02-16", To = "2026-02-19" },
+            Tables = new() { ["events"] = new() { From = "definition", Composables = [
+                calendar, new TableComposable { Kind = "compute", Computed = [
+                    new ComputedColumn { Id = "ir1", Expr = "CASE WHEN ORDER_ID = 7 THEN TO_DATE('2026-02-16') ELSE TO_DATE('2020-01-01') END" },
+                ] },
+            ] } },
+        };
+        var result = await live.Executor.Query(def, state, NoParams, TestContext.Current.CancellationToken);
+        Assert.Equal(["Umbrella", "acme llc"], result.Rows.Select(row => row["CUSTOMER"]));
+        calendar.End = null;
+        result = await live.Executor.Query(def, state, NoParams, TestContext.Current.CancellationToken);
+        Assert.Equal("acme llc", Assert.Single(result.Rows)["CUSTOMER"]);
+    }
+
+    [Theory]
+    [MemberData(nameof(Dialects))]
     public async Task Date_parts_extract_from_native_and_iso_text_dates(ReportDialect dialect)
     {
         // EXTRACT is strictly typed on Oracle/Postgres: the text column exercises the

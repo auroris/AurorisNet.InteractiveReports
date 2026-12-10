@@ -18,6 +18,7 @@ namespace InteractiveReport.Core.Planning;
 /// <param name="Breaks">Validated control-break columns.</param>
 /// <param name="Labels">Effective labels keyed by logical column name.</param>
 /// <param name="Formats">Effective presentation formats keyed by logical column name.</param>
+/// <param name="Calendar">Schema-bound date roles for this table’s calendar.</param>
 internal sealed record BoundLocalResult(
     ReportSchema Schema,
     ImmutableArray<CompiledRule<HighlightEffect>> Decorations,
@@ -27,7 +28,8 @@ internal sealed record BoundLocalResult(
     ImmutableArray<ValidAggregate> Aggregates,
     ImmutableArray<ColumnModel> Breaks,
     ImmutableDictionary<string, string> Labels,
-    ImmutableDictionary<string, ColumnFormat> Formats)
+    ImmutableDictionary<string, ColumnFormat> Formats,
+    BoundCalendar? Calendar = null)
 {
     /// <summary>
     /// Creates an empty table-local result that owns no rules or presentation overrides.
@@ -46,6 +48,9 @@ internal sealed record BoundLocalResult(
             ImmutableDictionary.Create<string, string>(StringComparer.OrdinalIgnoreCase),
             ImmutableDictionary.Create<string, ColumnFormat>(StringComparer.OrdinalIgnoreCase));
 }
+
+/// <summary>Schema-bound date columns for a local calendar range predicate.</summary>
+internal sealed record BoundCalendar(ColumnModel Start, ColumnModel? End);
 
 /// <summary>
 /// Request-scoped delivery settings for the active table. This value is never part of

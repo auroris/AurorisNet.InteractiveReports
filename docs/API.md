@@ -120,6 +120,7 @@ The SQL dialect always follows the connection. At startup the server creates eac
 | `groupBy` | The Group By view. |
 | `pivot` | The Pivot view. |
 | `chart` | The Chart view. |
+| `calendar` | The Calendar view. |
 | `savedReports` | Save, Save As, Delete and the saved-report selector. |
 | `download` | The Download menu. |
 
@@ -171,6 +172,8 @@ The resolver is a singleton, so its dependencies must be safe to hold for the li
 ### Row and time limits
 
 `maxRows` caps unpaged queries and downloads. A page size of `0` means all rows, up to `maxRows`. `maxPageSize` must not exceed a positive `maxRows`, and `defaultPageSize` must lie between 1 and `maxPageSize`.
+
+`maxCalendarEvents` caps the events returned by a calendar query. The default is 2,000 and the allowed range is 1–10,000. The result includes the full matching count in `totalRows`.
 
 `consistency: "snapshot"` runs every statement of one request in one snapshot: a `SNAPSHOT` transaction on SQL Server, a read-only transaction on Oracle, `REPEATABLE READ` on PostgreSQL and a read transaction on SQLite. The request fails when the database cannot provide the snapshot. On SQL Server that means `ALLOW_SNAPSHOT_ISOLATION` is off.
 
@@ -423,8 +426,13 @@ A document holds named tables and names one as `activeTable`. Each table reads `
 | `group` | `by`, `values`: `id`, `col`, `fn` |
 | `pivot` | `rows`, `cols`, `values`, `totals` |
 | `chart` | `type` (`bar`, `line`, `area`, `pie`), `label`, `value`, `fn`, `orientation`, `sort`, `labelAxisTitle`, `valueAxisTitle` |
+| `calendar` | `start`, `end`, `title`, `category`, `layout` (`month` by default, `week` or `list`), `weekStart` (`monday` or `sunday`) |
 
 `fn` is `count`, `sum`, `avg`, `median`, `min`, `max` or `countDistinct`. A table holds at most one of `group`, `pivot` and `chart`; a second view of the same data is a second table that reads from the first. The order of composables in the list does not change the result: [Architecture](ARCHITECTURE.md#operation-order) gives the order the engine applies them in. The [JSON Schema](../schemas/report-document.schema.json) describes the whole format, and the [User guide](USER-GUIDE.md#writing-expressions) the expression language.
+
+A calendar table can also contain computed columns, filters, labels and formats. `start` must name a filterable, sortable date column. The optional `end` must name a filterable date column. The required `title` accepts any column except `other`, and the optional `category` accepts text, number or bool. Rows with a start date appear in ascending order by start and title. A missing end or an end before the start makes a single-day event.
+
+A calendar request may include `"range": { "from": "2026-11-29", "to": "2027-01-03" }` alongside `page`. The dates use `YYYY-MM-DD`. The interval includes `from`, excludes `to` and can span 1 to 400 days. The server returns events overlapping the interval. Omitting `range` includes all matching dates. Other active views ignore `range` and omit it from the returned document.
 
 A document may hold at most 64 tables and 512 composables, with 20 computed columns, 50 filters and 50 highlights. Search text is at most 200 characters.
 

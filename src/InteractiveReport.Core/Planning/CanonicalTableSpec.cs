@@ -130,7 +130,12 @@ internal sealed record CanonicalLocalResult(
     ImmutableArray<CanonicalHighlight> Highlights,
     CanonicalRulePopulation HighlightPopulation,
     CanonicalBreaks? Breaks,
-    ImmutableArray<CanonicalAggregate> Aggregates);
+    ImmutableArray<CanonicalAggregate> Aggregates,
+    CanonicalCalendar? Calendar = null);
+
+/// <summary>Calendar column roles and layout settings declared by the owning table.</summary>
+internal sealed record CanonicalCalendar(
+    string? Start, string? End, string? Title, string? Category, string? Layout, string? WeekStart, string SourcePath);
 
 /// <summary>Describes the terminal visible-column selection for a table.</summary>
 internal sealed record CanonicalSelection(

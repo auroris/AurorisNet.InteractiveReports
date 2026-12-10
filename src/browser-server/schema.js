@@ -47,6 +47,7 @@ export function mapSqliteType(declaredType, sampleValue, columnName = "") {
     if (sampleValue !== undefined && sampleValue !== null) {
         if (typeof sampleValue === "number") return "number";
         if (typeof sampleValue === "boolean") return "bool";
+        if (sampleValue instanceof Uint8Array) return "other";
         if (typeof sampleValue === "string") {
             if (/^\d{4}-\d{2}-\d{2}/.test(sampleValue)) return "date";
             return "text";
@@ -91,7 +92,7 @@ export const CHART_AGGREGATE_FUNCTIONS = {
 export const ALL_FEATURES = [
     "search", "columns", "rename", "columnSettings", "filter", "sort",
     "pagination", "controlBreak", "highlight", "aggregate", "compute",
-    "groupBy", "pivot", "chart", "savedReports", "download",
+    "groupBy", "pivot", "chart", "calendar", "savedReports", "download",
 ];
 
 /**
@@ -105,6 +106,10 @@ export function discoverSchema(db, definition) {
     if (!definition || !definition.sql) {
         throw new Error(`Report definition '${definition?.name}' requires a 'sql' query.`);
     }
+
+    const maxCalendarEvents = definition.maxCalendarEvents ?? 2000;
+    if (!Number.isInteger(maxCalendarEvents) || maxCalendarEvents < 1 || maxCalendarEvents > 10000)
+        throw new Error(`Report '${definition.name}': maxCalendarEvents must be between 1 and 10000.`);
 
     // Probe base query columns using WHERE 1 = 0
     const probeSql = `SELECT * FROM (${definition.sql}) AS ir_probe WHERE 1 = 0`;
@@ -182,6 +187,7 @@ export function discoverSchema(db, definition) {
             maxPageSize: definition.maxPageSize || 1000,
             maxRows: definition.maxRows || 10000,
             maxChartPoints: definition.maxChartPoints || 1000,
+            maxCalendarEvents,
         },
         authorization: {
             mayRequestAdministration: false,

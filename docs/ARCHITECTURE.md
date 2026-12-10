@@ -118,7 +118,7 @@ parent export
     -> filters
     -> labels and formats
     -> search of the active request
-    -> selection, sort, breaks, aggregates and highlights of the active table
+    -> selection, sort, breaks, aggregates and highlights, or calendar, of the active table
     -> paging
 ```
 

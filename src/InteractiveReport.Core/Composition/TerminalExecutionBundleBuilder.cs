@@ -24,7 +24,8 @@ internal static class TerminalExecutionBundleBuilder
     /// <param name="evaluationUtcNow">The fixed UTC timestamp used to evaluate time-sensitive expressions consistently throughout the request.</param>
     /// <param name="request">The request-scoped paging, sorting, and search settings.</param>
     /// <param name="terminalShape">The terminal shape, when the relation ends in Group, Pivot, or Chart.</param>
-    /// <param name="chartTerminal">Indicates whether the terminal represents a chart; defaults to <c>false</c>.</param>
+    /// <param name="limit">Optional capped unpaged delivery settings.</param>
+    /// <param name="range">Optional interval bound against the active calendar.</param>
     /// <returns>A self-describing bundle of main, count, footer, break, and pivot-total queries.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="definition"/>, <paramref name="relation"/>, <paramref name="terminal"/>, or <paramref name="request"/> is <see langword="null"/>.</exception>
     public static TerminalExecutionBundle Build(
@@ -34,7 +35,8 @@ internal static class TerminalExecutionBundleBuilder
         DateTime evaluationUtcNow,
         BoundRequestOverlay request,
         CompiledShape? terminalShape,
-        bool chartTerminal = false)
+        TerminalLimit? limit = null,
+        (DateOnly From, DateOnly To)? range = null)
     {
         ArgumentNullException.ThrowIfNull(definition);
         ArgumentNullException.ThrowIfNull(relation);
@@ -50,7 +52,8 @@ internal static class TerminalExecutionBundleBuilder
             request.PageSize,
             request.PageAll,
             terminalShape,
-            chartTerminal);
+            limit?.Cap,
+            range);
         var footer = main.Queries.FooterAggregates is null
             ? null
             : new TerminalAggregateQuery(
@@ -70,7 +73,8 @@ internal static class TerminalExecutionBundleBuilder
             Count: main.Queries.Count,
             FooterAggregates: footer,
             BreakTotals: breakTotals,
-            PivotTotals: PivotTotals(terminalShape));
+            PivotTotals: PivotTotals(terminalShape),
+            Limit: limit);
     }
 
     /// <summary>
@@ -108,12 +112,19 @@ internal static class TerminalExecutionBundleBuilder
 /// <param name="FooterAggregates">The optional whole-filtered-set footer aggregate query.</param>
 /// <param name="BreakTotals">The optional control-break subtotal query.</param>
 /// <param name="PivotTotals">The optional pivot totals query.</param>
+/// <param name="Limit">Optional limit for capped unpaged delivery.</param>
 internal sealed record TerminalExecutionBundle(
     TerminalRowQuery MainRows,
     Query Count,
     TerminalAggregateQuery? FooterAggregates,
     TerminalBreakQuery? BreakTotals,
-    PivotTotalsQuery? PivotTotals);
+    PivotTotalsQuery? PivotTotals,
+    TerminalLimit? Limit);
+
+/// <summary>Specifies how to deliver a capped, unpaged terminal.</summary>
+internal sealed record TerminalLimit(int Cap, OverflowPolicy Overflow);
+
+internal enum OverflowPolicy { Fail, Truncate }
 
 /// <summary>Pairs a row-producing query with its public ordinal names.</summary>
 /// <param name="Query">The executable SqlKata query.</param>

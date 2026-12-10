@@ -352,7 +352,7 @@ public sealed class TerminalExecutionBundleBuilderTests
                 PageSize: pageAll ? 0 : 10,
                 PageAll: pageAll),
             terminalShape: shape,
-            chartTerminal);
+            chartTerminal ? new TerminalLimit(definition.MaxChartPoints, OverflowPolicy.Fail) : null);
 
     private static BoundLocalResult Terminal(
         ReportSchema schema,

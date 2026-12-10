@@ -44,6 +44,40 @@ internal static class CanonicalLocalResultBinder
 
         var selected = BindSelection(local.Selection, schema, ignored);
         var sorts = BindOrdering(local.Ordering, schema, policy, ignored);
+        BoundCalendar? calendar = null;
+        if (local.Calendar is { } spec)
+        {
+            var start = CalendarColumn(spec.Start, "start", true);
+            var end = CalendarColumn(spec.End, "end", false);
+            var title = CalendarColumn(spec.Title, "title", true);
+            var category = CalendarColumn(spec.Category, "category", false);
+
+            if (start is not null && (start.Kind != ColumnKind.Date || !policy.IsFilterable(start) || !policy.IsSortable(start)))
+                errors.Add(new ValidationError($"{spec.SourcePath}.start", "start must be a filterable and sortable date column"));
+            if (end is not null && (end.Kind != ColumnKind.Date || !policy.IsFilterable(end)))
+                errors.Add(new ValidationError($"{spec.SourcePath}.end", "end must be a filterable date column"));
+            if (title?.Kind == ColumnKind.Other)
+                errors.Add(new ValidationError($"{spec.SourcePath}.title", "title must be a text, number, date or bool column"));
+            if (category is not null && category.Kind is not (ColumnKind.Text or ColumnKind.Number or ColumnKind.Bool))
+                errors.Add(new ValidationError($"{spec.SourcePath}.category", "category must be a text, number or bool column"));
+            if (spec.Layout is not (null or "month" or "week" or "list"))
+                errors.Add(new ValidationError($"{spec.SourcePath}.layout", "layout must be month, week or list"));
+            if (spec.WeekStart is not (null or "monday" or "sunday"))
+                errors.Add(new ValidationError($"{spec.SourcePath}.weekStart", "weekStart must be monday or sunday"));
+
+            selected = new[] { start, end, title, category }.OfType<ColumnModel>().Distinct().ToList();
+            sorts = new[] { start, title }.OfType<ColumnModel>().Distinct().Select(col => new ValidSort(col, SortDir.Asc)).ToList();
+            if (start is not null) calendar = new BoundCalendar(start, end);
+
+            ColumnModel? CalendarColumn(string? name, string field, bool required)
+            {
+                if (name is null && !required) return null;
+                if (!string.IsNullOrWhiteSpace(name) && schema.TryGetValue(name, out var column)) return column;
+                errors.Add(new ValidationError($"{spec.SourcePath}.{field}",
+                    string.IsNullOrWhiteSpace(name) ? $"{field} requires a column" : $"unknown column '{name}'"));
+                return null;
+            }
+        }
         var highlights = BindHighlights(
             local.Highlights,
             local.HighlightPopulation,
@@ -75,7 +109,8 @@ internal static class CanonicalLocalResultBinder
             Aggregates: aggregates.ToImmutableArray(),
             Breaks: breaks.ToImmutableArray(),
             Labels: ImmutableDictionary.Create<string, string>(StringComparer.OrdinalIgnoreCase),
-            Formats: ImmutableDictionary.Create<string, ColumnFormat>(StringComparer.OrdinalIgnoreCase));
+            Formats: ImmutableDictionary.Create<string, ColumnFormat>(StringComparer.OrdinalIgnoreCase),
+            Calendar: calendar);
     }
 
     /// <summary>
