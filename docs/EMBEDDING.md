@@ -14,7 +14,7 @@ How to place the `<interactive-report>` element in a page and control it: attrib
 
 When it connects, the element requests the report's schema, its saved-report list, and one document with data: the saved report named by `saved-report`, or the report's default. It renders that response without a second query. The server authorizes each of these requests.
 
-The chart renderer, `ir-chart.js`, loads the first time a report shows a chart.
+The chart renderer, `ir-chart.js`, loads when a report or its **Visualize** preview first draws a chart on a canvas. Calendar views and KPI tiles use the viewer bundle.
 
 ## Attributes and properties
 
@@ -151,7 +151,7 @@ report.setControlOverrides({ search: true, sort: false, savedReports: true });
 report.clearControlOverrides();
 ```
 
-The control names are the feature tokens: `search`, `columns`, `rename`, `columnSettings`, `filter`, `sort`, `pagination`, `controlBreak`, `highlight`, `aggregate`, `compute`, `groupBy`, `pivot`, `chart`, `savedReports` and `download`. Case is ignored.
+The control names are the feature tokens: `search`, `columns`, `rename`, `columnSettings`, `filter`, `sort`, `pagination`, `controlBreak`, `highlight`, `aggregate`, `compute`, `groupBy`, `pivot`, `chart`, `calendar`, `savedReports` and `download`. Case is ignored.
 
 Precedence is: an override set by `setControlEnabled` or `setControlOverrides`, then the `controls` list, then the report's `features`. Overrides stay when `report` changes.
 

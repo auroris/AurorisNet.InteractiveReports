@@ -358,9 +358,10 @@ count).
 ## Views
 
 The view buttons on the toolbar switch between ways of looking at the same data.
-The first time you open Group By, Pivot, Chart, or Calendar, its dialog asks which columns to show.
-Afterwards the button switches straight to the view you set up, and the **view chip**
-reopens the dialog. Each view keeps its own column selection, sorting, filters,
+The first time you choose **Group By** or **Pivot**, a dialog asks which columns to show.
+Afterwards its button opens the configured view. **Chart** and **Calendar** open the
+**Visualize** dialog, with the existing view’s settings when you have already configured it.
+Choose **Apply** to show the view. The **view chip** also reopens its settings. Each view keeps its own column selection, sorting, filters,
 formats, and computed columns. Remove the view chip, or press the Grid button, to return
 to the detail rows.
 
@@ -396,7 +397,9 @@ sorted, hidden, or formatted like an ordinary column.
 
 ### Chart
 
-Choose **Chart** on the toolbar to open **Visualize**. Select a type from the gallery and choose the fields to plot. The preview updates after you pause, or when you select **Preview** on reports configured for manual previews. **Apply** opens the resulting view. In **More options** you can change sorting, orientation and axis titles.
+Choose **Chart** on the toolbar to open **Visualize**. Select a type from the gallery and choose the fields to plot. The preview updates after you pause, or when you select **Preview** on reports configured for manual previews. **Apply** opens the resulting view. **More options** contains the sorting, orientation and axis titles available for the selected type.
+
+![The Visualize dialog with the type gallery, chart fields and a populated preview](images/visualize-builder.png)
 
 ![A bar chart of the sum of Amount by Region, with the chart-data disclosure beneath it](images/chart-view.png)
 
@@ -406,7 +409,7 @@ Choose **Chart** on the toolbar to open **Visualize**. Select a type from the ga
 | **Label** | The column whose values appear along the label axis (or as pie slices). |
 | **Group dates by** | For a date label, choose None, Day, Week, Month, Quarter, or Year. In label order, missing periods appear as zero for counts and sums or as gaps for other values. If filling the gaps would exceed the point limit, the chart shows the returned dates and a note. |
 | **Week starts on** | For weekly groups, choose Monday (default) or Sunday. |
-| **Values** | Choose a function and column for each metric. **— Row Count —** counts rows per label. Use **Add value** to compare up to eight metrics on Bar, Column, Line and Area charts. KPI tiles show up to eight aggregated values. A single numeric metric on a bar, line, area or pie chart also offers **— Each Row —** when the chart has no series. |
+| **Values** | Choose a function and column for each metric. **— Row Count —** counts rows per label. Use **Add value** to compare up to eight metrics on Bar, Column, Line and Area charts. KPI tiles show up to eight aggregated values. Choose **— Each Row —** to plot a single numeric metric without a series. |
 | **Series** | Split one metric by another column. For example, choose Status as the label, Region as the series and Row Count as the value to compare the number of orders in each region. |
 | **Stacking** | On Bar, Column or Area charts, choose **Stacked** to stack non-negative values to show how each contributes to the total. |
 | **X / Y / Size** | Scatter and Bubble use numeric X and Y coordinates. Bubble also uses a non-negative Size. Leave Label empty for a point per row, or select a label and aggregate each coordinate to group the points. |
@@ -414,19 +417,36 @@ Choose **Chart** on the toolbar to open **Visualize**. Select a type from the ga
 | **Sort** | Order labels ascending or descending. A single metric without a series can also be sorted by value. |
 | **Label Axis Title / Value Axis Title** | Optional captions for charts with axes. |
 
-The chart draws the **whole filtered result**, never just one page, up to the report's
+The chart draws the **whole filtered result**, up to the report's
 point limit. The pager shows how many points the report returned. Hover over a bar or point for
 its value. When several datasets appear, the legend identifies each one. On a line chart,
 dash patterns also distinguish series. Open **View chart data** for the underlying table. Aggregated charts show one row per
 label and a column for each metric or series value. **Each Row** keeps each returned row, including repeated labels.
-Scatter and Bubble tables show the coordinates and, for Bubble, the size. **KPI tiles**
-show each metric’s label above its formatted value.
+Scatter and Bubble tables show the coordinates and, for Bubble, the size.
+
+![Order counts by status and region in a multi-series chart](images/chart-series.png)
+
+**KPI tiles** show each metric’s label above its formatted value.
+
+![KPI tiles with order count, total value and average order value](images/kpi-tiles.png)
 
 ### Calendar
 
-Choose **Calendar** on the toolbar to open **Visualize**, then select **Calendar** in the gallery. Select a **Start date** and an **Entry title**. Add an **End date** for events spanning several days, or a **Category** to label and colour related entries. Use the view chip to edit these choices later.
+Choose **Calendar** on the toolbar to open its settings in **Visualize**. You can also select **Calendar** in the gallery when the source includes a date column. Select a **Start date** and an **Entry title**. Add an **End date** for events spanning several days, or a **Category** to label and colour related entries. Use the view chip to edit these choices later.
 
-**Month** shows up to three entries per day. Select **+N more** to open the rest. **Week** places timed entries side by side when they overlap. **List** groups entries by day. **Previous**, **Today** and **Next** change the visible period. A saved calendar remembers its layout and opens on the current date.
+**Previous**, **Today** and **Next** change the visible period. A saved calendar remembers its layout and opens on the current date.
+
+**Month** shows up to three entries per day. Select **+N more** to open the rest.
+
+![Month calendar with entries arranged by day](images/calendar-month.png)
+
+**Week** shows all-day entries above the time grid and places overlapping timed entries side by side.
+
+![Week calendar with all-day and timed entries](images/calendar-week.png)
+
+**List** groups entries by day in chronological order.
+
+![Calendar list showing entries under their dates](images/calendar-list.png)
 
 In the grid, use the arrow keys to move between days. **Home** and **End** move to the edges of the week. **Page Up** and **Page Down** change the period. Press **Enter** to reach a day’s entries, **Tab** or **Shift+Tab** to move between them, and **Escape** to return to the day. If the report offers edit links, select an entry to open its record.
 
@@ -557,7 +577,7 @@ the data and download again.
 
 **Actions → Download → HTML** downloads one document with its styles included, ready to
 open in a browser. It uses the same report settings and every matching row, and includes
-control-break subtotals and aggregate totals. A Chart view downloads as its data table.
+control-break subtotals and aggregate totals. Chart downloads contain the underlying data. A series chart exports a row per label and series, and a KPI result has one column per metric. A calendar download includes all matching events across dates.
 Printing the document, or saving it as PDF from the browser, gives A4 portrait pages that
 repeat the column headings and keep each row on one page. When the row limit or the size
 limit would leave the document incomplete, the download is refused: add filters to narrow

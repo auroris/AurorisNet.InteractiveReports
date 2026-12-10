@@ -1,6 +1,6 @@
 # Interactive Reports
 
-Oracle APEX-style interactive reports for ASP.NET Core (.NET 8+). Configure a `SELECT` query, and users can search, filter, sort, control-break, compute columns, highlight rows, group, pivot, chart, save views, and export CSV/HTML.
+Oracle APEX-style interactive reports for ASP.NET Core (.NET 8+). Configure a `SELECT` query, and users can search, filter, sort, control-break, compute columns, highlight rows, group, pivot, build charts and KPI tiles, view events on a calendar, save views, and export CSV/HTML.
 
 ![MIT license](https://raw.githubusercontent.com/auroris/AurorisNet.Build/main/badges/license-mit.svg)
 ![.NET 8](https://raw.githubusercontent.com/auroris/AurorisNet.Build/main/badges/dotnet-8.svg)
