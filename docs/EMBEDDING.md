@@ -12,7 +12,7 @@ How to place the `<interactive-report>` element in a page and control it: attrib
 
 `ir.js` is served by `MapInteractiveReportJson` and defines the element. The element renders in a shadow root with its own styles, so page styles such as a CSS reset do not reach it, and its styles do not reach the page.
 
-When it connects, the element requests the report's schema, its saved-report list, and one document with data: the saved report named by `saved-report`, or the report's default. It renders that response without a second query. The server authorizes each of these requests.
+When it connects, the element requests the report's schema, its saved-report list, and one document with data: the saved report named by `saved-report`, or the report's default. For a calendar it then queries the visible date range. Other views render the returned data directly. The server authorizes each of these requests.
 
 The chart renderer, `ir-chart.js`, loads when a report or its **Visualize** preview first draws a chart on a canvas. Calendar views and KPI tiles use the viewer bundle.
 
