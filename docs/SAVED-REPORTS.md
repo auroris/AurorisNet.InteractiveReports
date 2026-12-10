@@ -1,6 +1,6 @@
 # Saved reports
 
-A saved report stores a user's report document: search, filters, columns, sorting, breaks, aggregates, computed columns, highlights and views. This guide covers storage, visibility, defaults, documents kept in source control, and the administration page. The [User guide](USER-GUIDE.md#saved-reports) describes saving from the report itself.
+A saved report stores a user's report document: search, filters, columns, sorting, breaks, aggregates, computed columns, highlights and views. Saving a calendar preserves its settings and drops the visible date range. This guide covers storage, visibility, defaults, documents kept in source control, and the administration page. The [User guide](USER-GUIDE.md#saved-reports) describes saving from the report itself.
 
 ## Terms
 

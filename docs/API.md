@@ -173,6 +173,8 @@ The resolver is a singleton, so its dependencies must be safe to hold for the li
 
 `maxRows` caps unpaged queries and downloads. A page size of `0` means all rows, up to `maxRows`. `maxPageSize` must not exceed a positive `maxRows`, and `defaultPageSize` must lie between 1 and `maxPageSize`.
 
+Calendar downloads ignore the visible date range and use `maxRows`. CSV and HTML list the calendar columns with their configured labels and formats.
+
 `maxCalendarEvents` caps the events returned by a calendar query. The default is 2,000 and the allowed range is 1–10,000. The result includes the full matching count in `totalRows`.
 
 `consistency: "snapshot"` runs every statement of one request in one snapshot: a `SNAPSHOT` transaction on SQL Server, a read-only transaction on Oracle, `REPEATABLE READ` on PostgreSQL and a read transaction on SQLite. The request fails when the database cannot provide the snapshot. On SQL Server that means `ALLOW_SNAPSHOT_ISOLATION` is off.

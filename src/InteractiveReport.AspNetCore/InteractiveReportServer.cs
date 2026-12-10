@@ -1196,13 +1196,37 @@ internal sealed class InteractiveReportServer(
         }
     }
 
+    /// <summary>Removes a stale calendar range on a metadata-only update while retaining the other stored fields.</summary>
+    private static string? StripStoredRange(string? json)
+    {
+        if (json is null) return null;
+        try
+        {
+            var fields = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(json);
+            if (fields is null) return json;
+            var ranges = fields.Keys.Where(key => key.Equals("range", StringComparison.OrdinalIgnoreCase)).ToArray();
+            if (ranges.Length == 0) return json;
+            foreach (var key in ranges) fields.Remove(key);
+            return JsonSerializer.Serialize(fields);
+        }
+        catch (JsonException)
+        {
+            // A metadata edit can still rename a stored report whose state needs repair.
+            return json;
+        }
+    }
+
     private ReportState ReadDocumentState(SavedReport saved)
-        => saved.Origin == SavedReportOrigin.Configured
+    {
+        var state = saved.Origin == SavedReportOrigin.Configured
             ? (saved.SourceFile is null ? null : configuredDocuments.Find(saved.ReportName, saved.SourceFile)?.State)
                 ?? throw new JsonException("The configured report document is unavailable.")
             : JsonSerializer.Deserialize<ReportState>(
                 saved.StateJson ?? throw new JsonException("The report document has no state."), IrJson.Options)
                 ?? throw new JsonException("The report document has no state.");
+        state.Range = null;
+        return state;
+    }
 
     public Task<InteractiveReportServerResult<SavedReportSummary>> SaveDocument(
         string reportName,
@@ -1549,8 +1573,9 @@ internal sealed class InteractiveReportServer(
                 TitleConflict(collision, candidate.Title));
 
         report.Title = candidate.Title.Trim();
-        if (candidate.StateChanged)
-            report.StateJson = JsonSerializer.Serialize(candidate.State, IrJson.Options);
+        report.StateJson = candidate.StateChanged
+            ? JsonSerializer.Serialize(candidate.State, IrJson.Options)
+            : StripStoredRange(report.StateJson);
         report.IsGlobal = candidate.Public;
         report.IsDefault = candidate.Default;
         report.Owner = candidate.Owner?.Trim();
@@ -1681,8 +1706,7 @@ internal sealed class InteractiveReportServer(
             var prepared = await PrepareQuery(definition, context, ct);
             definition = prepared.Definition;
             var contextParameters = prepared.Parameters;
-            candidate.State = await executor.RefreshSchemaCaches(
-                definition, candidate.State, contextParameters, ct);
+            candidate.State = await executor.PrepareSavedState(definition, candidate.State, contextParameters, ct);
             if (definition.RestrictsRowsPerCaller) ClearSchemaCaches(candidate.State);
             return null;
         }
@@ -1798,7 +1822,7 @@ internal sealed class InteractiveReportServer(
             var prepared = await PrepareQuery(definition, context, ct);
             definition = prepared.Definition;
             var contextParameters = prepared.Parameters;
-            var result = await executor.Query(definition, state, contextParameters, ct);
+            var result = await executor.Query(definition, state, contextParameters, action == InteractiveReportAction.Export, ct);
             var truncated = result.Page.Size == 0 && result.TotalRows > result.Rows.Count;
             return InteractiveReportServerResult<ReportResult>.Success(result, truncated);
         }

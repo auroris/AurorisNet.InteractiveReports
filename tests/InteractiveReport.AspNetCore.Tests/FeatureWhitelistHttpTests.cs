@@ -58,6 +58,7 @@ public sealed class FeatureWhitelistHttpTests : IAsyncLifetime
             ["InteractiveReport:Reports:open:Dialect"] = "Sqlite",
             ["InteractiveReport:Reports:open:Sql"] = "SELECT * FROM IR_FEATURE_TEST",
             ["InteractiveReport:Reports:open:Authorization:AllowAnonymous"] = "true",
+            ["InteractiveReport:Reports:open:MaxCalendarEvents"] = "1",
             ["InteractiveReport:Reports:open:Title"] = "Orders <print>",
             ["InteractiveReport:Reports:capped:Connection"] = "FeatureData",
             ["InteractiveReport:Reports:capped:Dialect"] = "Sqlite",
@@ -113,6 +114,63 @@ public sealed class FeatureWhitelistHttpTests : IAsyncLifetime
         SqliteConnection.ClearAllPools();
         if (Directory.Exists(_tempRoot))
             Directory.Delete(_tempRoot, recursive: true);
+    }
+
+    [Fact]
+    public async Task Calendar_downloads_use_the_unpaged_limit_and_lists_of_values_ignore_the_range()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var state = new ReportState
+        {
+            ActiveTable = "events", Range = new() { From = "2026-01-02", To = "2026-01-03" },
+            Tables = new() { ["events"] = new() { From = "definition", Composables = [
+                new TableComposable { Kind = "calendar", Start = "ir1", End = "ir2", Title = "LABEL", Category = "ID" },
+                new TableComposable { Kind = "compute", Computed = [
+                    new() { Id = "ir1", Expr = "TO_DATE('2026-01-01') + ID" },
+                    new() { Id = "ir2", Expr = "ir1 + 1" },
+                ] },
+                new TableComposable { Kind = "labels", Labels = new() { ["ir1"] = "Starts", ["ir2"] = "Ends", ["ID"] = "Category" } },
+                new TableComposable { Kind = "formats", Formats = new() { ["ID"] = new() { Mask = "000" } } },
+            ] } },
+        };
+        using var query = await _client.PostAsJsonAsync("/api/reports/open/query", state, ct);
+        using var data = JsonDocument.Parse(await query.Content.ReadAsStringAsync(ct));
+        Assert.Single(data.RootElement.GetProperty("rows").EnumerateArray());
+        using var csv = await _client.PostAsJsonAsync("/api/download/open/csv", state, ct);
+        csv.EnsureSuccessStatusCode();
+        var text = await csv.Content.ReadAsStringAsync(ct);
+        Assert.Contains("Starts,Ends,Label,Category", text);
+        Assert.Contains(",first,001", text);
+        Assert.Contains(",second,002", text);
+        Assert.Equal("false", csv.Headers.GetValues("X-IR-Truncated").Single());
+
+        using var html = await _client.PostAsJsonAsync("/api/download/open/html", state, ct);
+        html.EnsureSuccessStatusCode();
+        var markup = await html.Content.ReadAsStringAsync(ct);
+        Assert.Contains(">Starts</th>", markup);
+        Assert.Contains(">002</td>", markup);
+        Assert.Contains(">second</td>", markup);
+
+        state.Range.From = "bad";
+        using var lov = await _client.PostAsJsonAsync("/api/reports/open/lov", new { document = state, table = "events", column = "LABEL" }, ct);
+        lov.EnsureSuccessStatusCode();
+        using var choices = JsonDocument.Parse(await lov.Content.ReadAsStringAsync(ct));
+        Assert.Equal(["first", "second"], choices.RootElement.GetProperty("items").EnumerateArray().Select(i => i.GetString()));
+
+        using var capped = await _client.PostAsJsonAsync("/api/download/capped/csv", state, ct);
+        capped.EnsureSuccessStatusCode();
+        Assert.Equal("true", capped.Headers.GetValues("X-IR-Truncated").Single());
+        Assert.DoesNotContain(",second,", await capped.Content.ReadAsStringAsync(ct));
+        using var incomplete = await _client.PostAsJsonAsync("/api/download/capped/html", state, ct);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, incomplete.StatusCode);
+
+        state.Tables["points"] = new() { From = "definition", Composables = [
+            new() { Kind = "chart", Type = "bar", Label = "LABEL", Value = "ID" },
+        ] };
+        state.Tables["events"].From = "points";
+        using var derived = await _client.PostAsJsonAsync("/api/download/open/html", state, ct);
+        derived.EnsureSuccessStatusCode();
+        Assert.DoesNotContain("<caption>Chart data</caption>", await derived.Content.ReadAsStringAsync(ct));
     }
 
     [Fact]

@@ -94,6 +94,8 @@ public static class HtmlReportPresentation
         var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         while (active is not null && visited.Add(active) && result.Document?.Tables?.TryGetValue(active, out var activeTable) == true)
         {
+            if (active == result.Document.ActiveTable
+                && activeTable.Composables?.Any(c => c.Kind.Equals("calendar", StringComparison.OrdinalIgnoreCase)) == true) break;
             isChart |= activeTable.Composables?.Any(c => c.Kind.Equals("chart", StringComparison.OrdinalIgnoreCase)) == true;
             active = activeTable.From;
         }

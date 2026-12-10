@@ -4,7 +4,7 @@
 
 import { CalendarValidationError } from "./compiler.js";
 import { discoverSchema } from "./schema.js";
-import { executeReport, executeLov, exportCsv } from "./executor.js";
+import { executeReportQuery, executeLov, exportCsv } from "./executor.js";
 import { renderCsvTable } from "./presentation.js";
 import { renderHtmlReport, HtmlExportLimitError } from "./html.js";
 import {
@@ -134,6 +134,11 @@ export class InteractiveReportServer {
      * @returns {Promise<object>} ReportResult
      */
     async query(reportName, reportState = {}) {
+        return this.#query(reportName, reportState, false);
+    }
+
+    /** Shares definition lookup and execution between ordinary queries and file downloads. */
+    async #query(reportName, reportState, forDownload) {
         const key = String(reportName || "").toLowerCase();
         const def = this.definitions.get(key);
         if (!def) {
@@ -141,7 +146,7 @@ export class InteractiveReportServer {
         }
 
         const schema = this.getSchema(reportName);
-        return await executeReport(this.db, def, reportState, schema);
+        return await executeReportQuery(this.db, def, reportState, schema, forDownload);
     }
 
     /**
@@ -155,7 +160,11 @@ export class InteractiveReportServer {
      */
     async loadDocument(reportName, id = null, pageSize = null) {
         if (pageSize !== null && (!Number.isSafeInteger(pageSize) || pageSize < 1)) throw new TypeError("pageSize must be a positive integer.");
-        const initial = state => pageSize === null ? state : { ...state, page: { index: 1, size: pageSize } };
+        const initial = state => {
+            const { range, ...document } = state;
+            if (pageSize !== null) document.page = { index: 1, size: pageSize };
+            return document;
+        };
         const requested = id === null ? null : this.savedReports.load(reportName, id);
         if (id !== null && !requested) return null;
         const defaultId = this.savedReports.defaultReportIds.get(reportName.toLowerCase());
@@ -220,7 +229,7 @@ export class InteractiveReportServer {
             ...reportState,
             page: { index: 1, size: 0 },
         };
-        const result = await this.query(reportName, unpagedState);
+        const result = await this.#query(reportName, unpagedState, true);
         // Labels, masks, link text, and image URLs follow the same rules as the .NET file client.
         const table = renderCsvTable(result);
         return {
@@ -231,7 +240,7 @@ export class InteractiveReportServer {
 
     /** Creates the same complete, script-free HTML representation as the .NET file client. */
     async createHtmlExport(reportName, reportState = {}) {
-        const result = await this.query(reportName, { ...reportState, page: { index: 1, size: 0 } });
+        const result = await this.#query(reportName, { ...reportState, page: { index: 1, size: 0 } }, true);
         if (result.rows.length < result.totalRows)
             throw new HtmlExportLimitError("This report exceeds the export row limit. Narrow the filters and try again.");
         return renderHtmlReport(this.getSchema(reportName).title, result);

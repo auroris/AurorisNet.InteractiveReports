@@ -22,7 +22,13 @@ export class DefaultReportRequiredError extends Error {
     }
 }
 
-const clone = value => (value ? JSON.parse(JSON.stringify(value)) : {});
+/** Copies a stored view without the visible period of a calendar request. */
+function storedState(value) {
+    const state = value ? JSON.parse(JSON.stringify(value)) : {};
+    delete state.range;
+    return state;
+}
+
 const sameName = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
 
 /** Projects a stored record to the summary shape the C# server returns. */
@@ -69,7 +75,7 @@ export class EphemeralSavedReportStore {
             isGlobal: true,
             owner: null,
             modifiedUtc: new Date().toISOString(),
-            state: clone(defaultState),
+            state: storedState(defaultState),
         });
     }
 
@@ -115,7 +121,7 @@ export class EphemeralSavedReportStore {
             isGlobal: Boolean(isGlobal),
             owner: DEMO_USER,
             modifiedUtc: new Date().toISOString(),
-            state: clone(state),
+            state: storedState(state),
         };
         this.reports.set(id, record);
         return summaryOf(record);
@@ -131,7 +137,7 @@ export class EphemeralSavedReportStore {
     load(reportName, id) {
         const report = this.reports.get(Number(id));
         if (!report || !sameName(report.reportName, reportName)) return null;
-        return { summary: summaryOf(report), state: clone(report.state) };
+        return { summary: summaryOf(report), state: storedState(report.state) };
     }
 
     /**
@@ -172,7 +178,8 @@ export class EphemeralSavedReportStore {
             this.defaultReportIds.set(key, report.id);
         }
         Object.assign(report, next, { modifiedUtc: now });
-        if (state != null) report.state = clone(state);
+        if (state != null) report.state = storedState(state);
+        else delete report.state.range;
         return summaryOf(report);
     }
 

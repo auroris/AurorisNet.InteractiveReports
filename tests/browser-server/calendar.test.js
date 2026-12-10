@@ -184,3 +184,58 @@ test("calendar range checks civil dates and 400-day span only on its own active 
     assert.ok(!Object.hasOwn(result.document, "range"));
     assert.ok(result.columns.some(c => c.name === "notes"));
 });
+
+test("saving, updating, seeding and loading a calendar omit its request range", async () => {
+    const { server, state } = await events();
+    const store = server.savedReports;
+    const saved = store.save("events", { title: "Events", state });
+    assert.ok(!Object.hasOwn(store.reports.get(saved.id).state, "range"));
+    store.update(saved.id, { state });
+    assert.ok(!Object.hasOwn(store.reports.get(saved.id).state, "range"));
+    store.ensureDefault("events", state);
+    assert.ok(!Object.hasOwn(store.reports.get(store.defaultReportIds.get("events")).state, "range"));
+
+    store.reports.get(saved.id).state.range = { from: "invalid" };
+    const loaded = await server.loadDocument("events", saved.id);
+    assert.equal(loaded.summary.id, saved.id);
+    assert.ok(!Object.hasOwn(loaded.result.document, "range"));
+    assert.equal(loaded.result.totalRows, 4);
+    store.update(saved.id, { title: "Renamed" });
+    assert.ok(!Object.hasOwn(store.reports.get(saved.id).state, "range"));
+    assert.deepEqual(state.range, { from: "2026-01-10", to: "2026-01-11" });
+});
+
+test("calendar CSV and HTML export all filtered days up to maxRows, and category LOV ignores the period", async () => {
+    const { server, definition, state, calendar } = await events();
+    calendar.category = "id";
+    state.tables.events.composables.push(
+        { kind: "labels", labels: { start_date: "Starts", end_date: "Ends", id: "Category" } },
+        { kind: "formats", formats: { id: { mask: "000" } } });
+    const csv = await server.createCsvExport("events", state);
+    assert.equal(csv.truncated, false);
+    assert.match(csv.content, /Starts,Ends,Title,Category/);
+    assert.match(csv.content, /outside,004/);
+    assert.doesNotMatch(csv.content, /filtered|unsearched/);
+    const html = await server.createHtmlExport("events", state);
+    assert.match(html, />Starts<\/th>/);
+    assert.match(html, />004<\/td>/);
+    assert.match(html, />outside<\/td>/);
+
+    state.range.from = "invalid";
+    const lov = await server.lov("events", { document: state, table: "events", column: "id" });
+    assert.deepEqual(lov.items, [1, 2, 3, 4, 5]);
+    server.registerReport({ ...definition, maxRows: 3 });
+    const limited = await server.createCsvExport("events", state);
+    assert.equal(limited.truncated, true);
+    assert.equal(limited.content.trimEnd().split("\r\n").length, 4);
+    await assert.rejects(server.createHtmlExport("events", state), /exceeds the export row limit/);
+    server.registerReport({ ...definition, maxRows: 0 });
+    assert.equal((await server.createCsvExport("events", state)).content, csv.content);
+
+    state.tables.points = { from: "definition", composables: [
+        { kind: "chart", type: "bar", label: "start_date", value: "id" },
+    ] };
+    state.tables.events = { from: "points", composables: [{ kind: "calendar", start: "start_date", title: "id" }] };
+    state.search = "";
+    assert.doesNotMatch(await server.createHtmlExport("events", state), /<caption>Chart data<\/caption>/);
+});

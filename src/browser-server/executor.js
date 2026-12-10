@@ -14,9 +14,15 @@ import { parseExpression } from "./expressions/parser.js";
  * @param {object} discoveredSchema
  * @returns {Promise<object>} ReportResult matching the protocol contract
  */
-export async function executeReport(db, definition, requestedState, discoveredSchema) {
+export function executeReport(db, definition, requestedState, discoveredSchema) {
+    return executeReportQuery(db, definition, requestedState, discoveredSchema, false);
+}
+
+/** Executes a report or file request using its delivery limit and visible period. */
+export async function executeReportQuery(db, definition, requestedState, discoveredSchema, forDownload) {
     const startTime = Date.now();
     const document = resolveReportState(definition.defaultState, requestedState, definition.defaultPageSize);
+    if (forDownload) delete document.range;
     const activeTable = document.activeTable || "base";
 
     const compiler = new ComposableCompiler(db, definition, discoveredSchema);
@@ -120,9 +126,9 @@ export async function executeReport(db, definition, requestedState, discoveredSc
     const fetchLimit = !pageAll && hasBreaks ? pageSize + 1 : pageSize;
     const maxChartPoints = definition.limits?.maxChartPoints || definition.maxChartPoints || 1000;
 
-    const calendarCap = discoveredSchema.limits.maxCalendarEvents;
+    const calendarCap = forDownload ? (definition.maxRows ?? discoveredSchema.limits.maxRows) : discoveredSchema.limits.maxCalendarEvents;
     if (relation.calendar) {
-        limitClause = ` LIMIT ${calendarCap + 1}`;
+        if (calendarCap > 0) limitClause = ` LIMIT ${calendarCap + 1}`;
     } else if (isChartTerminal) {
         limitClause = ` LIMIT ${maxChartPoints + 1}`;
     } else if (pageAll) {
@@ -137,7 +143,7 @@ export async function executeReport(db, definition, requestedState, discoveredSc
     // ride along as hidden values so the grid and the CSV export can render them, matching the
     // .NET server's hidden projections.
     const projected = [...columns];
-    for (const c of relation.calendar ? [] : columns) {
+    for (const c of relation.calendar && !forDownload ? [] : columns) {
         const format = relation.formats[c.name.toUpperCase()];
         const renderer = String(format?.displayAs ?? "").trim().toLowerCase();
         if (renderer !== "link" && renderer !== "image") continue;
@@ -164,7 +170,7 @@ export async function executeReport(db, definition, requestedState, discoveredSc
     const pageParams = [...highlightBindings, ...currentBindings];
 
     const pageResult = db.query(pageSql, pageParams);
-    let rows = relation.calendar ? pageResult.rows.slice(0, calendarCap) : pageResult.rows;
+    let rows = relation.calendar && calendarCap > 0 ? pageResult.rows.slice(0, calendarCap) : pageResult.rows;
 
     let breakContinues = false;
     if (!pageAll && hasBreaks && rows.length > pageSize) {
@@ -306,7 +312,7 @@ export async function executeReport(db, definition, requestedState, discoveredSc
         availableColumns,
         configuredLabels: definition.columnLabels || {},
         rows,
-        page: relation.calendar || isChartTerminal
+        page: (relation.calendar && !forDownload) || isChartTerminal
             ? { index: 1, size: Math.max(1, rows.length) }
             : { index: pageIndex, size: pageSize },
         totalRows,
@@ -374,6 +380,7 @@ export async function executeLov(db, definition, request, discoveredSchema) {
     }
 
     const document = resolveReportState(definition.defaultState, request.document);
+    delete document.range;
     const activeTable = document.activeTable;
 
     const requestedTable = typeof request.table === "string" ? request.table.trim() : "";

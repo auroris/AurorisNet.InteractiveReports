@@ -140,6 +140,79 @@ public sealed class ConfiguredReportDocumentHttpTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Calendar_range_is_stripped_from_created_updated_imported_and_loaded_states()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var store = _app!.Services.GetRequiredService<ISavedReportStore>();
+        var calendar = new TableComposable { Kind = "calendar", Start = "ir1", Title = "LABEL" };
+        var state = new ReportState
+        {
+            Search = "", ActiveTable = "events", Range = new() { From = "bad", To = "bad" },
+            Tables = new() { ["events"] = new() { From = "definition", Composables = [
+                calendar, new TableComposable { Kind = "compute", Computed = [
+                    new() { Id = "ir1", Expr = "TO_DATE('2026-01-01') + ID" },
+                ] },
+            ] } },
+        };
+        using var saved = await _client.PostAsJsonAsync($"/api/reports/{ReportName}/saved", new { title = "Calendar", state }, ct);
+        Assert.Equal(HttpStatusCode.Created, saved.StatusCode);
+        var id = (await ReadJson(saved)).GetProperty("id").GetInt64();
+        var stored = await store.Get(id, ct);
+        Assert.DoesNotContain("\"range\"", stored!.StateJson);
+
+        calendar.Layout = "list";
+        using var updated = await _client.PutAsJsonAsync($"/api/reports/{id}", new { state }, ct);
+        Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
+        stored = await store.Get(id, ct);
+        Assert.DoesNotContain("\"range\"", stored!.StateJson);
+        Assert.Contains("\"layout\":\"list\"", stored.StateJson);
+
+        using var imported = await _client.PostAsJsonAsync($"/api/reports/admin/{ReportName}/documents",
+            new { title = "Imported calendar", state }, ct);
+        Assert.Equal(HttpStatusCode.Created, imported.StatusCode);
+        var importedId = (await ReadJson(imported)).GetProperty("id").GetInt64();
+        Assert.DoesNotContain("\"range\"", (await store.Get(importedId, ct))!.StateJson);
+
+        // An existing record may already contain a stale request range.
+        Assert.True(await store.Update(stored with { StateJson = JsonSerializer.Serialize(state, IrJson.Options) }, stored, ct));
+        var loaded = (await GetJson($"/api/reports/{ReportName}/{id}")).GetProperty("result");
+        Assert.Equal(2, loaded.GetProperty("rows").GetArrayLength());
+        Assert.False(loaded.GetProperty("document").TryGetProperty("range", out _));
+        var exported = await GetJson($"/api/reports/admin/saved/{id}/document");
+        Assert.False(exported.GetProperty("state").TryGetProperty("range", out _));
+        using var renamed = await _client.PutAsJsonAsync($"/api/reports/{id}", new { title = "Renamed calendar" }, ct);
+        Assert.Equal(HttpStatusCode.OK, renamed.StatusCode);
+        Assert.DoesNotContain("\"range\"", (await store.Get(id, ct))!.StateJson);
+    }
+
+    [Fact]
+    public async Task Configured_calendar_range_stays_out_of_the_cached_file_and_its_hydrated_view()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await File.WriteAllTextAsync(_defaultPath, """
+            { "title": "Committed Default", "default": true, "state": {
+                "search": "", "activeTable": "events", "range": { "from": "bad", "to": "bad" },
+                "tables": { "events": { "from": "definition", "composables": [
+                    { "kind": "calendar", "start": "ir1", "title": "LABEL" },
+                    { "kind": "compute", "computed": [{ "id": "ir1", "expr": "TO_DATE('2026-01-01') + ID" }] }
+                ] } }
+            } }
+            """, ct);
+        var store = _app!.Services.GetRequiredService<ISavedReportStore>();
+        await store.Delete(_reportId, ct);
+        await _app.Services.GetRequiredService<ConfiguredReportDocumentSynchronizer>().EnsureSynced(ct);
+        var identity = await store.FindDefault(ReportName, ct);
+        Assert.NotNull(identity);
+        Assert.Null(identity.StateJson);
+        var file = _app.Services.GetRequiredService<ConfiguredReportDocumentStore>().Find(ReportName, identity.SourceFile!);
+        Assert.Null(file!.State.Range);
+        Assert.DoesNotContain("\"range\"", file.StateJson);
+        var loaded = (await GetJson($"/api/reports/{ReportName}/{identity.Id}")).GetProperty("result");
+        Assert.False(loaded.GetProperty("document").TryGetProperty("range", out _));
+        Assert.Equal(2, loaded.GetProperty("rows").GetArrayLength());
+    }
+
+    [Fact]
     public async Task A_configured_file_default_supersedes_the_synthetic_default()
     {
         var persisted = await _app!.Services.GetRequiredService<ISavedReportStore>()

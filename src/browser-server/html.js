@@ -82,6 +82,8 @@ export function renderHtmlReport(title, result) {
         visited.add(active.toLowerCase());
         const current = lookup(result.document?.tables, active);
         if (!current) break;
+        if (active === result.document.activeTable && current.composables?.some(item => item.kind?.trim().toLowerCase() === "calendar"))
+            break;
         chart ||= current.composables?.some(item => item.kind?.toLowerCase() === "chart");
         active = current.from;
     }

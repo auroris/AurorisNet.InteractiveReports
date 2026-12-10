@@ -195,6 +195,7 @@ public sealed class ConfiguredReportDocumentStore : IDisposable
             throw new InvalidOperationException(
                 $"Report '{reportName}': document file '{configuredPath}' requires a state object.");
 
+        envelope.State.Range = null;
         var loaded = new CachedFile(
             envelope.Title.Trim(),
             envelope.Default,

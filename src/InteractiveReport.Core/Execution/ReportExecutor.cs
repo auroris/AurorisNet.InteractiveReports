@@ -21,6 +21,8 @@ namespace InteractiveReport.Core.Execution;
 /// </summary>
 public sealed class ReportExecutor
 {
+    private enum QueryPurpose { Validate, Save, Query, Download }
+
     /// <summary>Caps every list-of-values response, independently of report row limits.</summary>
     public const int MaxLovItems = 50;
 
@@ -129,8 +131,13 @@ public sealed class ReportExecutor
             contextParams,
             evaluationUtcNow,
             ct,
-            executeActive: false)).Document;
+            QueryPurpose.Validate)).Document;
     }
+
+    /// <summary>Refreshes a detached saved document after dropping its request-only calendar range.</summary>
+    internal async Task<ReportState> PrepareSavedState(
+        ReportDefinition definition, ReportState state, IReadOnlyDictionary<string, object?> contextParams, CancellationToken ct)
+        => (await RefreshSchemaCachesCore(definition, state, contextParams, DateTime.UtcNow, ct, QueryPurpose.Save)).Document;
 
     /// <summary>
     /// Resolves, validates, compiles, and executes the active table as one coherent report request.
@@ -148,11 +155,20 @@ public sealed class ReportExecutor
     /// var result = await executor.Query(definition, state, contextParameters, ct);
     /// ]]></code>
     /// </example>
-    public async Task<ReportResult> Query(
+    public Task<ReportResult> Query(
         ReportDefinition definition,
         ReportState state,
         IReadOnlyDictionary<string, object?> contextParams,
         CancellationToken ct = default)
+        => Query(definition, state, contextParams, forDownload: false, ct);
+
+    /// <summary>Executes the same authorized query pipeline with the file writer's calendar delivery limit.</summary>
+    internal async Task<ReportResult> Query(
+        ReportDefinition definition,
+        ReportState state,
+        IReadOnlyDictionary<string, object?> contextParams,
+        bool forDownload,
+        CancellationToken ct)
     {
         var evaluationUtcNow = DateTime.UtcNow;
         var refreshed = await RefreshSchemaCachesCore(
@@ -161,7 +177,7 @@ public sealed class ReportExecutor
             contextParams,
             evaluationUtcNow,
             ct,
-            executeActive: true);
+            forDownload ? QueryPurpose.Download : QueryPurpose.Query);
         var target = refreshed.Document.Tables is { Count: > 0 }
             ? refreshed.Document.ActiveTable!
             : "definition";
@@ -237,6 +253,7 @@ public sealed class ReportExecutor
                 + $"{defaultErrors[0].Path}: {defaultErrors[0].Message}.");
 
         var document = ReportStateResolver.Resolve(definition.DefaultState, request.Document);
+        document.Range = null;
         ValidateSyntheticColumnIdentities(document);
         var activeTable = document.Tables is { Count: > 0 }
             ? ResolveActiveTable(document)
@@ -306,7 +323,7 @@ public sealed class ReportExecutor
     /// <param name="contextParams">Request-scoped parameter values referenced by the report definition.</param>
     /// <param name="evaluationUtcNow">The fixed UTC timestamp used to evaluate time-sensitive expressions consistently throughout the request.</param>
     /// <param name="ct">Cancels schema discovery, read-scope setup, pivot discovery, compilation, and execution.</param>
-    /// <param name="executeActive">Whether to materialize the active terminal after compilation.</param>
+    /// <param name="purpose">Selects active-table execution, schema validation or saved-state preparation.</param>
     /// <returns>The detached effective document and any active result keyed by table id.</returns>
     /// <remarks>Opens one connection/read scope, refreshes advisory caches on compiled tables, and may execute database queries.</remarks>
     /// <exception cref="ReportValidationException">Thrown when the report state violates the report contract.</exception>
@@ -317,7 +334,7 @@ public sealed class ReportExecutor
         IReadOnlyDictionary<string, object?> contextParams,
         DateTime evaluationUtcNow,
         CancellationToken ct,
-        bool executeActive)
+        QueryPurpose purpose)
     {
         var structural = StateStructureValidator.Collect(state);
         if (structural.Count > 0)
@@ -339,6 +356,7 @@ public sealed class ReportExecutor
         // client adopts this value, so inherited default tables and their refreshed caches must
         // be present in the response.
         var document = ReportStateResolver.Resolve(definition.DefaultState, state);
+        if (purpose is QueryPurpose.Save or QueryPurpose.Download) document.Range = null;
         // A previously returned pivot cache may contain values from a different caller's
         // dataset. Refresh it even when that table is dormant in this request.
         if (definition.RestrictsRowsPerCaller && document.Tables is not null)
@@ -376,10 +394,10 @@ public sealed class ReportExecutor
                     reader.ReadPivotGroups(query, rowDimensions, columnDimensions, values, token));
             foreach (var tableId in refreshTargets)
                 _ = await tableCompiler.Compile(tableId, ct);
-            if (executeActive)
+            if (purpose is QueryPurpose.Query or QueryPurpose.Download)
             {
                 var activePlan = tableCompiler.CompleteForTarget(
-                    await tableCompiler.Compile(activeTable, ct));
+                    await tableCompiler.Compile(activeTable, ct), purpose == QueryPurpose.Download);
                 executed[activeTable] = await ExecuteComposablePlan(
                     definition,
                     activePlan,

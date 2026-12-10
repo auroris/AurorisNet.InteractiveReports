@@ -102,9 +102,10 @@ internal sealed class ComposableTableCompiler
     /// Request overlays are deliberately absent from memoized exports so descendants cannot inherit them.
     /// </summary>
     /// <param name="plan">The structurally compiled table to finish for execution.</param>
+    /// <param name="forDownload">Whether to deliver calendar rows across all dates using the unpaged row limit.</param>
     /// <returns>A copy containing the active execution relation, terminal bindings, request overlay, and execution bundle.</returns>
     /// <exception cref="ReportValidationException">Thrown when request search, pivot totals, terminal widths, or local instructions are incompatible.</exception>
-    public CompiledComposableTable CompleteForTarget(CompiledComposableTable plan)
+    public CompiledComposableTable CompleteForTarget(CompiledComposableTable plan, bool forDownload = false)
     {
         ValidatePivotTotalsCompatibility(plan);
         var request = BoundRequestOverlay.From(_definition, _document);
@@ -137,7 +138,7 @@ internal sealed class ComposableTableCompiler
             ignored);
         ValidateTerminalWidths(plan, terminal, errors);
         ValidatePivotFooterAggregateCompatibility(plan, terminal, errors);
-        var projection = terminal.Calendar is not null
+        var projection = terminal.Calendar is not null && !forDownload
             ? terminal.SelectColumns.ToList()
             : ColumnBindingRules.ResolveRendererColumns(
                 plan.Formats,
@@ -167,7 +168,10 @@ internal sealed class ComposableTableCompiler
         if (errors.Count > 0) throw new ReportValidationException(errors);
         TerminalLimit? limit = null;
         if (terminal.Calendar is not null)
-            limit = new TerminalLimit(_definition.MaxCalendarEvents, OverflowPolicy.Truncate);
+        {
+            if (forDownload) request = request with { PageIndex = 1, PageSize = 0, PageAll = true };
+            else limit = new TerminalLimit(_definition.MaxCalendarEvents, OverflowPolicy.Truncate);
+        }
         else if (plan.LastShape is { Kind: ShapeKind.Chart }
             && plan.Relation.Schema.Columns.Take(2).All(shapeColumn =>
                 terminal.SelectColumns.Any(selected => string.Equals(
