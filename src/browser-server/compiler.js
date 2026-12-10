@@ -2,7 +2,7 @@
 // Compiles the named-table relation graph, composables (compute, filter, group, pivot, chart, etc.),
 // toolbar search, sorts, and terminal queries (page rows, count, aggregates, break totals, highlights).
 
-import { parseExpression } from "./expressions/parser.js";
+import { ExprError, parseExpression } from "./expressions/parser.js";
 import { emitSqlite, escapeLikePattern, expressionType } from "./expressions/emitter.js";
 import { prettify } from "./schema.js";
 
@@ -56,13 +56,50 @@ export function resolveReportState(defaults, requested, defaultPageSize = 50) {
 export class CalendarValidationError extends Error {}
 
 /**
+ * Counts authored computations on the active path, including disabled rules, before parsing expressions.
+ * @param {object} document The report being compiled for a calendar.
+ */
+function validateCalendarComputeBudget(document) {
+    const ancestry = [];
+    const visited = new Set();
+    let tableId = document.activeTable;
+    while (tableId && tableId.toLowerCase() !== "definition") {
+        const table = document.tables[tableId];
+        if (!table) throw new Error(`Unknown table '${tableId}' in report document.`);
+        if (visited.has(tableId)) {
+            const parent = ancestry.at(-1);
+            throw new CalendarValidationError(`tables.${parent}.from: table delegation contains a cycle at '${tableId}'`);
+        }
+        visited.add(tableId);
+        ancestry.push(tableId);
+        tableId = table.from;
+    }
+
+    let total = 0;
+    const message = "at most 20 computed columns per report state";
+    for (const id of ancestry.reverse()) {
+        const paths = [];
+        for (const [i, comp] of (document.tables[id].composables || []).entries()) {
+            if (String(comp.kind).trim().toLowerCase() !== "compute") continue;
+            const path = `tables.${id}.composables[${i}].computed`;
+            const count = comp.computed?.length || 0;
+            if (count > 20) throw new CalendarValidationError(`${path}: ${message}`);
+            total += count;
+            paths.push(path);
+        }
+        if (total > 20) throw new CalendarValidationError(`${paths.sort()[0]}: ${message}`);
+    }
+}
+
+/**
  * Orders the contributing table's shape, computed dependencies and filters before calendar projection.
  * @param {Array<object>} composables Authored operations in document order.
  * @param {string[]} kinds Canonical kind for each composable.
  * @param {string} tableId Owning table id for computed-column diagnostics.
+ * @param {Map<object, object>} expressions Receives each rule’s parsed expression and original document path.
  * @returns {Array<object>} Operations over the relation feeding the calendar.
  */
-function calendarOperations(composables, kinds, tableId) {
+function calendarOperations(composables, kinds, tableId, expressions) {
     const pending = new Map();
     for (const [i, comp] of composables.entries()) {
         if (kinds[i] !== "compute") continue;
@@ -73,7 +110,14 @@ function calendarOperations(composables, kinds, tableId) {
             if (pending.has(id))
                 throw new CalendarValidationError(`${path}.id: duplicate computed column id '${rule.id}'`);
             const references = new Set();
-            collectReferences(parseExpression(rule.expr), references);
+            try {
+                const ast = parseExpression(rule.expr);
+                collectReferences(ast, references);
+                expressions.set(rule, { ast, path, references });
+            } catch (error) {
+                if (error instanceof ExprError) throw new CalendarValidationError(`${path}.expr: ${error.message}`);
+                throw error;
+            }
             pending.set(id, { rule, path, references });
         }
     }
@@ -81,7 +125,7 @@ function calendarOperations(composables, kinds, tableId) {
     const names = [...pending.keys()].sort();
     while (pending.size) {
         const next = names.find(id => pending.has(id)
-            && ![...pending.get(id).references].some(reference => pending.has(reference)));
+            && ![...pending.get(id).references].some(reference => pending.has(reference.toUpperCase())));
         if (next === undefined) {
             const unresolved = names.filter(id => pending.has(id)).map(id => pending.get(id));
             const ids = unresolved.map(entry => `'${entry.rule.id}'`).join(", ");
@@ -101,7 +145,7 @@ function calendarOperations(composables, kinds, tableId) {
 
 /** Collects column references from a parsed expression, including CASE branches and function arguments. */
 function collectReferences(node, references) {
-    if (node.type === "col") references.add(node.name.toUpperCase());
+    if (node.type === "col") references.add(node.name);
     for (const value of Object.values(node)) {
         if (value !== null && typeof value === "object") collectReferences(value, references);
     }
@@ -172,6 +216,9 @@ export class ComposableCompiler {
             throw new Error(`Unknown table '${tableId}' in report document.`);
         }
 
+        const activeCalendar = document.tables[document.activeTable]?.composables?.some(
+            c => String(c.kind).trim().toLowerCase() === "calendar");
+        if (activeCalendar && tableId === document.activeTable) validateCalendarComputeBudget(document);
         const from = table.from || "definition";
         let relation;
 
@@ -233,10 +280,9 @@ export class ComposableCompiler {
                     throw new CalendarValidationError(`${path}[${i}]: a calendar table cannot contain '${kind}'`);
             }
         }
-        const activeCalendar = document.tables[document.activeTable]?.composables?.some(
-            c => String(c.kind).trim().toLowerCase() === "calendar");
-        const operations = activeCalendar ? calendarOperations(composables, kinds, tableId) : composables;
-        for (const composable of operations) await this.applyComposable(relation, composable);
+        const expressions = activeCalendar ? new Map() : null;
+        const operations = activeCalendar ? calendarOperations(composables, kinds, tableId, expressions) : composables;
+        for (const composable of operations) await this.applyComposable(relation, composable, expressions);
         if (calendarIndex >= 0 && tableId === document.activeTable) {
             const spec = composables[calendarIndex];
             const path = `tables.${tableId}.composables[${calendarIndex}]`;
@@ -275,7 +321,7 @@ export class ComposableCompiler {
         return relation;
     }
 
-    async applyComposable(rel, comp) {
+    async applyComposable(rel, comp, expressions) {
         const kind = String(comp.kind || "").toLowerCase();
 
         switch (kind) {
@@ -310,13 +356,27 @@ export class ComposableCompiler {
                 const rules = comp.computed || [];
                 for (const rule of rules) {
                     if (rule.enabled === false) continue;
-                    const ast = parseExpression(rule.expr);
-                    const { sql: exprSql, bindings: exprBindings } = emitSqlite(ast, rel.physicalColumns, rel.schema);
+                    const source = expressions?.get(rule);
+                    if (source) {
+                        for (const name of source.references) {
+                            if (!Object.hasOwn(rel.physicalColumns, name.toUpperCase()))
+                                throw new CalendarValidationError(`${source.path}.expr: unknown column '${name}' at this transformation stage`);
+                        }
+                    }
+                    const ast = source?.ast ?? parseExpression(rule.expr);
+                    let emitted;
+                    try {
+                        emitted = emitSqlite(ast, rel.physicalColumns, rel.schema);
+                    } catch (error) {
+                        if (source && error instanceof ExprError)
+                            throw new CalendarValidationError(`${source.path}.expr: ${error.message}`);
+                        throw error;
+                    }
                     const compAlias = this.nextCol("__irc_comp_");
                     const relAlias = this.nextRel();
 
-                    rel.querySql = `SELECT *, (${exprSql}) AS "${compAlias}" FROM (${rel.querySql}) AS ${relAlias}`;
-                    rel.bindings.unshift(...exprBindings);
+                    rel.querySql = `SELECT *, (${emitted.sql}) AS "${compAlias}" FROM (${rel.querySql}) AS ${relAlias}`;
+                    rel.bindings.unshift(...emitted.bindings);
                     rel.physicalColumns[rule.id.toUpperCase()] = compAlias;
                     rel.schema.push({
                         name: rule.id,

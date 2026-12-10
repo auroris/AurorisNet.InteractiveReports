@@ -93,6 +93,41 @@ test("forward references and date offsets produce the calendar range edges", asy
     assert.equal(result.totalRows, 2);
 });
 
+test("calendar computations count disabled rules and every ancestor before parsing", async () => {
+    const { server, state } = await events();
+    const rules = count => Array.from({ length: count }, (_, i) => ({ id: `ir${i}`, expr: "1", enabled: false }));
+    const ancestor = { kind: "compute", computed: rules(19) };
+    state.tables.source = { from: "definition", composables: [ancestor] };
+    state.tables.events.from = "source";
+    const local = { kind: "compute", computed: [{ id: "ir20", expr: "1" }] };
+    state.tables.events.composables.push(local);
+    assert.equal((await server.query("events", state)).totalRows, 3);
+
+    ancestor.computed[0] = { id: "ir0", expr: "(" };
+    local.computed.push({ id: "ir21", expr: "1" });
+    const message = "at most 20 computed columns per report state";
+    await assert.rejects(server.query("events", state), { message: `tables.events.composables[2].computed: ${message}` });
+    ancestor.computed = rules(21);
+    await assert.rejects(server.query("events", state), { message: `tables.source.composables[0].computed: ${message}` });
+});
+
+test("calendar parse and emission diagnostics retain authored rule paths after ordering", async () => {
+    const { server, state } = await events();
+    const invalid = { id: "ir1", expr: "(" };
+    state.tables.events.composables.push(
+        { kind: "compute", computed: [{ id: "ir0", expr: "1", enabled: false }, invalid] },
+        { kind: "compute", computed: [{ id: "ir2", expr: "TO_DATE(start_date)" }] });
+    for (const [expr, reason] of [["(", "unexpected end of expression"],
+        ["ir2 + ir2", "two dates cannot be added at position 5"],
+        ["TO_DATE(Missing)", "unknown column 'Missing' at this transformation stage"]]) {
+        invalid.expr = expr;
+        const response = await server.handleRequest("/api/reports/events/query", { method: "POST", body: state });
+        assert.equal(response.status, 400);
+        const error = await response.json();
+        assert.equal(error.details, `tables.events.composables[2].computed[1].expr: ${reason}`);
+    }
+});
+
 test("calendar validation responses retain the document path alongside localized errors", async () => {
     const { server, state } = await events();
     state.range.to = state.range.from;
