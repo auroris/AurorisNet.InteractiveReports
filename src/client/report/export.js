@@ -3,6 +3,45 @@
 // over the same request.
 
 import { apiUrl, download, saveBlob } from "../core/api.js";
+import { h } from "preact";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { downloadButton as styles } from "../.generated/styles.js";
+
+/** A download-only follower also needs its source's first accepted parameter snapshot. */
+function canExport(w) {
+    return w.definitionName && w.schema && w.doc
+        && (w.lastResult || w.downloadOnly && (!w.parameterSource || w._sharedParameters));
+}
+
+/** Requests a CSV from the current document and saves it only when it contains the full result. */
+export function DownloadButton({ w }) {
+    const pending = useRef(null);
+    const [state, setState] = useState("ready");
+    useLayoutEffect(() => () => pending.current?.abort(), []);
+    const start = async () => {
+        if (pending.current || !canExport(w)) return;
+        const controller = new AbortController();
+        pending.current = controller;
+        setState("exporting");
+        w.clearError();
+        try {
+            const { blob, filename, truncated } = await w.getExport("csv", { signal: controller.signal });
+            if (controller.signal.aborted) return;
+            if (!truncated) saveBlob(blob, filename);
+            setState(truncated ? "truncated" : "ready");
+        } catch (error) {
+            if (controller.signal.aborted) return;
+            setState("ready");
+            w.showError(error);
+        } finally {
+            pending.current = null;
+        }
+    };
+    const label = w.getAttribute("report-title")?.trim() || w.schema?.title || w.definitionName || w.t("menu.download");
+    return h("div", { class: styles.surface },
+        h("button", { type: "button", class: "ir-btn", disabled: !canExport(w) || state === "exporting", onClick: start }, label),
+        h("div", { role: "status", class: styles.status }, state === "truncated" ? w.t("parameters.fileTruncated") : ""));
+}
 
 /**
  * Creates the error used when an operation requires a valid report state.
@@ -31,7 +70,7 @@ function invalidState(message) {
 export async function retrieveExport(w, format = "csv", { signal } = {}) {
     format = String(format ?? "").trim().toLowerCase();
     if (!format) throw new TypeError("Export format must not be empty.");
-    if (!w.definitionName || !w.schema || !w.doc || !w.lastResult)
+    if (!canExport(w))
         throw invalidState("The report must finish loading before it can be exported.");
 
     const { blob, filename, truncated, response } = await download(

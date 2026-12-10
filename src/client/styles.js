@@ -9,5 +9,6 @@ export { default as grid } from "./report/render/grid.module.css";
 export { default as kpi } from "./report/render/kpi.module.css";
 export { default as pager } from "./report/render/pager.module.css";
 export { default as parameters } from "./report/render/parameters.module.css";
+export { default as downloadButton } from "./report/export.module.css";
 export { default as rules } from "./report/dialogs/rules.module.css";
 export { default as columnDialogs } from "./report/dialogs/columns.module.css";

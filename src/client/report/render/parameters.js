@@ -34,7 +34,7 @@ function fillFields(form, specs, values) {
 /** Owns the parameter fields until the next accepted query replaces their values and cutoff. */
 function ParameterBar({ w }) {
     const { parameters, timeZone, today } = w.schema;
-    const accepted = w.lastResult?.document;
+    const accepted = w.downloadOnly ? w.doc : w.lastResult?.document;
     const form = useRef(null);
     const errorId = useId();
     const [dirty, setDirty] = useState(false);
@@ -43,7 +43,7 @@ function ParameterBar({ w }) {
         fillFields(form.current, parameters, accepted?.parameters ?? w.doc?.parameters);
         setDirty(false);
         setError(null);
-    }, [w.schema, w.lastResult]);
+    }, [w.schema, accepted]);
 
     const edit = () => { setDirty(true); setError(null); };
     const invalid = (control, key, label) => {
@@ -126,6 +126,6 @@ function ParameterBar({ w }) {
 
 /** Mounts or updates the parameter group above the toolbar when the schema declares reader inputs. */
 export function renderParameters(w, container) {
-    container.hidden = !w.schema?.parameters?.length;
+    container.hidden = !!w.parameterSource || !w.schema?.parameters?.length;
     mount(w, container, container.hidden ? null : h(ParameterBar, { w }));
 }

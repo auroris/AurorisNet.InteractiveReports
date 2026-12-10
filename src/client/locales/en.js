@@ -38,6 +38,8 @@ export const errors = {
 
 export const messages = {
     "parameters.label": "Report parameters",
+    "parameters.sourceMissing": "Report parameter source “{id}” was not found.",
+    "parameters.fileTruncated": "The file was cut at the row limit.",
     "parameters.from": "From",
     "parameters.to": "To",
     "parameters.thisMonth": "This month",

@@ -13,6 +13,13 @@ import { actionsMenuItems, openActionsMenu } from "./menus.js";
 import { loadSavedById, refreshSavedSelect, resetToDefault } from "./saved.js";
 import { openHelpDialog } from "./help.js";
 import { applyCreateButton } from "./create-link.js";
+import { DownloadButton } from "./export.js";
+
+/** Refreshes the export label and availability without interrupting an active download. */
+export function refreshDownloadButton(w) {
+    if (w.els?.downloadWrap)
+        mount(w, w.els.downloadWrap, h(DownloadButton, { w, key: w._seq }));
+}
 
 /**
  * Creates the report widget's persistent toolbar, banner, content, and paging regions.
@@ -26,6 +33,14 @@ export function buildSkeleton(w) {
     const els = w.els = {};
     // Other renderers own the contents of these slots for the lifetime of the shell.
     const ref = name => node => { if (node) els[name] = node; };
+    if (w.downloadOnly) {
+        mount(w, w._mount, h(Fragment, null,
+            h("div", { ref: ref("parameters"), hidden: true }),
+            h("div", { ref: ref("downloadWrap") }),
+            h("div", { ref: ref("errorSlot"), class: "ir-notices", role: "alert", "aria-atomic": "true" })));
+        refreshDownloadButton(w);
+        return;
+    }
     const view = (mode, icon, label) => h("button", {
         type: "button", class: `ir-btn ${styles.view}`, "data-mode": mode,
         title: label, "aria-label": label, "aria-pressed": "false",

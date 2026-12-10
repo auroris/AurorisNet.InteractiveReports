@@ -38,6 +38,8 @@ export const errors = {
 
 export const messages = {
     "parameters.label": "Paramètres du rapport",
+    "parameters.sourceMissing": "La source de paramètres du rapport « {id} » est introuvable.",
+    "parameters.fileTruncated": "Le fichier a été tronqué à la limite de lignes.",
     "parameters.from": "Du",
     "parameters.to": "Au",
     "parameters.thisMonth": "Ce mois-ci",

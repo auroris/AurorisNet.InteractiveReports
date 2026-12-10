@@ -1,0 +1,2 @@
+.surface { padding: 8px 12px; }
+.status:not(:empty) { margin-top: 6px; color: var(--ir-text-muted); }
