@@ -396,25 +396,28 @@ sorted, hidden, or formatted like an ordinary column.
 
 ### Chart
 
-Choose **Chart** on the toolbar to open **Visualize**. Select a type from the gallery and choose the label and metric. The preview updates after you pause, or when you select **Preview** on reports configured for manual previews. **Apply** opens the resulting view. In **More options** you can change sorting, orientation and axis titles.
+Choose **Chart** on the toolbar to open **Visualize**. Select a type from the gallery and choose a label and the values to plot. The preview updates after you pause, or when you select **Preview** on reports configured for manual previews. **Apply** opens the resulting view. In **More options** you can change sorting, orientation and axis titles.
 
 ![A bar chart of the sum of Amount by Region, with the chart-data disclosure beneath it](images/chart-view.png)
 
 | Field | Meaning |
 |---|---|
-| **Visualization type** | Bar (horizontal), Column (vertical), Line, Area or Pie. |
+| **Visualization type** | Bar (horizontal), Column (vertical), Line, Area, Pie or Donut. |
 | **Label** | The column whose values appear along the label axis (or as pie slices). |
 | **Group dates by** | For a date label, choose None, Day, Week, Month, Quarter, or Year. In label order, missing periods appear as zero for counts and sums or as gaps for other values. If filling the gaps would exceed the point limit, the chart shows the returned dates and a note. |
 | **Week starts on** | For weekly groups, choose Monday (default) or Sunday. |
-| **Value** | *Function of Column*: what each bar or point measures. **— Row Count —** counts rows per label. A numeric column also offers **— Each Row —**, which plots every row without summarising. |
+| **Values** | Choose a function and column for each metric. **— Row Count —** counts rows per label. Use **Add value** to compare up to eight metrics on Bar, Column, Line and Area charts. A single numeric metric also offers **— Each Row —** when the chart has no series. |
+| **Series** | Split one metric by another column. For example, choose Status as the label, Region as the series and Row Count as the value to compare the number of orders in each region. |
+| **Stacking** | On Bar, Column or Area charts, choose **Stacked** to stack non-negative values to show how each contributes to the total. |
 | **Orientation** | For a Bar chart, choose Vertical or Horizontal. |
-| **Sort** | Order the labels by Label or by Value, ascending or descending. |
-| **Label Axis Title / Value Axis Title** | Optional axis captions (not for pie). |
+| **Sort** | Order labels ascending or descending. A single metric without a series can also be sorted by value. |
+| **Label Axis Title / Value Axis Title** | Optional captions for charts with axes. |
 
 The chart draws the **whole filtered result**, never just one page, up to the report's
 point limit. The pager shows how many points the report returned. Hover over a bar or point for
-its value. **View chart data** under the chart opens the same numbers as a table, which
-is also what screen readers and copy-and-paste use.
+its value. When several datasets appear, the legend identifies each one. On a line chart,
+dash patterns also distinguish series. Open **View chart data** for a table with one row per
+label and a column for each metric or series value.
 
 ### Calendar
 

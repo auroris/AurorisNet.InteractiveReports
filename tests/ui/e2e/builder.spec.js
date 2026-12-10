@@ -73,3 +73,37 @@ test("builds a weekly line chart and a calendar through the gallery and reloads 
         await deleteSavedState(request, base);
     }
 });
+
+test("builds a series chart and shows the count for each label and series in its data table", async ({ page, request }) => {
+    const base = await createSavedState(request, {
+        activeTable: "orders", tables: { orders: { from: "definition", composables: [] } },
+    }, "series-grid");
+    try {
+        await openWorkbench(page);
+        await loadSavedState(page, base);
+        await page.getByRole("button", { name: "Chart", exact: true }).click();
+        const editor = page.getByRole("dialog", { name: "Visualize" });
+        await editor.getByRole("radio", { name: "Line", exact: true }).click();
+        await editor.getByRole("combobox", { name: "Label", exact: true }).selectOption("STATUS");
+        await editor.getByRole("combobox", { name: "Series", exact: true }).selectOption("REGION");
+        const response = await waitForQuery(page, () => editor.getByRole("button", { name: "Apply", exact: true }).click());
+        await expect(editor).toBeHidden();
+        const result = await response.json();
+        const chart = result.document.tables[result.document.activeTable].composables.find(c => c.kind === "chart");
+        expect(chart).toMatchObject({ type: "line", label: "STATUS", series: "REGION", values: [{ fn: "count" }] });
+
+        await page.getByText("View chart data", { exact: true }).click();
+        const table = page.getByRole("table");
+        const regions = [...new Set(result.rows.map(row => row.REGION))].sort();
+        const statuses = new Set(result.rows.map(row => row.STATUS));
+        expect(regions.length).toBeGreaterThan(1);
+        await expect(table.getByRole("columnheader")).toHaveText(["Status", ...regions]);
+        await expect(table.getByRole("row")).toHaveCount(statuses.size + 1);
+        for (const row of result.rows) {
+            const cells = table.getByRole("row").filter({ has: page.getByText(row.STATUS, { exact: true }) }).locator("th,td");
+            await expect(cells.nth(regions.indexOf(row.REGION) + 1)).toHaveText(String(row[chart.values[0].id]));
+        }
+    } finally {
+        await deleteSavedState(request, base);
+    }
+});
