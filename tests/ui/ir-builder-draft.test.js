@@ -66,3 +66,18 @@ test("preview and Apply allocate the same table and replace an edited visualizat
     assert.equal(source.tables[id].composables[0].kind, "calendar");
     assert.deepEqual(source.tables[id].composables[1].labels, { DATE: "Event date" });
 });
+
+test("editing the first metric cannot claim an unchanged trailing metric's id or presentation", () => {
+    const shape = { ...original, values: [{ id: "ir7", col: "AMOUNT", fn: "sum" }, { id: "ir9", col: "AMOUNT", fn: "avg" }] };
+    const doc = reportState({}, shape, { labels: { ir7: "Revenue", ir9: "Average" },
+        formats: { ir7: { mask: "000" }, ir9: { mask: "0.00" } } });
+    const target = { location: { tableId: "chart", composableIndex: 0, composable: shape } };
+    writeView(doc, { ...draftFrom("chart", shape, columns), fn: "avg" }, target, columns);
+    const [edited, labels, formats] = doc.tables.chart.composables;
+    assert.equal(edited.values[0].fn, "avg");
+    assert.ok(!["ir7", "ir9"].includes(edited.values[0].id));
+    assert.deepEqual(edited.values[1], shape.values[1]);
+    assert.notEqual(edited.values[1], shape.values[1]);
+    assert.deepEqual(labels.labels, { ir9: "Average" });
+    assert.deepEqual(formats.formats, { ir9: { mask: "0.00" } });
+});

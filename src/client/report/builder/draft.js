@@ -32,9 +32,11 @@ export function shapeFrom(doc, draft, previous, columns) {
         return shape;
     }
     const type = draft.type === "column" ? "bar" : draft.type;
-    const rows = [{ col: draft.col || undefined, fn: draft.fn || undefined }];
-    if (type !== "pie") rows.push(...(previous?.values?.slice(1) ?? []));
-    const shape = { kind: "chart", type, label: draft.label, values: assignShapeMetricIds(doc, rows, previous?.values, columns).values,
+    const first = { col: draft.col || undefined, fn: draft.fn || undefined };
+    const { values } = assignShapeMetricIds(doc, [first], previous?.values?.slice(0, 1), columns);
+    if (type !== "pie" && previous?.values?.length > 1)
+        values.push(...structuredClone(previous.values.slice(1)));
+    const shape = { kind: "chart", type, label: draft.label, values,
         sort: { by: draft.sortBy, dir: draft.dir } };
     if (type === "bar") shape.orientation = draft.type === "bar" ? "horizontal" : "vertical";
     if (type !== "pie") {
