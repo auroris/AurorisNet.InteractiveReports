@@ -1,3 +1,4 @@
+using InteractiveReport.Core.Expressions;
 using InteractiveReport.Core.Model;
 using InteractiveReport.Core.Planning;
 using InteractiveReport.Core.Schema;
@@ -118,6 +119,24 @@ internal static class ShapeBindingRules
             label = null;
         }
 
+        DateBucketUnit? bucket = shape.Bucket switch
+        {
+            "day" => DateBucketUnit.Day,
+            "week" => DateBucketUnit.Week,
+            "month" => DateBucketUnit.Month,
+            "quarter" => DateBucketUnit.Quarter,
+            "year" => DateBucketUnit.Year,
+            _ => null,
+        };
+        if (shape.Bucket is not null && bucket is null)
+            errors.Add(new ValidationError($"{shape.Path}.bucket", "bucket must be day, week, month, quarter or year"));
+        else if (bucket is not null && label?.Kind != ColumnKind.Date)
+            errors.Add(new ValidationError($"{shape.Path}.bucket", "bucket requires a date label"));
+        if (shape.WeekStart is not null && bucket != DateBucketUnit.Week)
+            errors.Add(new ValidationError($"{shape.Path}.weekStart", "weekStart requires a week bucket"));
+        else if (shape.WeekStart is not (null or "monday" or "sunday"))
+            errors.Add(new ValidationError($"{shape.Path}.weekStart", "weekStart must be monday or sunday"));
+
         ColumnModel? value = null;
         if (string.IsNullOrWhiteSpace(shape.Value))
         {
@@ -181,7 +200,9 @@ internal static class ShapeBindingRules
             sortBy!.Value,
             shape.Sort?.Direction ?? SortDir.Asc,
             NormalizeTitle(shape.LabelAxisTitle),
-            NormalizeTitle(shape.ValueAxisTitle));
+            NormalizeTitle(shape.ValueAxisTitle),
+            bucket,
+            shape.WeekStart == "sunday" ? DayOfWeek.Sunday : DayOfWeek.Monday);
     }
 
     /// <summary>

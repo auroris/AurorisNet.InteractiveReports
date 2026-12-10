@@ -13,6 +13,55 @@ public sealed class SqlKataRelationLowererTests
     private static readonly DateTime EvaluationUtcNow =
         new(2026, 8, 29, 12, 0, 0, DateTimeKind.Utc);
 
+    [Theory]
+    [InlineData(ReportDialect.Sqlite)]
+    [InlineData(ReportDialect.SqlServer)]
+    [InlineData(ReportDialect.Postgres)]
+    [InlineData(ReportDialect.Oracle)]
+    [InlineData(ReportDialect.Oracle11g)]
+    public void Chart_buckets_project_once_below_aggregate_and_median_grouping(ReportDialect dialect)
+    {
+        string[] formulas = dialect switch
+        {
+            ReportDialect.Sqlite => ["datetime(d, 'start of day')", "date(d, 'weekday 0', '-6 days')",
+                "date(d, 'weekday 6', '-6 days')", "datetime(d, 'start of month')",
+                "date(d, 'start of month', printf('-%d months', (CAST(strftime('%m', d) AS INTEGER) - 1) % 3))",
+                "datetime(d, 'start of year')"],
+            ReportDialect.SqlServer => ["CAST(CAST(d AS DATE) AS DATETIME2)",
+                "DATEADD(day, -((DATEDIFF(day, '19000101', CAST(d AS date)) % 7 + 7) % 7), CAST(d AS date))",
+                "DATEADD(day, -((DATEDIFF(day, '18991231', CAST(d AS date)) % 7 + 7) % 7), CAST(d AS date))",
+                "CAST(DATEFROMPARTS(YEAR(d), MONTH(d), 1) AS DATETIME2)",
+                "DATEFROMPARTS(YEAR(d), (DATEPART(quarter, d) - 1) * 3 + 1, 1)",
+                "CAST(DATEFROMPARTS(YEAR(d), 1, 1) AS DATETIME2)"],
+            ReportDialect.Postgres => ["CAST(DATE_TRUNC('day', CAST(d AS timestamp)) AS date)", "CAST(DATE_TRUNC('week', CAST(d AS timestamp)) AS date)",
+                "CAST((DATE_TRUNC('week', CAST(d AS timestamp) + INTERVAL '1 day') - INTERVAL '1 day') AS date)",
+                "CAST(DATE_TRUNC('month', CAST(d AS timestamp)) AS date)", "CAST(DATE_TRUNC('quarter', CAST(d AS timestamp)) AS date)",
+                "CAST(DATE_TRUNC('year', CAST(d AS timestamp)) AS date)"],
+            _ => ["TRUNC(CAST(d AS DATE), 'DD')", "TRUNC(CAST(d AS DATE), 'IW')",
+                "(TRUNC(CAST(d AS DATE) + 1, 'IW') - 1)",
+                "TRUNC(CAST(d AS DATE), 'MM')", "TRUNC(CAST(d AS DATE), 'Q')",
+                "TRUNC(CAST(d AS DATE), 'YYYY')"],
+        };
+        var columns = TestFixtures.OrdersSchema;
+        foreach (var fn in new[] { AggregateFn.Sum, AggregateFn.Median })
+        foreach (var (unit, index) in new[] { "day", "week", "week", "month", "quarter", "year" }.Select((u, i) => (u, i)))
+        {
+            var source = ComposableSqlRelation.Definition(TestFixtures.OrdersDefinition(dialect), ReportSchema.Create("orders", columns));
+            var shape = new TableComposable { Kind = "chart", Type = "bar", Label = "ORDER_DATE", Value = "AMOUNT", Fn = fn,
+                Bucket = unit, WeekStart = index == 2 ? "sunday" : null };
+            var spec = CanonicalTableNormalizer.Normalize(new ReportTable { Composables = [shape] });
+            var chart = ShapeBindingRules.BindChart((CanonicalChartShape)spec.Shape!, source.Schema.Lookup, [])!;
+            var query = ComposableSqlPlanner.Chart(source, "buckets", chart, dialect).Query;
+            var sql = CanonicalizeSql(DialectSupport.GetCompiler(dialect).Compile(query).Sql);
+            var formula = Regex.Replace(formulas[index], @"(?<!%)\bd\b", source.PhysicalColumns["ORDER_DATE"]);
+            var projection = Regex.Match(sql, Regex.Escape(formula) + @" AS (__irc\d+)");
+            Assert.True(projection.Success, sql);
+            Assert.Single(Regex.Matches(sql, Regex.Escape(formula)).Cast<Match>());
+            Assert.Contains($"GROUP BY {projection.Groups[1].Value}", sql);
+            if (fn == AggregateFn.Median) Assert.Contains($"PARTITION BY {projection.Groups[1].Value}", sql);
+        }
+    }
+
     private static readonly ReportSchema Schema = ReportSchema.Create(
         "orders",
         [

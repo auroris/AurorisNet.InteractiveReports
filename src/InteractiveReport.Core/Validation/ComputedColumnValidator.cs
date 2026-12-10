@@ -54,10 +54,21 @@ internal static class ComputedColumnValidator
             ClrType = expression.Kind switch
             {
                 ColumnKind.Number => typeof(decimal),
-                ColumnKind.Date => typeof(DateTime),
+                ColumnKind.Date => CarriesOffset(expression.Ast) ? typeof(DateTimeOffset) : typeof(DateTime),
                 _ => typeof(string),
             },
             IsComputed = true,
         });
     }
+
+    /// <summary>Identifies date-valued aliases and alternatives whose SQL result retains its offset.</summary>
+    private static bool CarriesOffset(ExprNode node) => node switch
+    {
+        ColumnRef c => (Nullable.GetUnderlyingType(c.Column.ClrType) ?? c.Column.ClrType) == typeof(DateTimeOffset),
+        FuncCall { Name: "TO_DATE", Args: [var date] } => CarriesOffset(date),
+        FuncCall { Name: "COALESCE" } coalesce => coalesce.Args.Any(CarriesOffset),
+        CaseWhen conditional => conditional.Branches.Any(branch => CarriesOffset(branch.Then))
+            || conditional.Else is { } alternative && CarriesOffset(alternative),
+        _ => false,
+    };
 }

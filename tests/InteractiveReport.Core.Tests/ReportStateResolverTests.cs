@@ -182,7 +182,9 @@ public sealed class ReportStateResolverTests
             ChartStage(shape =>
             {
                 shape.Type = "bar";
-                shape.Label = "STATUS";
+                shape.Label = "ORDER_DATE";
+                shape.Bucket = "week";
+                shape.WeekStart = "sunday";
                 shape.Value = "AMOUNT";
                 shape.Fn = AggregateFn.Sum;
                 shape.Orientation = "horizontal";
@@ -198,8 +200,9 @@ public sealed class ReportStateResolverTests
 
         Assert.NotSame(original, shape);
         Assert.NotSame(original.Sort, shape.Sort);
-        Assert.Equal(("chart", "bar", "STATUS", "AMOUNT", AggregateFn.Sum),
+        Assert.Equal(("chart", "bar", "ORDER_DATE", "AMOUNT", AggregateFn.Sum),
             (shape.Kind, shape.Type, shape.Label, shape.Value, shape.Fn));
+        Assert.Equal(("week", "sunday"), (shape.Bucket, shape.WeekStart));
         Assert.Equal("horizontal", shape.Orientation);
         Assert.Equal(("value", SortDir.Desc), (shape.Sort!.By, shape.Sort.Dir));
         Assert.Equal(("Status", "Total"), (shape.LabelAxisTitle, shape.ValueAxisTitle));

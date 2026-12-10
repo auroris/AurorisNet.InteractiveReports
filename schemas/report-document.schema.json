@@ -596,6 +596,16 @@
           "type": "string",
           "description": "Category column used for chart labels."
         },
+        "bucket": {
+          "type": "string",
+          "enum": ["day", "week", "month", "quarter", "year"],
+          "description": "Calendar unit for a date label."
+        },
+        "weekStart": {
+          "type": "string",
+          "enum": ["monday", "sunday"],
+          "description": "First day of a weekly bucket (Monday by default)."
+        },
         "value": {
           "type": "string",
           "description": "Metric source column."
@@ -632,6 +642,8 @@
         "kind",
         "type"
       ],
+      "if": { "required": ["weekStart"] },
+      "then": { "required": ["bucket"], "properties": { "bucket": { "const": "week" } } },
       "additionalProperties": false
     },
     "columnFormat": {

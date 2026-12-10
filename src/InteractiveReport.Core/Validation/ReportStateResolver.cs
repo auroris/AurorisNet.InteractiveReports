@@ -114,6 +114,7 @@ public static class ReportStateResolver
             Totals = composable.Totals,
             Type = composable.Type,
             Label = composable.Label,
+            Bucket = composable.Bucket,
             Value = composable.Value,
             Fn = composable.Fn,
             Orientation = composable.Orientation,

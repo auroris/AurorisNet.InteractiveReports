@@ -1,7 +1,7 @@
 // Executes compiled report queries on SQLite WASM, evaluates highlights,
 // computes subtotals and aggregates, shapes ReportResult, and handles LOV / CSV export.
 
-import { CalendarValidationError, ComposableCompiler, resolveReportState, buildAggregateSql } from "./compiler.js";
+import { DocumentValidationError, ComposableCompiler, resolveReportState, buildAggregateSql } from "./compiler.js";
 import { escapeLikePattern, emitSqlite } from "./expressions/emitter.js";
 import { parseExpression } from "./expressions/parser.js";
 
@@ -40,13 +40,13 @@ export async function executeReport(db, definition, requestedState, discoveredSc
                     ? new Date(`${value}T00:00:00Z`) : null;
                 if (!date || !Number.isFinite(date.valueOf()) || value.startsWith("0000")
                     || date.toISOString().slice(0, 10) !== value)
-                    throw new CalendarValidationError(`range.${key}: ${key} must be a date in YYYY-MM-DD form`);
+                    throw new DocumentValidationError(`range.${key}: ${key} must be a date in YYYY-MM-DD form`);
                 return date;
             };
             const from = civilDate("from");
             const to = civilDate("to");
-            if (to <= from) throw new CalendarValidationError("range.to: to must be later than from");
-            if ((to - from) / 86400000 > 400) throw new CalendarValidationError("range.to: range cannot exceed 400 days");
+            if (to <= from) throw new DocumentValidationError("range.to: to must be later than from");
+            if ((to - from) / 86400000 > 400) throw new DocumentValidationError("range.to: range cannot exceed 400 days");
             let last = start;
             if (relation.calendar.end) {
                 const end = field(relation.calendar.end);
@@ -100,9 +100,9 @@ export async function executeReport(db, definition, requestedState, discoveredSc
     let orderClause = "";
     if (relation.sorts && relation.sorts.length > 0) {
         const sortPieces = relation.sorts.map(s => {
-            const phys = relation.physicalColumns[s.col.toUpperCase()] || s.col;
-            const dir = String(s.dir || "asc").toUpperCase();
-            const nulls = s.nulls ? ` NULLS ${String(s.nulls).toUpperCase()}` : "";
+            const phys = relation.physicalColumns[s.col.toUpperCase()];
+            const dir = s.dir === "desc" ? "DESC" : "ASC";
+            const nulls = s.nulls === "first" ? " NULLS FIRST" : s.nulls === "last" ? " NULLS LAST" : "";
             return `"${phys}" ${dir}${nulls}`;
         });
         orderClause = ` ORDER BY ${sortPieces.join(", ")}`;
@@ -316,7 +316,7 @@ export async function executeReport(db, definition, requestedState, discoveredSc
         breakTotals,
         breakContinues,
         highlights,
-        ignored: [],
+        ignored: relation.ignored,
         elapsedMs,
     };
 }

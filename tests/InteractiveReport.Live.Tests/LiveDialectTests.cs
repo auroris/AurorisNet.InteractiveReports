@@ -626,6 +626,91 @@ public class LiveDialectTests
     }
 
     [Theory]
+    [InlineData(ReportDialect.Postgres)]
+    [InlineData(ReportDialect.Oracle)]
+    [InlineData(ReportDialect.Oracle11g)]
+    public async Task Chart_bucket_preserves_a_stored_day_skipped_by_the_session_zone(ReportDialect dialect)
+    {
+        var live = LiveDb.For(dialect);
+        var def = live.Definition();
+        def.TimeZone = "Pacific/Apia";
+        var state = Doc(source: new StageLayer { Computed = [new() { Id = "ir1", Expr = "TO_DATE(D)" }] },
+            tail: [ChartStage(c => { c.Type = "line"; c.Label = "ir1"; c.Bucket = "day"; c.Fn = AggregateFn.Count; })]);
+        foreach (var (type, input) in new[] { ("date", "DATE '2011-12-30'"), ("ts", "TIMESTAMP '2011-12-30 12:00:00'") })
+        {
+            def.Name = $"live-{dialect}-{type}-apia";
+            def.Sql = $"SELECT {input} AS \"D\"" + (dialect == ReportDialect.Postgres ? "" : " FROM DUAL");
+            var result = await live.Executor.Query(def, state, NoParams, TestContext.Current.CancellationToken);
+            var day = (IFormattable)Assert.Single(result.Rows)["ir1"]!;
+            Assert.Equal("2011-12-30", day.ToString("yyyy-MM-dd", null));
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Dialects))]
+    public async Task Chart_buckets_return_the_displayed_civil_day_for_naive_and_zoned_inputs(ReportDialect dialect)
+    {
+        var live = LiveDb.For(dialect);
+        var ct = TestContext.Current.CancellationToken;
+        foreach (var zoned in new[] { false, true })
+        {
+            var def = live.Definition();
+            def.Name = $"live-{dialect}-bucket-{zoned}";
+            def.TimeZone = "Pacific/Auckland";
+            string Row(string day, int amount)
+            {
+                // 13:30 UTC on the previous date is just after midnight in Auckland.
+                var previous = DateOnly.ParseExact(day, "yyyy-MM-dd").AddDays(-1).ToString("yyyy-MM-dd");
+                var date = (dialect, zoned) switch
+                {
+                    (ReportDialect.SqlServer, true) => $"CAST('{day}T00:30:00+13:00' AS datetimeoffset)",
+                    (ReportDialect.SqlServer, false) => $"CAST('{day}T00:30:00' AS datetime2)",
+                    (ReportDialect.Postgres, true) => $"TIMESTAMPTZ '{previous} 13:30:00+00'",
+                    (_, false) => $"TIMESTAMP '{day} 00:30:00'",
+                    _ => $"TO_TIMESTAMP_TZ('{previous} 13:30:00 +00:00', 'YYYY-MM-DD HH24:MI:SS TZH:TZM')",
+                };
+                var dual = dialect is ReportDialect.Oracle or ReportDialect.Oracle11g ? " FROM DUAL" : "";
+                return $"SELECT {date} AS \"D\", {amount} AS \"N\"{dual}";
+            }
+            def.Sql = string.Join(" UNION ALL ", Row("2024-04-01", 31), Row("2023-12-31", 2), Row("2024-03-31", 21),
+                Row("2024-01-01", 4), Row("2024-01-01", 8), Row("2024-01-01", 60), Row("2024-04-01", 33));
+            foreach (var (unit, weekStart, days, values) in new (string, string?, string[], decimal[])[]
+            {
+                ("day", null, ["2023-12-31", "2024-01-01", "2024-03-31", "2024-04-01"], [2, 8, 21, 32]),
+                ("week", null, ["2023-12-25", "2024-01-01", "2024-03-25", "2024-04-01"], [2, 8, 21, 32]),
+                ("week", "sunday", ["2023-12-31", "2024-03-31"], [6, 31]),
+                ("month", null, ["2023-12-01", "2024-01-01", "2024-03-01", "2024-04-01"], [2, 8, 21, 32]),
+                ("quarter", null, ["2023-10-01", "2024-01-01", "2024-04-01"], [2, 14.5m, 32]),
+                ("year", null, ["2023-01-01", "2024-01-01"], [2, 26]),
+            })
+            {
+                var state = Doc(tail: [ChartStage(c =>
+                {
+                    c.Type = "bar"; c.Label = "D"; c.Value = "N"; c.Fn = AggregateFn.Median;
+                    c.Bucket = unit; c.WeekStart = weekStart;
+                })]);
+                var result = await live.Executor.Query(def, state, NoParams, ct);
+                Assert.Equal("date", result.Columns[0].Type);
+                Assert.Equal(days, result.Rows.Select(r => ((IFormattable)r["D"]!).ToString("yyyy-MM-dd", null)));
+                Assert.Equal(values, result.Rows.Select(r => Convert.ToDecimal(r["v0"])));
+                if (unit == "day" && dialect is ReportDialect.Oracle or ReportDialect.Oracle11g)
+                {
+                    // Oracle promotes the CASE and COALESCE result when either candidate is zoned.
+                    state.Tables!["source"].Composables = [new() { Kind = "compute", Computed = [
+                        new() { Id = "ir1", Expr = "D" },
+                        new() { Id = "ir2", Expr = "CASE WHEN N > 0 THEN TO_DATE(ir1) ELSE TO_DATE('2000-02-01') END" },
+                        new() { Id = "ir3", Expr = "COALESCE(ir2, TO_DATE('2000-02-01'))" },
+                    ] }];
+                    state.Tables[state.ActiveTable!].Composables![0].Label = "ir3";
+                    var aliased = await live.Executor.Query(def, state, NoParams, ct);
+                    Assert.Equal(days, aliased.Rows.Select(r => ((IFormattable)r["ir3"]!).ToString("yyyy-MM-dd", null)));
+                    Assert.Equal(values, aliased.Rows.Select(r => Convert.ToDecimal(r["v0"])));
+                }
+            }
+        }
+    }
+
+    [Theory]
     [MemberData(nameof(Dialects))]
     public async Task Definition_timezone_pins_the_session_where_one_exists(ReportDialect dialect)
     {

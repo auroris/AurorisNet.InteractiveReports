@@ -137,6 +137,8 @@ Column order in results:
 
 SQL Server takes the local date before counting days and normalizes negative remainders for dates before the anchor. On Oracle, `local_date` is `CAST(CAST(d AS TIMESTAMP WITH LOCAL TIME ZONE) AS DATE)` so zoned timestamps use the session calendar.
 
+Oracle chart labels use the session conversion for zoned timestamps in every unit. For plain timestamps and dates the chart uses `CAST(d AS DATE)` to preserve the stored wall clock even on dates skipped by the session zone. PostgreSQL casts the operand to `timestamp` before chart bucketing for the same reason. The result is cast to `date` so a session-local midnight retains its civil day when returned to the client.
+
 Do not use `DATEPART(weekday)` or `DATETRUNC` on SQL Server, or `TRUNC(d, 'DAY')` or `'D'` on Oracle: they depend on session settings or newer versions. Day, month and year use the existing `DATE_TRUNC` emitters. The live tests are the authority on these formulas: if one disagrees with a test case on a real database, fix the formula and record the change here.
 
 The expression language's `DATE_TRUNC` gains `'WEEK'` (always Monday, documented) and `'QUARTER'`, using the same helper. In `src/browser-server/expressions/emitter.js`, `DATE_TRUNC` must throw on an unknown unit, as Core does, instead of treating it as `day`.

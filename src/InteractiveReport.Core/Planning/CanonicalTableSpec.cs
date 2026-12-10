@@ -71,6 +71,8 @@ internal sealed record CanonicalPivotShape(
 internal sealed record CanonicalChartShape(
     string? Type,
     string? Label,
+    string? Bucket,
+    string? WeekStart,
     string? Value,
     AggregateFn? Function,
     string? Orientation,

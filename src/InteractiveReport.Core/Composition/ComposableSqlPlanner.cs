@@ -295,8 +295,15 @@ internal static class ComposableSqlPlanner
         var labelAlias = source.Names.Column();
         var metricAlias = source.Names.Column();
         var labelInput = source.PhysicalColumns[chart.Label.Name];
+        if (chart.Bucket is { } unit)
+        {
+            var bucket = ExprFunctionEmitter.EmitDateBucket(dialect, Identifier(dialect, labelInput), unit, chart.WeekStart, chart.Label.ClrType);
+            labelInput = source.Names.Column();
+            var bucketed = Project(source, source.Schema.Columns).SelectRaw($"{bucket} AS {Identifier(dialect, labelInput)}");
+            source = source with { Query = bucketed, NestingDepth = source.NestingDepth + 1 };
+        }
         if (chart.Fn == AggregateFn.Median)
-            return MedianChart(source, schemaName, chart, dialect);
+            return MedianChart(source, schemaName, chart, dialect, labelInput);
 
         var query = Addressable(source);
         var columns = ReportResultColumns.ForChart(chart);
@@ -542,13 +549,23 @@ internal static class ComposableSqlPlanner
     /// <param name="schemaName">The logical name assigned to the chart output schema.</param>
     /// <param name="chart">The validated median chart definition.</param>
     /// <param name="dialect">The database dialect whose SQL rules apply.</param>
+    /// <param name="labelInput">The physical category or its computed date bucket.</param>
     /// <returns>A two-column label/value relation projected from a median group.</returns>
     private static ComposableSqlRelation MedianChart(
         ComposableSqlRelation source,
         string schemaName,
         ValidChart chart,
-        ReportDialect dialect)
+        ReportDialect dialect,
+        string labelInput)
     {
+        if (chart.Bucket is not null)
+        {
+            var inputs = new Dictionary<string, string>(source.PhysicalColumns, StringComparer.OrdinalIgnoreCase)
+            {
+                [chart.Label.Name] = labelInput,
+            };
+            source = source with { PhysicalColumns = inputs };
+        }
         var metricName = "__ir_chart_value";
         while (source.Schema.Lookup.ContainsKey(metricName)
                || string.Equals(metricName, chart.Label.Name, StringComparison.OrdinalIgnoreCase))

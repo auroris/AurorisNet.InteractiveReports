@@ -1,3 +1,4 @@
+using InteractiveReport.Core.Expressions;
 using InteractiveReport.Core.Model;
 using InteractiveReport.Core.Schema;
 
@@ -13,6 +14,8 @@ namespace InteractiveReport.Core.Validation;
 /// <param name="SortDir">The requested point sort direction.</param>
 /// <param name="LabelAxisTitle">The optional category-axis title.</param>
 /// <param name="ValueAxisTitle">The optional value-axis title.</param>
+/// <param name="Bucket">The optional date unit applied to the label before grouping.</param>
+/// <param name="WeekStart">The first day of a weekly bucket.</param>
 internal sealed record ValidChart(
     ChartType Type,
     ColumnModel Label,
@@ -22,7 +25,9 @@ internal sealed record ValidChart(
     ChartSortBy SortBy,
     SortDir SortDir,
     string? LabelAxisTitle,
-    string? ValueAxisTitle);
+    string? ValueAxisTitle,
+    DateBucketUnit? Bucket = null,
+    DayOfWeek WeekStart = DayOfWeek.Monday);
 
 /// <summary>Names the chart renderer selected by a validated chart shape.</summary>
 internal enum ChartType

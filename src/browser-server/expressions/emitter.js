@@ -3,6 +3,18 @@
 
 import { ExprError } from "./parser.js";
 
+/** Emits the SQLite calendar bucket around an already emitted date operand. */
+export function dateBucketSql(unit, date, weekStart = "monday") {
+    switch (unit) {
+        case "day": return `strftime('%Y-%m-%d', ${date})`;
+        case "week": return `date(${date}, 'weekday ${weekStart === "sunday" ? 6 : 0}', '-6 days')`;
+        case "month": return `strftime('%Y-%m-01', ${date})`;
+        case "quarter": return `date(${date}, 'start of month', printf('-%d months', (CAST(strftime('%m', ${date}) AS INTEGER) - 1) % 3))`;
+        case "year": return `strftime('%Y-01-01', ${date})`;
+        default: throw new ExprError("DATE_TRUNC unit must be the literal 'DAY', 'WEEK', 'MONTH', 'QUARTER', or 'YEAR'");
+    }
+}
+
 /**
  * Escapes characters with special meaning in SQLite LIKE patterns (%, _, \).
  *
@@ -258,20 +270,10 @@ export class SqliteExprEmitter {
             case "DATE_TRUNC": {
                 if (args.length !== 2) throw new ExprError("DATE_TRUNC takes 2 arguments");
                 const unit = args[0].type === "string" ? args[0].value.toLowerCase() : "";
-                switch (unit) {
-                    case "day": return `strftime('%Y-%m-%d', ${this.emit(args[1])})`;
-                    case "week": return `date(${this.emit(args[1])}, 'weekday 0', '-6 days')`;
-                    case "month": return `strftime('%Y-%m-01', ${this.emit(args[1])})`;
-                    case "quarter": {
-                        const operand = this.emit(args[1]);
-                        const column = args[1].type === "col";
-                        const date = column ? operand : "ir_bucket.d";
-                        const bucket = `date(${date}, 'start of month', printf('-%d months', (CAST(strftime('%m', ${date}) AS INTEGER) - 1) % 3))`;
-                        return column ? bucket : `(SELECT ${bucket} FROM (SELECT ${operand} AS d) ir_bucket)`;
-                    }
-                    case "year": return `strftime('%Y-01-01', ${this.emit(args[1])})`;
-                    default: throw new ExprError("DATE_TRUNC unit must be the literal 'DAY', 'WEEK', 'MONTH', 'QUARTER', or 'YEAR'");
-                }
+                const operand = this.emit(args[1]);
+                if (unit === "quarter" && args[1].type !== "col")
+                    return `(SELECT ${dateBucketSql(unit, "ir_bucket.d")} FROM (SELECT ${operand} AS d) ir_bucket)`;
+                return dateBucketSql(unit, operand);
             }
             case "TO_STRING": {
                 if (args.length < 1 || args.length > 2) throw new ExprError("TO_STRING takes 1 or 2 arguments");

@@ -94,6 +94,9 @@ public sealed class TableComposable
     /// <summary>Gets or sets the chart's text, number, date, or Boolean category column.</summary>
     public string? Label { get; set; }
 
+    /// <summary>Gets or sets the day, week, month, quarter, or year of a chart date label.</summary>
+    public string? Bucket { get; set; }
+
     /// <summary>Gets or sets the metric source column. It is optional only with <c>count</c>, which becomes COUNT(*).</summary>
     public string? Value { get; set; }
 

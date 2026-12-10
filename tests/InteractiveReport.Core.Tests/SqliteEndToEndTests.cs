@@ -1850,6 +1850,51 @@ public sealed class SqliteEndToEndTests : IClassFixture<SqliteE2EFixture>
     }
 
     [Fact]
+    public async Task Chart_bucket_keeps_the_date_role_name_format_and_original_count_distinct_operand()
+    {
+        var def = Definition;
+        def.Sql = "SELECT ORDER_DATE, AMOUNT FROM ORDERS";
+        var source = new StageLayer
+        {
+            Computed = [new() { Id = "ir1", Label = "Order date", Expr = "TO_DATE(ORDER_DATE)" }],
+            Formats = new() { ["ir1"] = new() { Mask = "yyyy" } },
+            Labels = new() { ["ir1"] = "Period" },
+        };
+        var chart = ChartStage(s =>
+        {
+            s.Type = "line"; s.Label = "IR1"; s.Value = "ir1"; s.Bucket = "year"; s.Fn = AggregateFn.CountDistinct;
+        });
+        var state = Doc(source, [chart]);
+        var ct = TestContext.Current.CancellationToken;
+        var result = await _executor.Query(def, state, NoParams, ct);
+        Assert.Equal(("ir1", "Order date", "date"), (result.Columns[0].Name, result.Columns[0].Label, result.Columns[0].Type));
+        Assert.Equal([5L, 5L], result.Rows.Select(r => Convert.ToInt64(r["v0"])));
+        var export = await _executor.Download(def, state, NoParams, ct: ct);
+        Assert.Equal("Period", export.Columns[0].Label);
+        Assert.Equal(["2025", "2026"], export.Rows.Select(r => r["ir1"]));
+        chart.Composables![0].Sort = new() { By = "label", Dir = SortDir.Desc };
+        chart.Composables.Add(new() { Kind = "formats", Formats = new() { ["ir1"] = new() { Mask = "yyyy-mm" } } });
+        export = await _executor.Download(def, state, NoParams, ct: ct);
+        Assert.Equal(["2026-01", "2025-01"], export.Rows.Select(r => r["ir1"]));
+    }
+
+    [Theory]
+    [InlineData("day", null, "bucket", "bucket requires a date label")]
+    [InlineData("invalid", null, "bucket", "bucket must be day, week, month, quarter or year")]
+    [InlineData(null, "monday", "weekStart", "weekStart requires a week bucket")]
+    [InlineData("week", "tuesday", "weekStart", "weekStart must be monday or sunday")]
+    public async Task Chart_bucket_errors_identify_the_authored_field(string? unit, string? weekStart, string field, string message)
+    {
+        var state = Doc(tail: [ChartStage(c =>
+        {
+            c.Type = "bar"; c.Label = "STATUS"; c.Fn = AggregateFn.Count; c.Bucket = unit; c.WeekStart = weekStart;
+        })]);
+        var error = await Assert.ThrowsAsync<ReportValidationException>(
+            () => _executor.Query(Definition, state, NoParams, TestContext.Current.CancellationToken));
+        Assert.Contains(error.Errors, e => e.Path == $"tables.chart1.composables[0].{field}" && e.Message == message);
+    }
+
+    [Fact]
     public async Task Chart_view_aggregates_the_whole_filtered_set()
     {
         var result = await _executor.Query(Definition, Doc(

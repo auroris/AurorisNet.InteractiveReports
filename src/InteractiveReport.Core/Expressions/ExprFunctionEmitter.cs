@@ -364,7 +364,7 @@ internal static class ExprFunctionEmitter
     }
 
     /// <summary>Returns the first date of a bucket for an already-emitted SQL operand.</summary>
-    internal static string EmitDateBucket(ReportDialect dialect, string date, DateBucketUnit unit, DayOfWeek weekStart)
+    internal static string EmitDateBucket(ReportDialect dialect, string date, DateBucketUnit unit, DayOfWeek weekStart, Type? chartLabelType = null)
     {
         var sunday = weekStart == DayOfWeek.Sunday;
         switch (dialect)
@@ -381,7 +381,10 @@ internal static class ExprFunctionEmitter
                     _ => throw new ArgumentOutOfRangeException(nameof(unit)),
                 };
             case ReportDialect.Oracle or ReportDialect.Oracle11g:
-                var localDate = $"CAST(CAST({date} AS TIMESTAMP WITH LOCAL TIME ZONE) AS DATE)";
+                var localDate = chartLabelType is null || (Nullable.GetUnderlyingType(chartLabelType) ?? chartLabelType) == typeof(DateTimeOffset)
+                    ? $"CAST(CAST({date} AS TIMESTAMP WITH LOCAL TIME ZONE) AS DATE)"
+                    : $"CAST({date} AS DATE)";
+                if (chartLabelType is not null) date = localDate;
                 return unit switch
                 {
                     DateBucketUnit.Day => $"TRUNC({date}, 'DD')",
@@ -393,9 +396,11 @@ internal static class ExprFunctionEmitter
                     _ => throw new ArgumentOutOfRangeException(nameof(unit)),
                 };
             case ReportDialect.Postgres:
-                return unit == DateBucketUnit.Week && sunday
+                if (chartLabelType is not null) date = $"CAST({date} AS timestamp)";
+                var bucket = unit == DateBucketUnit.Week && sunday
                     ? $"(DATE_TRUNC('week', {date} + INTERVAL '1 day') - INTERVAL '1 day')"
                     : $"DATE_TRUNC('{unit.ToString().ToLowerInvariant()}', {date})";
+                return chartLabelType is null ? bucket : $"CAST({bucket} AS date)";
             case ReportDialect.Sqlite:
                 return unit switch
                 {

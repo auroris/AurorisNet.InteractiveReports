@@ -3,7 +3,7 @@
 // toolbar search, sorts, and terminal queries (page rows, count, aggregates, break totals, highlights).
 
 import { ExprError, parseExpression } from "./expressions/parser.js";
-import { emitSqlite, escapeLikePattern, expressionType } from "./expressions/emitter.js";
+import { dateBucketSql, emitSqlite, escapeLikePattern, expressionType } from "./expressions/emitter.js";
 import { prettify } from "./schema.js";
 
 /**
@@ -48,18 +48,36 @@ export function resolveReportState(defaults, requested, defaultPageSize = 50) {
         }
     }
 
+    for (const [id, table] of Object.entries(state.tables)) {
+        for (const [index, comp] of (table?.composables ?? []).entries()) {
+            if (comp?.bucket == null && comp?.weekStart == null) continue;
+            const kind = String(comp.kind).trim().toLowerCase();
+            const path = `tables.${id}.composables[${index}]`;
+            if (comp.bucket != null && kind !== "chart")
+                throw new DocumentValidationError(`${path}.bucket: bucket requires a chart`);
+            if (comp.weekStart != null && !["chart", "calendar"].includes(kind))
+                throw new DocumentValidationError(`${path}.weekStart: weekStart requires a week bucket`);
+        }
+    }
     if (req.range != null) state.range = req.range;
     return state;
 }
 
-/** A path-specific calendar diagnostic safe to display alongside localized validation text. */
-export class CalendarValidationError extends Error {}
+/** A path-specific report diagnostic safe to display alongside localized validation text. */
+export class DocumentValidationError extends Error {}
+
+/** Binds a document's sort direction to its two supported values. */
+function sortDirection(value, path) {
+    const dir = String(value ?? "asc").toLowerCase();
+    if (dir === "asc" || dir === "desc") return dir;
+    throw new DocumentValidationError(`${path}: sort direction must be asc or desc`);
+}
 
 /**
  * Counts authored computations on the active path, including disabled rules, before parsing expressions.
- * @param {object} document The report being compiled for a calendar.
+ * @param {object} document The report being compiled.
  */
-function validateCalendarComputeBudget(document) {
+function validateComputeBudget(document) {
     const ancestry = [];
     const visited = new Set();
     let tableId = document.activeTable;
@@ -68,7 +86,7 @@ function validateCalendarComputeBudget(document) {
         if (!table) throw new Error(`Unknown table '${tableId}' in report document.`);
         if (visited.has(tableId)) {
             const parent = ancestry.at(-1);
-            throw new CalendarValidationError(`tables.${parent}.from: table delegation contains a cycle at '${tableId}'`);
+            throw new DocumentValidationError(`tables.${parent}.from: table delegation contains a cycle at '${tableId}'`);
         }
         visited.add(tableId);
         ancestry.push(tableId);
@@ -83,23 +101,23 @@ function validateCalendarComputeBudget(document) {
             if (String(comp.kind).trim().toLowerCase() !== "compute") continue;
             const path = `tables.${id}.composables[${i}].computed`;
             const count = comp.computed?.length || 0;
-            if (count > 20) throw new CalendarValidationError(`${path}: ${message}`);
+            if (count > 20) throw new DocumentValidationError(`${path}: ${message}`);
             total += count;
             paths.push(path);
         }
-        if (total > 20) throw new CalendarValidationError(`${paths.sort()[0]}: ${message}`);
+        if (total > 20) throw new DocumentValidationError(`${paths.sort()[0]}: ${message}`);
     }
 }
 
 /**
- * Orders the contributing table's shape, computed dependencies and filters before calendar projection.
+ * Orders a table's shape, computed dependencies and filters before terminal projection.
  * @param {Array<object>} composables Authored operations in document order.
  * @param {string[]} kinds Canonical kind for each composable.
  * @param {string} tableId Owning table id for computed-column diagnostics.
  * @param {Map<object, object>} expressions Receives each rule’s parsed expression and original document path.
- * @returns {Array<object>} Operations over the relation feeding the calendar.
+ * @returns {Array<object>} Operations in canonical order.
  */
-function calendarOperations(composables, kinds, tableId, expressions) {
+function orderedOperations(composables, kinds, tableId, expressions) {
     const pending = new Map();
     for (const [i, comp] of composables.entries()) {
         if (kinds[i] !== "compute") continue;
@@ -108,14 +126,14 @@ function calendarOperations(composables, kinds, tableId, expressions) {
             const id = rule.id.toUpperCase();
             const path = `tables.${tableId}.composables[${i}].computed[${j}]`;
             if (pending.has(id))
-                throw new CalendarValidationError(`${path}.id: duplicate computed column id '${rule.id}'`);
+                throw new DocumentValidationError(`${path}.id: duplicate computed column id '${rule.id}'`);
             const references = new Set();
             try {
                 const ast = parseExpression(rule.expr);
                 collectReferences(ast, references);
                 expressions.set(rule, { ast, path, references });
             } catch (error) {
-                if (error instanceof ExprError) throw new CalendarValidationError(`${path}.expr: ${error.message}`);
+                if (error instanceof ExprError) throw new DocumentValidationError(`${path}.expr: ${error.message}`);
                 throw error;
             }
             pending.set(id, { rule, path, references });
@@ -129,7 +147,7 @@ function calendarOperations(composables, kinds, tableId, expressions) {
         if (next === undefined) {
             const unresolved = names.filter(id => pending.has(id)).map(id => pending.get(id));
             const ids = unresolved.map(entry => `'${entry.rule.id}'`).join(", ");
-            throw new CalendarValidationError(`${unresolved[0].path}.expr: computed column dependency cycle involves ${ids}`);
+            throw new DocumentValidationError(`${unresolved[0].path}.expr: computed column dependency cycle involves ${ids}`);
         }
         ordered.push(pending.get(next).rule);
         pending.delete(next);
@@ -208,17 +226,23 @@ export class ComposableCompiler {
      *
      * @param {string} tableId
      * @param {object} document
+     * @param {boolean} ordered Whether a descendant requires canonical phase and dependency ordering.
      * @returns {Promise<object>} Compiled table relation metadata
      */
-    async compileTable(tableId, document) {
+    async compileTable(tableId, document, ordered = false) {
         const table = document.tables[tableId];
         if (!table) {
             throw new Error(`Unknown table '${tableId}' in report document.`);
         }
 
-        const activeCalendar = document.tables[document.activeTable]?.composables?.some(
-            c => String(c.kind).trim().toLowerCase() === "calendar");
-        if (activeCalendar && tableId === document.activeTable) validateCalendarComputeBudget(document);
+        const composables = table.composables || [];
+        const kinds = composables.map(c => String(c.kind).trim().toLowerCase());
+        const calendarIndex = kinds.indexOf("calendar");
+        if (!ordered && ((tableId === document.activeTable && calendarIndex >= 0)
+            || composables.some((c, i) => kinds[i] === "chart" && c.bucket != null))) {
+            validateComputeBudget(document);
+            ordered = true;
+        }
         const from = table.from || "definition";
         let relation;
 
@@ -247,7 +271,8 @@ export class ComposableCompiler {
             };
         } else {
             // Compile ancestor table
-            const parent = await this.compileTable(from, document);
+            const parent = await this.compileTable(from, document, ordered);
+            ordered ||= parent.ordered;
             relation = {
                 querySql: parent.querySql,
                 bindings: [...parent.bindings],
@@ -265,28 +290,37 @@ export class ComposableCompiler {
         }
 
         // Apply composables in sequence
-        const composables = table.composables || [];
-        const kinds = composables.map(c => String(c.kind).trim().toLowerCase());
-        const calendarIndex = kinds.indexOf("calendar");
         const hasShape = kinds.some(k => ["group", "pivot", "chart"].includes(k));
         relation.hasShape ||= hasShape;
         if (calendarIndex >= 0) {
             const path = `tables.${tableId}.composables`;
             const duplicate = kinds.indexOf("calendar", calendarIndex + 1);
-            if (duplicate >= 0) throw new CalendarValidationError(`${path}[${duplicate}]: a table may contain at most one calendar`);
-            if (hasShape) throw new CalendarValidationError(`${path}[${calendarIndex}]: a calendar cannot share a table with a shape`);
+            if (duplicate >= 0) throw new DocumentValidationError(`${path}[${duplicate}]: a table may contain at most one calendar`);
+            if (hasShape) throw new DocumentValidationError(`${path}[${calendarIndex}]: a calendar cannot share a table with a shape`);
             for (const [i, kind] of kinds.entries()) {
                 if (["select", "sort", "break", "aggregate", "highlight"].includes(kind))
-                    throw new CalendarValidationError(`${path}[${i}]: a calendar table cannot contain '${kind}'`);
+                    throw new DocumentValidationError(`${path}[${i}]: a calendar table cannot contain '${kind}'`);
             }
         }
-        const expressions = activeCalendar ? new Map() : null;
-        const operations = activeCalendar ? calendarOperations(composables, kinds, tableId, expressions) : composables;
-        for (const composable of operations) await this.applyComposable(relation, composable, expressions);
+        relation.ordered = ordered;
+        const expressions = ordered ? new Map() : null;
+        const operations = ordered ? orderedOperations(composables, kinds, tableId, expressions) : composables;
+        for (const composable of operations) {
+            const path = composable.bucket != null || composable.weekStart != null || composable.sort || composable.sorts
+                ? `tables.${tableId}.composables[${composables.indexOf(composable)}]` : null;
+            await this.applyComposable(relation, composable, expressions, path);
+        }
+        relation.ignored = [];
+        relation.sorts = relation.sorts.filter(s => {
+            if (relation.schema.some(c => c.name.toUpperCase() === s.col.toUpperCase())) return true;
+            relation.ignored.push({ kind: "sort", detail: `unknown column '${s.col}'` });
+            return false;
+        });
+        if (!relation.sorts.length && relation.chartSorts) relation.sorts = relation.chartSorts;
         if (calendarIndex >= 0 && tableId === document.activeTable) {
             const spec = composables[calendarIndex];
             const path = `tables.${tableId}.composables[${calendarIndex}]`;
-            const invalid = (field, message) => { throw new CalendarValidationError(`${path}.${field}: ${message}`); };
+            const invalid = (field, message) => { throw new DocumentValidationError(`${path}.${field}: ${message}`); };
             const column = (field, required) => {
                 const name = spec[field];
                 if (name == null && !required) return null;
@@ -321,8 +355,8 @@ export class ComposableCompiler {
         return relation;
     }
 
-    async applyComposable(rel, comp, expressions) {
-        const kind = String(comp.kind || "").toLowerCase();
+    async applyComposable(rel, comp, expressions, path) {
+        const kind = String(comp.kind || "").trim().toLowerCase();
 
         switch (kind) {
             case "labels": {
@@ -360,7 +394,7 @@ export class ComposableCompiler {
                     if (source) {
                         for (const name of source.references) {
                             if (!Object.hasOwn(rel.physicalColumns, name.toUpperCase()))
-                                throw new CalendarValidationError(`${source.path}.expr: unknown column '${name}' at this transformation stage`);
+                                throw new DocumentValidationError(`${source.path}.expr: unknown column '${name}' at this transformation stage`);
                         }
                     }
                     const ast = source?.ast ?? parseExpression(rule.expr);
@@ -369,7 +403,7 @@ export class ComposableCompiler {
                         emitted = emitSqlite(ast, rel.physicalColumns, rel.schema);
                     } catch (error) {
                         if (source && error instanceof ExprError)
-                            throw new CalendarValidationError(`${source.path}.expr: ${error.message}`);
+                            throw new DocumentValidationError(`${source.path}.expr: ${error.message}`);
                         throw error;
                     }
                     const compAlias = this.nextCol("__irc_comp_");
@@ -406,7 +440,16 @@ export class ComposableCompiler {
 
             case "sort": {
                 if (Array.isArray(comp.sorts)) {
-                    rel.sorts.push(...comp.sorts);
+                    for (const [i, sort] of comp.sorts.entries()) {
+                        const sortPath = `${path}.sorts[${i}]`;
+                        if (typeof sort?.col !== "string" || !sort.col.trim())
+                            throw new DocumentValidationError(`${sortPath}.col: a column is required`);
+                        const dir = sortDirection(sort.dir, `${sortPath}.dir`);
+                        const nulls = sort.nulls == null ? null : String(sort.nulls).toLowerCase();
+                        if (nulls !== null && nulls !== "first" && nulls !== "last")
+                            throw new DocumentValidationError(`${sortPath}.nulls: nulls must be first or last`);
+                        rel.sorts.push({ col: sort.col, dir, nulls });
+                    }
                 }
                 break;
             }
@@ -578,12 +621,29 @@ export class ComposableCompiler {
             }
 
             case "chart": {
-                const labelCol = comp.label;
+                const origLabelCol = rel.schema.find(c => c.name.toUpperCase() === comp.label?.toUpperCase());
+                const labelCol = origLabelCol?.name ?? comp.label;
                 const valueCol = comp.value;
                 const fn = comp.fn;
                 const relAlias = this.nextRel();
 
-                const labelPhys = rel.physicalColumns[labelCol.toUpperCase()] || labelCol;
+                if (comp.bucket != null && !["day", "week", "month", "quarter", "year"].includes(comp.bucket))
+                    throw new DocumentValidationError(`${path}.bucket: bucket must be day, week, month, quarter or year`);
+                if (comp.bucket != null && origLabelCol?.type !== "date")
+                    throw new DocumentValidationError(`${path}.bucket: bucket requires a date label`);
+                if (comp.weekStart != null && comp.bucket !== "week")
+                    throw new DocumentValidationError(`${path}.weekStart: weekStart requires a week bucket`);
+                if (comp.weekStart != null && !["monday", "sunday"].includes(comp.weekStart))
+                    throw new DocumentValidationError(`${path}.weekStart: weekStart must be monday or sunday`);
+                if (comp.bucket && valueCol && !Object.hasOwn(rel.physicalColumns, valueCol.toUpperCase()))
+                    throw new DocumentValidationError(`${path}.value: unknown chart value column '${valueCol}'`);
+
+                let labelPhys = rel.physicalColumns[labelCol.toUpperCase()] || labelCol;
+                if (comp.bucket) {
+                    const bucket = dateBucketSql(comp.bucket, `"${labelPhys}"`, comp.weekStart);
+                    labelPhys = this.nextCol();
+                    rel.querySql = `SELECT *, ${bucket} AS "${labelPhys}" FROM (${rel.querySql}) AS ${this.nextRel()}`;
+                }
                 const labelAlias = this.nextCol();
                 const metricAlias = this.nextCol();
 
@@ -601,6 +661,12 @@ export class ComposableCompiler {
                 if (fn) {
                     if (!valueCol) {
                         querySql = `SELECT "${labelPhys}" AS "${labelAlias}", COUNT(*) AS "${metricAlias}" FROM (${rel.querySql}) AS ${relAlias} GROUP BY "${labelPhys}"`;
+                    } else if (String(fn).toLowerCase() === "median") {
+                        const value = `"${rel.physicalColumns[valueCol.toUpperCase()]}"`;
+                        const partition = `PARTITION BY "${labelPhys}"`;
+                        const rank = this.nextCol(), count = this.nextCol();
+                        const ranked = `SELECT *, ROW_NUMBER() OVER (${partition} ORDER BY ${value} IS NULL, ${value}) AS "${rank}", COUNT(${value}) OVER (${partition}) AS "${count}" FROM (${rel.querySql}) AS ${relAlias}`;
+                        querySql = `SELECT "${labelPhys}" AS "${labelAlias}", AVG(CASE WHEN "${rank}" IN (("${count}" + 1) / 2, ("${count}" + 2) / 2) THEN ${value} END) AS "${metricAlias}" FROM (${ranked}) AS ${this.nextRel()} GROUP BY "${labelPhys}"`;
                     } else {
                         const valPhys = rel.physicalColumns[valueCol.toUpperCase()] || valueCol;
                         querySql = `SELECT "${labelPhys}" AS "${labelAlias}", ${buildAggregateSql(fn, `"${valPhys}"`)} AS "${metricAlias}" FROM (${rel.querySql}) AS ${relAlias} GROUP BY "${labelPhys}"`;
@@ -613,7 +679,6 @@ export class ComposableCompiler {
                 rel.querySql = querySql;
                 rel.physicalColumns = newPhysical;
 
-                const origLabelCol = rel.schema.find(c => c.name.toUpperCase() === labelCol.toUpperCase());
                 const valOrigCol = valueCol ? rel.schema.find(c => c.name.toUpperCase() === valueCol.toUpperCase()) : null;
                 const fnLower = fn ? String(fn).toLowerCase() : null;
                 const isCount = !valueCol || fnLower === "count" || fnLower === "countdistinct";
@@ -649,18 +714,14 @@ export class ComposableCompiler {
                 ];
                 rel.visibleColumns = null;
 
-                if (comp.sort && (!rel.sorts || rel.sorts.length === 0)) {
-                    const sortDir = String(comp.sort.dir || "asc").toLowerCase();
-                    if (comp.sort.by === "value") {
-                        rel.sorts = [
-                            { col: metricCol, dir: sortDir },
-                            { col: labelCol, dir: "asc" },
-                        ];
-                    } else {
-                        rel.sorts = [
-                            { col: labelCol, dir: sortDir },
-                        ];
-                    }
+                if (comp.sort || comp.bucket) {
+                    const dir = sortDirection(comp.sort?.dir, `${path}.sort.dir`);
+                    const by = String(comp.sort?.by || "label").toLowerCase();
+                    if (by !== "value" && by !== "label")
+                        throw new DocumentValidationError(`${path}.sort.by: chart sort must be by 'label' or 'value', got '${comp.sort.by}'`);
+                    rel.chartSorts = by === "value"
+                        ? [{ col: metricCol, dir }, { col: labelCol, dir: "asc" }]
+                        : [{ col: labelCol, dir }];
                 }
                 break;
             }

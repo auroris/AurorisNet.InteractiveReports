@@ -113,6 +113,11 @@ internal static class StateStructureValidator
                     continue;
                 }
                 RequireValue(composable.Kind, $"{composablePath}.kind", errors);
+                var kind = composable.Kind?.Trim().ToLowerInvariant();
+                if (composable.Bucket is not null && kind != "chart")
+                    errors.Add(new ValidationError($"{composablePath}.bucket", "bucket requires a chart"));
+                if (composable.WeekStart is not null && kind is not ("chart" or "calendar"))
+                    errors.Add(new ValidationError($"{composablePath}.weekStart", "weekStart requires a week bucket"));
                 CollectStrings(composable.By, $"{composablePath}.by", errors);
                 CollectStrings(composable.Rows, $"{composablePath}.rows", errors);
                 CollectStrings(composable.Cols, $"{composablePath}.cols", errors);
