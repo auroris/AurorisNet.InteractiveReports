@@ -4,13 +4,11 @@ import path from "node:path";
 import test from "node:test";
 import { gzipSync } from "node:zlib";
 import { build } from "esbuild";
+import { clientBuildOptions } from "../../scripts/client-build-options.mjs";
 
 test("browser bundles keep Preact private to widget entries", async t => {
     const { metafile, outputFiles } = await build({
-        entryPoints: ["src/client/ir.js", "src/client/ir-admin.js", "src/client/ir-chart.js"],
-        outdir: "src/InteractiveReport.Client.Json/Ui/dist",
-        bundle: true, entryNames: "[name]", format: "esm", target: "es2022",
-        loader: { ".css": "text" }, minify: true, sourcemap: true,
+        ...clientBuildOptions,
         write: false, metafile: true,
     });
     for (const name of Object.keys(metafile.inputs))
