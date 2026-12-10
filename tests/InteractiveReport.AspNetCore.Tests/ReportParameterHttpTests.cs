@@ -50,7 +50,9 @@ public sealed class ReportParameterHttpTests : IAsyncLifetime
                   },
                   "defaultState": { "parameters": { "min": 1.5, "region": "A" } }
                 },
-                "plain": { "connection":"db", "dialect":"Sqlite", "sql":"SELECT ID FROM ITEMS", "authorization":{"allowAnonymous":true} }
+                "plain": { "connection":"db", "dialect":"Sqlite", "sql":"SELECT ID FROM ITEMS", "authorization":{"allowAnonymous":true} },
+                "stages": { "connection":"db", "dialect":"Sqlite", "sql":"SELECT ID FROM ITEMS", "authorization":{"allowAnonymous":true}, "timeZone": "UTC",
+                  "title": "Étapes / ended:\u0007 \\..\\Q4", "parameters": { "period": { "type": "period", "label": "Period", "default": "lastMonth" } } }
               },
               "savedReports": { "connection": "db" }, "administrators": ["admin"]
             } }
@@ -139,6 +141,8 @@ public sealed class ReportParameterHttpTests : IAsyncLifetime
         using var csv = await _client.PostAsJsonAsync("/file/orders/csv", state, Ct);
         csv.EnsureSuccessStatusCode();
         Assert.Contains("3,B", await csv.Content.ReadAsStringAsync(Ct));
+        // A report without a title names its file after the report, followed by the period it resolved.
+        Assert.Equal("orders-2026-11-01-2026-11-30.csv", csv.Content.Headers.ContentDisposition!.FileNameStar);
         var invalid = new { activeTable = "data", tables = Tables, parameters = new { region = "X" } };
         foreach (var path in new[] { "/reports/orders/query", "/file/orders/csv", "/reports/orders/saved", "/reports/admin/orders/documents", "/reports/orders/lov" })
         {
@@ -147,6 +151,28 @@ public sealed class ReportParameterHttpTests : IAsyncLifetime
             using var response = await _client.PostAsJsonAsync(path, posted, Ct);
             await Invalid(response, "parameters.region");
         }
+    }
+
+    [Fact]
+    public async Task A_download_is_named_after_the_title_and_the_period_without_path_or_control_characters()
+    {
+        var state = new { activeTable = "data", tables = Tables, parameters = new { period = new { from = "2026-10-01", to = "2026-10-31" } } };
+        foreach (var format in new[] { "csv", "html" })
+        {
+            using var file = await _client.PostAsJsonAsync("/file/stages/" + format, state, Ct);
+            file.EnsureSuccessStatusCode();
+            var disposition = file.Content.Headers.ContentDisposition!;
+            Assert.Equal("attachment", disposition.DispositionType);
+            Assert.Equal("Étapes-ended-..-Q4-2026-10-01-2026-10-31." + format, disposition.FileNameStar);
+            // The plain name, for clients that do not read the UTF-8 one, has no character outside ASCII.
+            Assert.Equal("_tapes-ended-..-Q4-2026-10-01-2026-10-31." + format, disposition.FileName!.Trim('"'));
+            // A page keeps the title as written, escaped as markup.
+            if (format == "html") Assert.Contains("..\\Q4</title>", await file.Content.ReadAsStringAsync(Ct));
+        }
+        // Without a value, the period's default resolves and names the file: last month on 1 December in UTC.
+        using var unset = await _client.PostAsJsonAsync("/file/stages/csv", new { activeTable = "data", tables = Tables }, Ct);
+        unset.EnsureSuccessStatusCode();
+        Assert.Equal("Étapes-ended-..-Q4-2026-11-01-2026-11-30.csv", unset.Content.Headers.ContentDisposition!.FileNameStar);
     }
 
     [Fact]

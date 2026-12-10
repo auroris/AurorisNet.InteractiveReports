@@ -30,7 +30,8 @@ Post a report document to `POST /api/download/{name}/csv` or `POST /api/download
 - authorizes the `Export` action and requires the report's `download` feature;
 - returns every matching row, up to the report's `maxRows`;
 - sets the response header `X-IR-Truncated` to `true` when a CSV file was cut at that cap;
-- refuses an HTML file that would be incomplete, with status `422`.
+- refuses an HTML file that would be incomplete, with status `422`;
+- names the file after the report's `title`, or its name, and the dates of each period parameter, such as `Cases-2026-10-01-2026-10-31.csv`.
 
 The package targets .NET 8 and brings in `AurorisNet.InteractiveReports.AspNetCore` and `AurorisNet.InteractiveReports.Core`. The five packages are released together. Use one version for all of them. C# namespaces are `InteractiveReport.*`.
 

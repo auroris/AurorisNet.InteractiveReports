@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { IntlMessageFormat } from "intl-messageformat";
 import { cloneReportJson, equalParameterNumbers, parameterNumberText, parseParameterNumber, stringifyReportJson } from "../../src/shared/report-json.js";
-import { ApiError, api, apiUrl, download, downloadFile, errorLines, errorText, withQuery } from "../../src/client/core/api.js";
+import { ApiError, api, apiUrl, download, dispositionFilename, downloadFile, errorLines, errorText, withQuery } from "../../src/client/core/api.js";
 import { searchUsers } from "../../src/client/admin/users.js";
 import { loadWhoami } from "../../src/client/core/identity.js";
 import {
@@ -171,6 +171,15 @@ test("whoami shares the optional-endpoint policy and coalesces concurrent reques
     } finally {
         globalThis.fetch = originalFetch;
     }
+});
+
+test("a download's name prefers the UTF-8 form of Content-Disposition", () => {
+    assert.equal(dispositionFilename("attachment; filename=_tapes.csv; filename*=UTF-8''%C3%89tapes-2026-10-01-2026-10-31.csv"),
+        "Étapes-2026-10-01-2026-10-31.csv");
+    assert.equal(dispositionFilename('attachment; filename="orders.test.json"'), "orders.test.json");
+    assert.equal(dispositionFilename("attachment; filename=Cases.csv; filename*=UTF-8''Cases.csv"), "Cases.csv");
+    assert.equal(dispositionFilename("attachment; filename=plain.csv; filename*=UTF-8''%E0%A4%A"), "plain.csv");
+    assert.equal(dispositionFilename(""), null);
 });
 
 test("file downloads preserve GET for admin JSON and POST for report exports", async () => {

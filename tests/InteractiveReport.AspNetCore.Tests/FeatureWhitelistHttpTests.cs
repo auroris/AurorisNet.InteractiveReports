@@ -260,7 +260,8 @@ public sealed class FeatureWhitelistHttpTests : IAsyncLifetime
         Assert.Equal("text/html", response.Content.Headers.ContentType!.MediaType);
         Assert.Equal("utf-8", response.Content.Headers.ContentType.CharSet);
         Assert.Equal("attachment", response.Content.Headers.ContentDisposition!.DispositionType);
-        Assert.Equal("open.html", response.Content.Headers.ContentDisposition.FileName!.Trim('"'));
+        // The definition's title names the file.
+        Assert.Equal("Orders-print.html", response.Content.Headers.ContentDisposition.FileName!.Trim('"'));
         Assert.True(response.Headers.CacheControl!.NoStore);
         var html = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         Assert.StartsWith("<!doctype html>", html);

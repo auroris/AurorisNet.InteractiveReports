@@ -35,13 +35,20 @@ public sealed record InteractiveReportFailure(
     IReadOnlyDictionary<string, string[]>? Validation = null);
 
 /// <summary>Contains either a successful server value or a transport-neutral failure.</summary>
+/// <param name="Value">The value, when the call succeeded.</param>
+/// <param name="Failure">The failure, when it did not.</param>
+/// <param name="Truncated">Whether a query's rows stopped at the definition's row limit.</param>
+/// <param name="Title">
+/// A query's definition's own display title, or null when it has none, so a download can be named after it.
+/// </param>
 public sealed record InteractiveReportServerResult<T>(
     T? Value,
     InteractiveReportFailure? Failure,
-    bool Truncated = false)
+    bool Truncated = false,
+    string? Title = null)
 {
-    public static InteractiveReportServerResult<T> Success(T value, bool truncated = false)
-        => new(value, null, truncated);
+    public static InteractiveReportServerResult<T> Success(T value, bool truncated = false, string? title = null)
+        => new(value, null, truncated, title);
 
     public static InteractiveReportServerResult<T> Failed(InteractiveReportFailure failure)
         => new(default, failure);
@@ -1846,7 +1853,7 @@ internal sealed class InteractiveReportServer(
             var contextParameters = prepared.Parameters;
             var result = await executor.Query(definition, state, contextParameters, action == InteractiveReportAction.Export, ct);
             var truncated = result.Page.Size == 0 && result.TotalRows > result.Rows.Count;
-            return InteractiveReportServerResult<ReportResult>.Success(result, truncated);
+            return InteractiveReportServerResult<ReportResult>.Success(result, truncated, definition.Title);
         }
         catch (InteractiveReportAuthorizationDeniedException)
         {

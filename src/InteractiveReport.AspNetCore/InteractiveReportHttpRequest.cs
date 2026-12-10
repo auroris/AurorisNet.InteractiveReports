@@ -1,3 +1,4 @@
+using System.Text;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Metadata;
 
@@ -51,9 +52,14 @@ public static class InteractiveReportHttpRequest
         };
     }
 
+    /// <summary>The most characters <see cref="SafeFileName"/> keeps of a stem, before the extension.</summary>
+    public const int MaxFileStem = 120;
+
     /// <summary>
     /// Builds a filesystem-neutral download name: letters, digits, <c>.</c>, <c>-</c>, and <c>_</c>
-    /// survive, everything else becomes <c>-</c>, and an empty stem falls back to <c>report</c>.
+    /// survive, every run of other characters (spaces, path separators, control characters) becomes
+    /// one <c>-</c>, the stem keeps at most <see cref="MaxFileStem"/> characters, and an empty stem
+    /// falls back to <c>report</c>.
     /// </summary>
     /// <param name="stem">The human-readable name to sanitize.</param>
     /// <param name="extension">The extension to append, including its leading dot.</param>
@@ -62,10 +68,15 @@ public static class InteractiveReportHttpRequest
     {
         ArgumentNullException.ThrowIfNull(stem);
         ArgumentNullException.ThrowIfNull(extension);
-        var safe = new string(stem.Select(character =>
-            char.IsLetterOrDigit(character) || character is '.' or '-' or '_'
-                ? character
-                : '-').ToArray()).Trim('.', '-');
-        return (safe.Length == 0 ? "report" : safe) + extension;
+        var safe = new StringBuilder(stem.Length);
+        foreach (var character in stem)
+        {
+            var kept = char.IsLetterOrDigit(character) || character is '.' or '-' or '_' ? character : '-';
+            // A run of spaces, punctuation or path and control characters becomes one hyphen.
+            if (kept != '-' || safe.Length == 0 || safe[^1] != '-') safe.Append(kept);
+        }
+        var name = safe.ToString().Trim('.', '-');
+        if (name.Length > MaxFileStem) name = name[..MaxFileStem].TrimEnd('.', '-');
+        return (name.Length == 0 ? "report" : name) + extension;
     }
 }

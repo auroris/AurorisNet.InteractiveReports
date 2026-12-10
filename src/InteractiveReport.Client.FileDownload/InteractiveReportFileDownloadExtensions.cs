@@ -34,7 +34,10 @@ public interface IInteractiveReportDownloadWriter
         string format,
         ReportResult result);
 
-    /// <summary>Provides an optional display title while preserving the canonical report name for the filename.</summary>
+    /// <summary>
+    /// Writes the file with the definition's own display title, or null when it has none. The title, or else the report name, names the
+    /// file, followed by the dates of each period parameter the result's document holds.
+    /// </summary>
     InteractiveReportDownloadFile Write(string reportName, string format, ReportResult result, string? title)
         => Write(reportName, format, result);
 }
@@ -59,22 +62,38 @@ internal sealed class InteractiveReportDownloadWriter : IInteractiveReportDownlo
         if (!Formats.Contains(format, StringComparer.OrdinalIgnoreCase))
             throw new NotSupportedException($"Download format '{format}' is not supported.");
 
+        title = string.IsNullOrWhiteSpace(title) ? null : title.Trim();
         if (format.Equals("html", StringComparison.OrdinalIgnoreCase))
         {
-            var html = HtmlReportPresentation.Render(title ?? reportName, result);
+            var html = HtmlReportPresentation.Render(title ?? ColumnModel.Prettify(reportName), result);
             return new(async (stream, token) => {
                 await using var writer = new StreamWriter(stream, new UTF8Encoding(false), 4096, leaveOpen: true);
                 await writer.WriteAsync(html.AsMemory(), token);
                 await writer.FlushAsync(token);
-            }, InteractiveReportHttpRequest.SafeFileName(reportName, ".html"), "text/html; charset=utf-8");
+            }, FileName(title ?? reportName, result, ".html"), "text/html; charset=utf-8");
         }
 
         var table = CsvReportPresentation.Render(result);
         return new(
             (stream, token) => CsvWriter.WriteToAsync(
                 stream, table.Columns, table.Rows, CsvCellPolicy.SafeText, token),
-            InteractiveReportHttpRequest.SafeFileName(reportName, ".csv"),
+            FileName(title ?? reportName, result, ".csv"),
             "text/csv; charset=utf-8");
+    }
+
+    /// <summary>
+    /// The file's name: its title, then the first and last date of each period parameter in the document the query resolved,
+    /// such as <c>Cases-2026-10-01-2026-10-31.csv</c>, made safe for a file system.
+    /// </summary>
+    internal static string FileName(string title, ReportResult result, string extension)
+    {
+        var name = new StringBuilder(title);
+        foreach (var value in result.Document?.Parameters?.Values ?? Enumerable.Empty<JsonElement>())
+            if (value.ValueKind == JsonValueKind.Object
+                && value.TryGetProperty("from", out var from) && from.ValueKind == JsonValueKind.String
+                && value.TryGetProperty("to", out var to) && to.ValueKind == JsonValueKind.String)
+                name.Append('-').Append(from.GetString()).Append('-').Append(to.GetString());
+        return InteractiveReportHttpRequest.SafeFileName(name.ToString(), extension);
     }
 }
 
@@ -166,18 +185,12 @@ public static class InteractiveReportFileDownloadExtensions
         if (queried.Failure is not null)
             return Failure(queried.Failure, http);
 
-        string? title = null;
-        if (format.Equals("html", StringComparison.OrdinalIgnoreCase))
-        {
-            if (queried.Truncated) return InteractiveReportHttpResult.Error(
+        if (format.Equals("html", StringComparison.OrdinalIgnoreCase) && queried.Truncated)
+            return InteractiveReportHttpResult.Error(
                 InteractiveReportErrorCodes.ExportLimitExceeded, StatusCodes.Status422UnprocessableEntity,
                 "This report exceeds the export row limit. Narrow the filters and try again.");
-            var schema = await server.GetSchema(name, request, ct);
-            if (schema.Failure is not null) return Failure(schema.Failure, http);
-            title = schema.Value!.Title;
-        }
         InteractiveReportDownloadFile file;
-        try { file = writer.Write(name, format, queried.Value!, title); }
+        try { file = writer.Write(name, format, queried.Value!, queried.Title); }
         catch (HtmlReportSizeLimitException ex)
         {
             return InteractiveReportHttpResult.Error(InteractiveReportErrorCodes.ExportLimitExceeded,

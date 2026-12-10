@@ -303,6 +303,8 @@ app.MapInteractiveReportFileDownload("/api/download");
 3. Runs the document as an ordinary query, capped at `maxRows`.
 4. Sets the response header `X-IR-Truncated` to `true` when the cap cut the result.
 
+The file is named after the definition's `title`, or its name when it has none, followed by the first and last date of each period parameter, such as `Cases-2026-10-01-2026-10-31.csv`. Letters, digits, `.`, `-` and `_` are kept; every run of other characters, path separators and control characters included, becomes one `-`, and the name keeps at most 120 characters before its extension. A title with letters outside ASCII is sent in the header's UTF-8 `filename*`, which the browser element reads.
+
 CSV applies the report's labels and format masks, writes a link column as its link text and an image column as its URL, and omits hidden renderer source columns. Text that a spreadsheet would read as a formula is neutralized. The file starts with a UTF-8 byte order mark.
 
 HTML is one document with its styles included: labels, masks, control breaks and totals, with a data table in place of a chart. It is refused with `422` and `IR-1102` when the row cap cut the result or the document exceeds 4,194,304 characters. `HtmlReportPresentation.Render(title, result)` produces the same HTML for the application's own printing or document service; its optional arguments choose `A4`, `Letter` or `Legal` paper and landscape orientation.

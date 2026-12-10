@@ -199,13 +199,27 @@ export async function downloadFile(url, { method = "GET", body, signal } = {}) {
         body: body !== undefined ? stringifyReportJson(body) : undefined,
     });
     if (!res.ok) throw await errorFrom(res);
-    const disposition = res.headers.get("Content-Disposition") ?? "";
-    const filename = /filename="?([^";]+)"?/.exec(disposition)?.[1] ?? null;
+    const filename = dispositionFilename(res.headers.get("Content-Disposition") ?? "");
     return {
         blob: await res.blob(),
         filename,
         response: res,
     };
+}
+
+/**
+ * Reads the suggested name from a Content-Disposition header. The UTF-8 `filename*` form wins,
+ * because the plain `filename` replaces every character outside ASCII.
+ *
+ * @param {string} disposition - The header's value.
+ * @returns {string|null} The file name, or null when the header suggests none.
+ */
+export function dispositionFilename(disposition) {
+    const encoded = /filename\*\s*=\s*UTF-8''([^;]+)/i.exec(disposition)?.[1];
+    if (encoded) {
+        try { return decodeURIComponent(encoded.trim()); } catch { /* malformed: use the plain name */ }
+    }
+    return /filename\s*=\s*"?([^";]+)"?/i.exec(disposition)?.[1] ?? null;
 }
 
 /**
