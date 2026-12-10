@@ -138,3 +138,29 @@ for (const hostFirst of [true, false]) {
         expect(await meter.evaluate(el => el.tasks) - calendarTasks).toBeLessThanOrEqual(192);
     });
 }
+
+test("an application column class styles its cells independently of private calendar controls", async ({ page }) => {
+    await page.route("**/host-classes.css", route => route.fulfill({
+        contentType: "text/css", body: ".a { letter-spacing: 7px }",
+    }));
+    await page.goto("/isolation.html");
+    await page.evaluate(async () => {
+        const report = document.querySelector("interactive-report");
+        report.setAttribute("stylesheet", "/host-classes.css");
+        report.initialDocument = { activeTable: "base", tables: {
+            base: { from: "definition", composables: [
+                { kind: "compute", computed: [{ id: "ir1", expr: "TO_DATE(ORDER_DATE)" }] },
+                { kind: "formats", formats: { CUSTOMER: { classes: ["a"] } } },
+            ] },
+            dates: { from: "base", composables: [{ kind: "calendar", start: "ir1", title: "CUSTOMER" }] },
+        } };
+        await import("/api/reports/ui/ir.js");
+    });
+    const cell = page.locator("td.a").first();
+    await expect(cell).toHaveCSS("letter-spacing", "7px");
+    await page.getByRole("button", { name: "Calendar", exact: true }).click();
+    const grid = page.getByRole("grid");
+    await expect(grid).toHaveCSS("table-layout", "fixed");
+    await expect(grid).toHaveClass(/\bir-/);
+    await expect(grid).not.toHaveCSS("letter-spacing", "7px");
+});

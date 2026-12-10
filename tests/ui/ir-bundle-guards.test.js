@@ -29,12 +29,24 @@ test("private classes with the same source name stay distinct across modules and
     await Promise.all([
         writeFile(entry, 'import "./shared.css"; export { default as first } from "./first.module.css"; export { default as second } from "./second.module.css";'),
         writeFile(path.join(directory, "shared.css"), ".a, .entry { display: block }"),
-        writeFile(path.join(directory, "first.module.css"), ".entry { display: flex }"),
+        writeFile(path.join(directory, "first.module.css"), `
+            .entry { display: flex }
+            .empty {}
+            .pair { composes: entry; composes: host from global; opacity: .5 }
+            :global(.host) .entry:not(.empty) { content: ".first_entry"; background-image: url("https://example.test/.first_entry") }
+        `),
         writeFile(path.join(directory, "second.module.css"), ".entry { display: grid }"),
     ]);
     const { contents } = await bundleStyles(entry);
     const { first, second, cssText } = await import("data:text/javascript;base64," + Buffer.from(contents).toString("base64"));
     assert.equal(new Set(["a", "entry", first.entry, second.entry]).size, 4);
+    for (const name of [first.entry, second.entry, first.empty]) assert.match(name, /^ir-/);
+    assert.ok(first.pair.split(" ").includes(first.entry));
+    assert.ok(first.pair.split(" ").includes("host"));
+    assert.ok(first.pair.split(" ").filter(token => token !== "host").every(token => token.startsWith("ir-")));
+    assert.ok(cssText.includes(`.host .${first.entry}:not(.${first.empty})`));
+    assert.ok(cssText.includes('content:".first_entry"'));
+    assert.ok(cssText.includes("https://example.test/.first_entry"));
     assert.ok(cssText.includes(`.${first.entry}{display:flex}`));
     assert.ok(cssText.includes(`.${second.entry}{display:grid}`));
     assert.ok(cssText.includes(".a,.entry{display:block}"));
