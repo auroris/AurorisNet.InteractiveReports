@@ -110,6 +110,19 @@ for (const hostFirst of [true, false]) {
         if (!hostFirst) await loadHost(page);
 
         const meter = page.locator("#zone-host");
+        const kpiWatch = await watchHost(page);
+        const kpiTasks = await meter.evaluate(el => el.tasks);
+        await page.getByRole("button", { name: "Chart", exact: true }).click();
+        const tilesEditor = page.getByRole("dialog", { name: "Visualize" });
+        await tilesEditor.getByRole("radio", { name: "KPI tiles" }).click();
+        const tilesPreview = tilesEditor.getByRole("region", { name: "Preview" });
+        await expect(tilesPreview.locator("dl dt")).toHaveText("Count");
+        await expect(tilesPreview.locator("dl dd")).toHaveText(/[1-9]/);
+        await tilesEditor.getByRole("button", { name: "Cancel" }).click();
+        await expect(tilesEditor).toHaveCount(0);
+        expect(await finishWatch(kpiWatch)).toEqual(["document.keydown"]);
+        expect(await meter.evaluate(el => el.tasks) - kpiTasks).toBeLessThanOrEqual(192);
+
         const before = await meter.evaluate(el => el.tasks);
         const interaction = await watchHost(page);
         await exerciseReport(page);
