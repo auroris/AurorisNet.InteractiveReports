@@ -25,6 +25,7 @@ public static class SchemaDiscovery
     /// <param name="contextParams">Trusted values for context parameters referenced by the base SQL.</param>
     /// <param name="logger">The host-provided logger that receives diagnostic events; <see langword="null"/> disables logging.</param>
     /// <param name="ct">Signals that the operation should be canceled; defaults to <c>default</c>.</param>
+    /// <param name="now">The request instant used for reader-parameter discovery defaults.</param>
     /// <returns>A task containing the validated schema in provider column order.</returns>
     /// <remarks>Executes the base query with a false predicate and schema-only reader behavior.</remarks>
     /// <exception cref="InvalidOperationException">Thrown when the probe returns an unnamed, empty, or duplicate schema.</exception>
@@ -33,9 +34,11 @@ public static class SchemaDiscovery
         ReportDefinition def,
         IReadOnlyDictionary<string, object?> contextParams,
         ILogger? logger,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        DateTimeOffset? now = null)
     {
         ReportSqlTemplate.RequireResolved(def);
+        (def, contextParams) = ReportParameters.Bind(def, new ReportState(), now ?? DateTimeOffset.UtcNow, contextParams, discovery: true);
         var probe = new Query()
             .FromRaw(SqlKataSyntax.PreserveRaw(
                 $"({def.Sql}) {SqlKataSyntax.BaseRelationAlias}")) // Provider constraint: no AS: Oracle table aliases.

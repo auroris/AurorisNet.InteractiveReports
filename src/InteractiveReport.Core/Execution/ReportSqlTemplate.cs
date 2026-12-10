@@ -64,6 +64,7 @@ internal static class ReportSqlTemplate
                 string name;
                 do name = $"ir_row_{parameterIndex++}";
                 while (parameters.ContainsKey(name)
+                    || (definition.Parameters?.Keys.Contains(name, StringComparer.OrdinalIgnoreCase) ?? false)
                     || definition.Sql.Contains(name, StringComparison.OrdinalIgnoreCase)
                     || expression.Contains(name, StringComparison.OrdinalIgnoreCase));
                 parameters.Add(name, values[valueIndex++]);

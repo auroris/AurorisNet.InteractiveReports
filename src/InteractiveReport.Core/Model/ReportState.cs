@@ -11,6 +11,12 @@ namespace InteractiveReport.Core.Model;
 /// </summary>
 public sealed class ReportState
 {
+    /// <summary>Reader-selected values, keyed by the definition's declared parameter names.</summary>
+    public Dictionary<string, JsonElement>? Parameters { get; set; }
+
+    /// <summary>The request's UTC cutoff, echoed in query results and omitted from saved reports.</summary>
+    public string? AsOf { get; set; }
+
     /// <summary>Gets or sets toolbar search text, applied as case-insensitive contains across eligible input text columns.</summary>
     public string? Search { get; set; }
 

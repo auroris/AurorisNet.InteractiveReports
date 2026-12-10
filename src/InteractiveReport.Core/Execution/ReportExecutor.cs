@@ -36,6 +36,7 @@ public sealed class ReportExecutor
     private readonly ReportConnectionManager _connections;
     private readonly SchemaCache _schemaCache;
     private readonly ILogger? _logger;
+    private readonly TimeProvider _clock;
 
     /// <summary>
     /// Initializes the executor with the connection, schema-cache, and logging services used by the request
@@ -44,14 +45,17 @@ public sealed class ReportExecutor
     /// <param name="connections">Creates unopened report database connections.</param>
     /// <param name="schemaCache">The cache used to reuse discovered schemas across requests.</param>
     /// <param name="logger">The host-provided logger that receives diagnostic events; <see langword="null"/> disables logging; defaults to <c>null</c>.</param>
+    /// <param name="timeProvider">Provides the instant shared by defaults, cutoff and query evaluation.</param>
     public ReportExecutor(
         IReportConnectionFactory connections,
         SchemaCache schemaCache,
-        ILogger<ReportExecutor>? logger = null)
+        ILogger<ReportExecutor>? logger = null,
+        TimeProvider? timeProvider = null)
     {
         _connections = new ReportConnectionManager(connections, logger);
         _schemaCache = schemaCache;
         _logger = logger;
+        _clock = timeProvider ?? TimeProvider.System;
     }
 
     /// <summary>
@@ -60,12 +64,14 @@ public sealed class ReportExecutor
     /// <param name="definition">The resolved definition whose base-query schema is required.</param>
     /// <param name="contextParams">Request-scoped parameter values referenced by the report definition.</param>
     /// <param name="ct">Cancels connection opening and discovery.</param>
+    /// <param name="now">The request instant used to resolve schema discovery defaults.</param>
     /// <returns>The cached schema or a newly discovered schema.</returns>
     /// <remarks>A cache miss opens and prepares one connection, executes schema discovery, and populates <see cref="SchemaCache"/>.</remarks>
     public async Task<ReportSchema> GetSchema(
         ReportDefinition definition,
         IReadOnlyDictionary<string, object?> contextParams,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        DateTimeOffset? now = null)
     {
         ReportSqlTemplate.RequireResolved(definition);
         // One discovery task is shared by every concurrent caller of the same key, so it must not
@@ -77,7 +83,7 @@ public sealed class ReportExecutor
             var sw = System.Diagnostics.Stopwatch.StartNew();
             await using var connection = await _connections.Open(definition, CancellationToken.None);
             var schema = await SchemaDiscovery.Discover(
-                connection, definition, contextParams, _logger, CancellationToken.None);
+                connection, definition, contextParams, _logger, CancellationToken.None, now ?? _clock.GetUtcNow());
             _logger?.LogDebug(
                 "Discovered and cached schema for report '{Report}' ({ColumnCount} columns in {ElapsedMs} ms)",
                 definition.Name,
@@ -125,7 +131,7 @@ public sealed class ReportExecutor
         IReadOnlyDictionary<string, object?> contextParams,
         CancellationToken ct = default)
     {
-        var evaluationUtcNow = DateTime.UtcNow;
+        var evaluationUtcNow = _clock.GetUtcNow().UtcDateTime;
         return (await RefreshSchemaCachesCore(
             definition,
             state,
@@ -138,7 +144,7 @@ public sealed class ReportExecutor
     /// <summary>Refreshes a detached saved document after dropping its request-only calendar range.</summary>
     internal async Task<ReportState> PrepareSavedState(
         ReportDefinition definition, ReportState state, IReadOnlyDictionary<string, object?> contextParams, CancellationToken ct)
-        => (await RefreshSchemaCachesCore(definition, state, contextParams, DateTime.UtcNow, ct, QueryPurpose.Save)).Document;
+        => (await RefreshSchemaCachesCore(definition, state, contextParams, _clock.GetUtcNow().UtcDateTime, ct, QueryPurpose.Save)).Document;
 
     /// <summary>
     /// Resolves, validates, compiles, and executes the active table as one coherent report request.
@@ -171,7 +177,7 @@ public sealed class ReportExecutor
         bool forDownload,
         CancellationToken ct)
     {
-        var evaluationUtcNow = DateTime.UtcNow;
+        var evaluationUtcNow = _clock.GetUtcNow().UtcDateTime;
         var refreshed = await RefreshSchemaCachesCore(
             definition,
             state,
@@ -275,7 +281,10 @@ public sealed class ReportExecutor
             throw new ReportValidationException(
                 [new ValidationError("search", "search cannot exceed 200 characters")]);
 
-        var schema = await GetSchema(definition, contextParams, ct);
+        var now = _clock.GetUtcNow();
+        var bound = ReportParameters.Bind(definition, document, now, contextParams);
+        var schema = await GetSchema(definition, contextParams, ct, now);
+        (definition, contextParams) = bound;
         // Opening can refine the dialect (an Oracle connection reveals an 11g server), so the
         // compiler is chosen only after the connection is open.
         await using var connection = await _connections.Open(definition, ct);
@@ -287,7 +296,7 @@ public sealed class ReportExecutor
                 definition,
                 document,
                 schema,
-                DateTime.UtcNow,
+                now.UtcDateTime,
                 (query, rowDimensions, columnDimensions, values, token) =>
                     reader.ReadPivotGroups(query, rowDimensions, columnDimensions, values, token));
             var plan = compiler.CompleteForTarget(await compiler.Compile(activeTable, ct));
@@ -357,6 +366,8 @@ public sealed class ReportExecutor
         // client adopts this value, so inherited default tables and their refreshed caches must
         // be present in the response.
         var document = ReportStateResolver.Resolve(definition.DefaultState, state);
+        var bound = ReportParameters.Bind(definition, document, evaluationUtcNow, contextParams);
+        if (purpose == QueryPurpose.Save) document.AsOf = null;
         if (purpose is QueryPurpose.Save or QueryPurpose.Download) document.Range = null;
         // A previously returned pivot cache may contain values from a different caller's
         // dataset. Refresh it even when that table is dormant in this request.
@@ -374,7 +385,8 @@ public sealed class ReportExecutor
         // targets stop at their exported relation/schema: owner-local terminal validation and
         // request search belong only to the active target completed below. Parent plans and
         // dynamic Pivot discoveries are memoized, so shared ancestry is compiled once.
-        var definitionSchema = await GetSchema(definition, contextParams, ct);
+        var definitionSchema = await GetSchema(definition, contextParams, ct, evaluationUtcNow);
+        (definition, contextParams) = bound;
         // Opening can refine the dialect (an Oracle connection reveals an 11g server), so the
         // compiler is chosen only after the connection is open: a schema-cache hit above opens
         // nothing, and the request-scoped definition still says plain Oracle until then.

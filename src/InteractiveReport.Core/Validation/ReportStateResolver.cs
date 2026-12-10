@@ -1,3 +1,4 @@
+using System.Text.Json;
 using InteractiveReport.Core.Model;
 
 namespace InteractiveReport.Core.Validation;
@@ -36,6 +37,9 @@ public static class ReportStateResolver
 
         return new ReportState
         {
+            Parameters = (requested.Parameters ?? defaults?.Parameters)?.ToDictionary(
+                pair => pair.Key, pair => pair.Value.ValueKind == JsonValueKind.Undefined ? pair.Value : pair.Value.Clone()),
+            AsOf = requested.AsOf,
             Search = requested.Search ?? defaults?.Search,
             Range = requested.Range is { } range ? new DateRange { From = range.From, To = range.To } : null,
             Page = Copy(requested.Page ?? defaults?.Page),

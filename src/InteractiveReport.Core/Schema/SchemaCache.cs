@@ -105,7 +105,8 @@ public sealed class SchemaCache
         string Connection,
         ReportDialect Dialect,
         string Sql,
-        string ContextSignature)
+        string ContextSignature,
+        string ParameterSignature)
     {
         /// <summary>Creates a key from every definition field that can change discovery SQL, bindings, or provider metadata.</summary>
         /// <param name="definition">The resolved report definition to fingerprint.</param>
@@ -119,6 +120,9 @@ public sealed class SchemaCache
                 "\n",
                 (definition.ContextParams ?? [])
                 .OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)
-                .Select(pair => $"{pair.Key.ToUpperInvariant()}\0{pair.Value?.Claim}")));
+                .Select(pair => $"{pair.Key.ToUpperInvariant()}\0{pair.Value?.Claim}")),
+            string.Join("\n", (definition.Parameters ?? [])
+                .OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)
+                .Select(pair => $"{pair.Key.ToUpperInvariant()}\0{pair.Value.Type}")));
     }
 }

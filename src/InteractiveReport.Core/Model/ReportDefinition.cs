@@ -1,3 +1,6 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
 namespace InteractiveReport.Core.Model;
 
 /// <summary>Controls whether visualization drafts are previewed automatically or on request.</summary>
@@ -15,9 +18,15 @@ public sealed class ReportDefinition
 
     internal ReportDefinition WithRowRestrictionSql(string sql)
     {
+        var copy = WithSql(sql);
+        copy.RowRestrictionApplied = true;
+        return copy;
+    }
+
+    internal ReportDefinition WithSql(string sql)
+    {
         var copy = (ReportDefinition)MemberwiseClone();
         copy.Sql = sql;
-        copy.RowRestrictionApplied = true;
         return copy;
     }
 
@@ -85,12 +94,12 @@ public sealed class ReportDefinition
             $"Report '{Name}': dialect is unresolved — resolve it from the report's connection before execution.");
 
     /// <summary>
-    /// Gets or sets an optional session timezone, such as <c>Pacific/Auckland</c> or <c>+13:00</c>,
+    /// Gets or sets the IANA zone used for reader parameter dates, such as <c>Pacific/Auckland</c>,
     /// pinned when the connection opens on engines that have session timezones — Oracle
     /// (<c>ALTER SESSION</c>) and PostgreSQL (<c>SET TIME ZONE</c>). This affects
     /// developer SQL and database conversions; portable-expression NOW() is instead
-    /// one request-scoped UTC value. Deliberately ignored on SqlServer and SQLite.
-    /// Null means the server's setting. Note Oracle pools keep session state:
+    /// one request-scoped UTC value. SQL Server and SQLite do not set a database session zone.
+    /// Parameter dates default to the application server's local zone. Note Oracle pools keep session state:
     /// definitions sharing a named connection should agree on this value.
     /// </summary>
     public string? TimeZone { get; set; }
@@ -98,8 +107,8 @@ public sealed class ReportDefinition
     /// <summary>
     /// Gets or sets the base SELECT. It is composed as a derived table (<c>ir_base</c>), so it must not end with
     /// ORDER BY. Context parameter placeholders use the dialect's native style
-    /// (@name on SqlServer/SQLite, :name on Oracle). Placeholder names matching
-    /// p0/p1/... are reserved for the composer.
+    /// (@name on SqlServer/SQLite, :name on Oracle). Reader parameter names that match
+    /// a composer-generated name are internally aliased.
     /// The optional {{RowRestriction}} expression slot opts into the host's row-access
     /// callback and is resolved before composition. Without it, no row callback runs.
     /// </summary>
@@ -122,6 +131,9 @@ public sealed class ReportDefinition
     /// {{RowRestriction}} expression slot in <see cref="Sql"/>.
     /// </summary>
     public Dictionary<string, ContextParamSpec>? ContextParams { get; set; }
+
+    /// <summary>Reader-selected values bound into this definition's base SQL in declaration order.</summary>
+    public Dictionary<string, ReportParameterSpec>? Parameters { get; set; }
 
     /// <summary>Gets or sets the report-level access rules: anonymous access and the optional named authorization policy.</summary>
     public ReportAuthorization? Authorization { get; set; }
@@ -343,3 +355,35 @@ public sealed class ReportAuthorization
     /// <summary>Gets or sets whether this report explicitly permits unauthenticated callers.</summary>
     public bool AllowAnonymous { get; set; }
 }
+
+/// <summary>Closed vocabulary of reader-selectable SQL parameter types.</summary>
+public enum ReportParameterType { Text, Number, Date, Period }
+
+/// <summary>Declares one parameter's input, caption and optional default and choices.</summary>
+public sealed class ReportParameterSpec
+{
+    /// <summary>The type of the input and its SQL bindings.</summary>
+    public ReportParameterType? Type { get; set; }
+    /// <summary>The visible caption of the parameter field.</summary>
+    public string? Label { get; set; }
+    /// <summary>Whether execution requires a nonempty value.</summary>
+    public bool Required { get; set; }
+    /// <summary>A typed literal or a date/period default token.</summary>
+    public JsonElement? Default { get; set; }
+    /// <summary>The optional ordered list of accepted text values.</summary>
+    public List<ReportParameterChoice>? Choices { get; set; }
+}
+
+/// <summary>A stored text value and its display label.</summary>
+public sealed class ReportParameterChoice
+{
+    /// <summary>The exact text bound when choosing this entry.</summary>
+    public string? Value { get; set; }
+    /// <summary>The reader-facing name of the entry.</summary>
+    public string? Label { get; set; }
+}
+
+/// <summary>One parameter's schema, including its resolved default at the time of the request.</summary>
+public sealed record ReportParameterInfo(string Name, string Type, string Label, bool Required,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] JsonElement? Default,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] IReadOnlyList<ReportParameterChoice>? Choices);

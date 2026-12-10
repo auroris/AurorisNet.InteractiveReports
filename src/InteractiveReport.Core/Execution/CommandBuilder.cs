@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Data;
 using System.Data.Common;
+using System.Globalization;
 using System.Reflection;
 using System.Text;
 using InteractiveReport.Core.Model;
@@ -305,10 +306,31 @@ internal static class CommandBuilder
         // affinity-less expressions (computed columns) then hit SQLite's REAL-always-<-TEXT
         // cross-type rule and match nothing. Double is exactly SQLite's native numeric storage,
         // so the conversion is faithful to the engine rather than lossy for it.
+        var p = cmd.CreateParameter();
+        if (value is ReportParameters.BoundValue bound)
+        {
+            p.DbType = bound.Type;
+            value = bound.Value;
+            if (dialect == ReportDialect.Sqlite)
+            {
+                // Match Microsoft.Data.Sqlite's native DATETIME text, with UTC civil time for instants.
+                value = value switch
+                {
+                    DateTime date => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                    DateTimeOffset instant => instant.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss.FFFFFFF", CultureInfo.InvariantCulture),
+                    _ => value,
+                };
+                p.DbType = bound.Type switch
+                {
+                    DbType.Decimal => DbType.Double,
+                    DbType.Date or DbType.DateTimeOffset => DbType.String,
+                    _ => bound.Type,
+                };
+            }
+        }
         if (dialect == ReportDialect.Sqlite && value is decimal dec)
             value = (double)dec;
 
-        var p = cmd.CreateParameter();
         p.ParameterName = name;
         p.Value = value ?? DBNull.Value;
         cmd.Parameters.Add(p);
