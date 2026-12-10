@@ -141,3 +141,83 @@ test("decimal digits survive hydration, editing, document copies, saving and CSV
         if (id) await request.delete(`/api/reports/${id}`);
     }
 });
+
+test("the embedding page sends one period and cutoff to its grouped summary, detail rows and CSV", async ({ page }) => {
+    const query = response => response.url().endsWith("/api/reports/ordersByPeriod/query");
+    const firstSource = page.waitForResponse(r => query(r) && r.request().postDataJSON().activeTable === "summary");
+    const detailRequests = [];
+    page.on("request", req => {
+        if (req.url().endsWith("/api/reports/ordersByPeriod/query") && req.postDataJSON().activeTable !== "summary")
+            detailRequests.push(req.postDataJSON());
+    });
+    await page.goto("/embedding.html");
+    const first = await firstSource;
+    expect(first.ok(), await first.text()).toBe(true);
+    const initial = await first.json();
+    await expect.poll(() => detailRequests[0]?.asOf).toBe(initial.document.asOf);
+    const source = page.locator("#orders-summary");
+    const detail = page.locator("#orders-detail");
+    const csv = page.locator("#orders-csv");
+    const bar = source.getByRole("group", { name: "Report parameters" });
+    const button = csv.getByRole("button", { name: "Download orders CSV" });
+    await expect(page.getByRole("group", { name: "Report parameters" })).toHaveCount(1);
+    await expect(csv.getByRole("table")).toHaveCount(0);
+    await expect(button).toBeEnabled();
+
+    const period = { from: "2025-02-01", to: "2025-02-28" };
+    await bar.getByLabel("From", { exact: true }).fill(period.from);
+    await bar.getByLabel("To", { exact: true }).fill(period.to);
+    await bar.getByRole("combobox", { name: "Region" }).selectOption("NORTH");
+    const nextSource = page.waitForResponse(r => query(r) && r.request().postDataJSON().activeTable === "summary");
+    const nextDetail = page.waitForResponse(r => query(r) && r.request().postDataJSON().activeTable !== "summary");
+    await bar.getByRole("button", { name: "Apply", exact: true }).click();
+    const summary = await (await nextSource).json();
+    const response = await nextDetail;
+    const rows = (await response.json()).rows;
+    const shared = { parameters: { period, region: "NORTH" }, asOf: summary.document.asOf };
+    expect(summary.document).toMatchObject(shared);
+    expect(response.request().postDataJSON()).toMatchObject(shared);
+    expect(rows.length).toBeGreaterThan(0);
+    await expect(detail.getByRole("cell", { name: "NORTH", exact: true })).toHaveCount(rows.length);
+
+    const exportResponse = page.waitForResponse(r => r.url().endsWith("/api/download/ordersByPeriod/csv"));
+    const savedFile = page.waitForEvent("download");
+    await button.click();
+    const exported = await exportResponse;
+    expect(exported.request().postDataJSON()).toMatchObject(shared);
+    const file = await savedFile;
+    expect(file.suggestedFilename()).toMatch(/^ordersByPeriod\.csv$/i);
+    expect(await file.failure()).toBeNull();
+    expect(await exported.text()).toContain("NORTH");
+});
+
+test("a late CSV follower exports its source's exact decimal through the Workbench", async ({ page }) => {
+    await page.goto("/isolation.html");
+    const source = page.locator("interactive-report").first();
+    await waitForLoad(page, () => source.evaluate(async el => {
+        el.id = "amount-source";
+        el.setAttribute("report", "decimalTest");
+        await import("/api/reports/ui/ir.js");
+    }));
+    const field = source.getByRole("spinbutton", { name: "Amount" });
+    const exact = "9007199254740993.125";
+    await field.fill(exact);
+    const accepted = await waitForQuery(page, () => field.press("Enter"));
+    const { asOf } = (await accepted.json()).document;
+    await page.evaluate(() => {
+        const csv = document.createElement("interactive-report");
+        csv.setAttribute("report", "decimalTest");
+        csv.setAttribute("report-title", "Decimal CSV");
+        csv.setAttribute("parameter-source", "amount-source");
+        csv.setAttribute("download-only", "");
+        document.body.append(csv);
+    });
+    const exported = page.waitForResponse(r => r.url().endsWith("/api/download/decimalTest/csv"));
+    const savedFile = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Decimal CSV" }).click();
+    const response = await exported;
+    expect(response.ok()).toBe(true);
+    expect(response.request().postData()).toContain('"amount":' + exact);
+    expect(response.request().postDataJSON().asOf).toBe(asOf);
+    expect((await savedFile).suggestedFilename()).toMatch(/^decimalTest\.csv$/i);
+});
