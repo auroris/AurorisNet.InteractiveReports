@@ -5,6 +5,7 @@
 // cannot be unset. Everything a visitor saves belongs to the single demo user.
 
 import { validateChartDeclarations } from "./compiler.js";
+import { parameterSchema, parseReportJson, stringifyReportJson, resolveParameters } from "./parameters.js";
 
 export const DEMO_USER = "demo-user";
 
@@ -26,15 +27,21 @@ export class DefaultReportRequiredError extends Error {
 
 /** Copies a stored view without the visible period of a calendar request. */
 function storedState(value) {
-    const state = value ? JSON.parse(JSON.stringify(value)) : {};
+    const state = value ? parseReportJson(stringifyReportJson(value)) : {};
     delete state.range;
+    delete state.asOf;
     return state;
 }
 
 /** Rejects malformed chart declarations before modifying any saved report. */
-function stateToSave(value) {
+function stateToSave(value, definition, now) {
     validateChartDeclarations(value?.tables);
-    return storedState(value);
+    const doc = { ...value };
+    if (definition) {
+        doc.parameters ??= definition.defaultState?.parameters;
+        resolveParameters(doc, parameterSchema(definition, now), false, now);
+    }
+    return storedState(doc);
 }
 
 const sameName = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
@@ -55,7 +62,8 @@ function summaryOf(report) {
 }
 
 export class EphemeralSavedReportStore {
-    constructor() {
+    constructor(definitions = new Map()) {
+        this.definitions = definitions;
         this.nextId = 1;
         /** @type {Map<number, object>} */
         this.reports = new Map();
@@ -69,11 +77,11 @@ export class EphemeralSavedReportStore {
      * @param {string} reportName
      * @param {object} [defaultState={}]
      */
-    ensureDefault(reportName, defaultState = {}) {
+    ensureDefault(reportName, defaultState = {}, now = new Date()) {
         const key = String(reportName || "").toLowerCase();
         if (this.defaultReportIds.has(key)) return;
 
-        const state = stateToSave(defaultState);
+        const state = stateToSave(defaultState, this.definitions.get(key), now);
         const id = this.nextId++;
         this.defaultReportIds.set(key, id);
         this.reports.set(id, {
@@ -83,7 +91,7 @@ export class EphemeralSavedReportStore {
             isDefault: true,
             isGlobal: true,
             owner: null,
-            modifiedUtc: new Date().toISOString(),
+            modifiedUtc: now.toISOString(),
             state,
         });
     }
@@ -117,11 +125,11 @@ export class EphemeralSavedReportStore {
      * @returns {object} The created summary
      * @throws {SavedReportTitleConflictError} When the title is taken in its visibility scope.
      */
-    save(reportName, { title, state, isGlobal = false }) {
+    save(reportName, { title, state, isGlobal = false }, now = new Date()) {
         const id = this.nextId;
         const cleanTitle = String(title ?? "").trim() || `Report ${id}`;
         this.assertTitleAvailable(reportName, cleanTitle, Boolean(isGlobal), null);
-        const document = stateToSave(state);
+        const document = stateToSave(state, this.definitions.get(reportName.toLowerCase()), now);
         this.nextId++;
         const record = {
             id,
@@ -130,7 +138,7 @@ export class EphemeralSavedReportStore {
             isDefault: false,
             isGlobal: Boolean(isGlobal),
             owner: DEMO_USER,
-            modifiedUtc: new Date().toISOString(),
+            modifiedUtc: now.toISOString(),
             state: document,
         };
         this.reports.set(id, record);
@@ -165,7 +173,7 @@ export class EphemeralSavedReportStore {
      * @throws {DefaultReportRequiredError} When the update would unset the family default.
      * @throws {SavedReportTitleConflictError} When the title is taken in its new scope.
      */
-    update(id, { title, state, isGlobal, isDefault, owner } = {}) {
+    update(id, { title, state, isGlobal, isDefault, owner } = {}, now = new Date()) {
         const report = this.reports.get(Number(id));
         if (!report) return null;
 
@@ -179,16 +187,16 @@ export class EphemeralSavedReportStore {
         if (next.isDefault) next.isGlobal = true;
         this.assertTitleAvailable(report.reportName, next.title, next.isGlobal, report.id);
 
-        const nextState = state == null ? null : stateToSave(state);
-        const now = new Date().toISOString();
+        const nextState = state == null ? null : stateToSave(state, this.definitions.get(report.reportName.toLowerCase()), now);
+        const modifiedUtc = now.toISOString();
         if (next.isDefault && !report.isDefault) {
             const key = report.reportName.toLowerCase();
             const previous = this.reports.get(this.defaultReportIds.get(key));
             if (previous && previous.id !== report.id)
-                Object.assign(previous, { isDefault: false, isGlobal: true, modifiedUtc: now });
+                Object.assign(previous, { isDefault: false, isGlobal: true, modifiedUtc });
             this.defaultReportIds.set(key, report.id);
         }
-        Object.assign(report, next, { modifiedUtc: now });
+        Object.assign(report, next, { modifiedUtc });
         if (nextState) report.state = nextState;
         else delete report.state.range;
         return summaryOf(report);

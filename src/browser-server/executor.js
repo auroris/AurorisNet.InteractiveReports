@@ -4,6 +4,7 @@
 import { DocumentValidationError, ComposableCompiler, resolveReportState, buildAggregateSql } from "./compiler.js";
 import { escapeLikePattern, emitSqlite } from "./expressions/emitter.js";
 import { parseExpression } from "./expressions/parser.js";
+import { boundBaseSql, parameterSchema, resolveParameters } from "./parameters.js";
 
 /**
  * Executes a full interactive report query against SQLite WASM.
@@ -15,13 +16,14 @@ import { parseExpression } from "./expressions/parser.js";
  * @param {boolean} [forDownload] Apply the unpaged download limit across all calendar dates.
  * @returns {Promise<object>} ReportResult matching the protocol contract
  */
-export async function executeReport(db, definition, requestedState, discoveredSchema, forDownload = false) {
+export async function executeReport(db, definition, requestedState, discoveredSchema, forDownload = false, now = new Date()) {
     const startTime = Date.now();
     const document = resolveReportState(definition.defaultState, requestedState, definition.defaultPageSize);
     if (forDownload) delete document.range;
     const activeTable = document.activeTable || "base";
 
-    const compiler = new ComposableCompiler(db, definition, discoveredSchema);
+    const base = boundBaseSql(definition.sql, resolveParameters(document, parameterSchema(definition, now), false, now));
+    const compiler = new ComposableCompiler(db, definition, discoveredSchema, base);
     const relation = await compiler.compileTable(activeTable, document);
 
     // 1. Toolbar Search
@@ -401,7 +403,7 @@ const MAX_LOV_SEARCH_LENGTH = 200;
  * @param {object} discoveredSchema
  * @returns {Promise<{table: string, column: string, type: string, items: Array<unknown>, truncated: boolean}>} ReportLovResult
  */
-export async function executeLov(db, definition, request, discoveredSchema) {
+export async function executeLov(db, definition, request, discoveredSchema, now = new Date()) {
     if (!request || !request.document) {
         throw new Error("The current report document is required for LOV.");
     }
@@ -428,7 +430,8 @@ export async function executeLov(db, definition, request, discoveredSchema) {
         throw new Error(`LOV search cannot exceed ${MAX_LOV_SEARCH_LENGTH} characters.`);
     }
 
-    const compiler = new ComposableCompiler(db, definition, discoveredSchema);
+    const base = boundBaseSql(definition.sql, resolveParameters(document, parameterSchema(definition, now), false, now));
+    const compiler = new ComposableCompiler(db, definition, discoveredSchema, base);
     const relation = await compiler.compileTable(activeTable, document);
 
     const targetCol = relation.schema.find(c => c.name.toUpperCase() === reqCol.toUpperCase());

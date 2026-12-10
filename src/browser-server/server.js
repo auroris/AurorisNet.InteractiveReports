@@ -4,6 +4,7 @@
 
 import { ComposableCompiler, DocumentValidationError, savedChartTargets, resolveReportState } from "./compiler.js";
 import { discoverSchema, maxChartSeries, visualizationPreviewMode } from "./schema.js";
+import { boundBaseSql, parameterSchema, parseReportJson, stringifyReportJson, resolveParameters, validateParameterDefinition } from "./parameters.js";
 import { executeReport, executeLov, exportCsv } from "./executor.js";
 import { renderCsvTable } from "./presentation.js";
 import { renderHtmlReport, HtmlExportLimitError } from "./html.js";
@@ -14,7 +15,7 @@ import {
 } from "./saved-reports.js";
 
 function jsonResponse(data, status = 200) {
-    return new Response(JSON.stringify(data), {
+    return new Response(stringifyReportJson(data), {
         status,
         headers: {
             "Content-Type": "application/json; charset=utf-8",
@@ -79,7 +80,7 @@ export class InteractiveReportServer {
         this.definitions = new Map();
         /** @type {Map<string, object>} */
         this.schemaCache = new Map();
-        this.savedReports = new EphemeralSavedReportStore();
+        this.savedReports = new EphemeralSavedReportStore(this.definitions);
     }
 
     /**
@@ -102,8 +103,15 @@ export class InteractiveReportServer {
         }
         visualizationPreviewMode(def);
         maxChartSeries(def);
+        validateParameterDefinition(def);
+        def = { ...def };
+        if (def.parameters) def.parameters = parseReportJson(stringifyReportJson(def.parameters));
+        if (def.defaultState) {
+            def.defaultState = parseReportJson(stringifyReportJson(def.defaultState));
+            delete def.defaultState.asOf;
+        }
         const key = def.name.toLowerCase();
-        this.definitions.set(key, { ...def });
+        this.definitions.set(key, def);
         this.schemaCache.delete(key);
     }
 
@@ -113,7 +121,7 @@ export class InteractiveReportServer {
      * @param {string} reportName
      * @returns {object} Discovered InteractiveReportSchema
      */
-    getSchema(reportName) {
+    getSchema(reportName, now = new Date()) {
         const key = String(reportName || "").toLowerCase();
         const def = this.definitions.get(key);
         if (!def) {
@@ -121,10 +129,10 @@ export class InteractiveReportServer {
         }
 
         if (this.schemaCache.has(key)) {
-            return this.schemaCache.get(key);
+            return { ...this.schemaCache.get(key), ...parameterSchema(def, now) };
         }
 
-        const schema = discoverSchema(this.db, def);
+        const schema = discoverSchema(this.db, def, now);
         this.schemaCache.set(key, schema);
         return schema;
     }
@@ -141,11 +149,13 @@ export class InteractiveReportServer {
     }
 
     /** Binds the saved chart against the same schema used by interactive queries before changing the store. */
-    async #bindSavedChart(definition, state) {
+    async #bindSavedChart(definition, state, now) {
         const document = resolveReportState(definition.defaultState, state, definition.defaultPageSize);
         const targets = savedChartTargets(document);
         if (!targets.size) return;
-        const compiler = new ComposableCompiler(this.db, definition, this.getSchema(definition.name));
+        const schema = this.getSchema(definition.name, now);
+        const base = boundBaseSql(definition.sql, resolveParameters(document, schema, false, now));
+        const compiler = new ComposableCompiler(this.db, definition, schema, base);
         for (const id of targets)
             await compiler.compileTable(id, { ...document, activeTable: id });
     }
@@ -158,8 +168,9 @@ export class InteractiveReportServer {
             throw new Error(`Report '${reportName}' was not found.`);
         }
 
-        const schema = this.getSchema(reportName);
-        return await executeReport(this.db, def, reportState, schema, forDownload);
+        const now = new Date();
+        const schema = this.getSchema(reportName, now);
+        return await executeReport(this.db, def, reportState, schema, forDownload, now);
     }
 
     /**
@@ -215,8 +226,9 @@ export class InteractiveReportServer {
             throw new Error(`Report '${reportName}' was not found.`);
         }
 
-        const schema = this.getSchema(reportName);
-        return await executeLov(this.db, def, lovRequest, schema);
+        const now = new Date();
+        const schema = this.getSchema(reportName, now);
+        return await executeLov(this.db, def, lovRequest, schema, now);
     }
 
     /**
@@ -293,12 +305,11 @@ export class InteractiveReportServer {
         // Parse JSON body helper
         const readBody = async () => {
             if (init.body !== undefined && init.body !== null) {
-                if (typeof init.body === "string") return JSON.parse(init.body);
+                if (typeof init.body === "string") return parseReportJson(init.body);
                 return init.body;
             }
-            if (typeof input === "object" && typeof input.json === "function") {
-                return await input.json().catch(() => ({}));
-            }
+            if (typeof input === "object" && typeof input.text === "function")
+                return parseReportJson(await input.text() || "{}");
             return {};
         };
 
@@ -403,8 +414,9 @@ export class InteractiveReportServer {
                 if (!definition)
                     return errorResponse(404, "IR-1001", "Report not found", `Report '${name}' was not found.`);
                 const req = await readBody();
-                await this.#bindSavedChart(definition, req.state);
-                const summary = this.savedReports.save(definition.name, req);
+                const now = new Date();
+                await this.#bindSavedChart(definition, req.state, now);
+                const summary = this.savedReports.save(definition.name, req, now);
                 return jsonResponse(summary, 201);
             }
 
@@ -430,10 +442,11 @@ export class InteractiveReportServer {
             if (updateMatch && method === "PUT") {
                 const id = Number(updateMatch[1]);
                 const req = await readBody();
+                const now = new Date();
                 const record = this.savedReports.reports.get(id);
                 if (record && req.state != null)
-                    await this.#bindSavedChart(this.definitions.get(record.reportName.toLowerCase()), req.state);
-                const updated = this.savedReports.update(id, req);
+                    await this.#bindSavedChart(this.definitions.get(record.reportName.toLowerCase()), req.state, now);
+                const updated = this.savedReports.update(id, req, now);
                 if (!updated) {
                     return errorResponse(404, "IR-1002", "Saved report not found", `Saved report #${id} was not found.`);
                 }

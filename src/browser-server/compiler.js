@@ -68,6 +68,8 @@ export function resolveReportState(defaults, requested, defaultPageSize = 50) {
         }
     }
     if (req.range != null) state.range = req.range;
+    if ((requested?.parameters ?? defaults?.parameters) != null) state.parameters = requested?.parameters ?? defaults.parameters;
+    if (requested?.asOf != null) state.asOf = requested.asOf;
     return state;
 }
 
@@ -338,10 +340,11 @@ export class ComposableCompiler {
      * @param {object} definition
      * @param {object} discoveredSchema
      */
-    constructor(db, definition, discoveredSchema) {
+    constructor(db, definition, discoveredSchema, base) {
         this.db = db;
         this.definition = definition;
         this.discoveredSchema = discoveredSchema;
+        this.base = base;
         this.colCounter = 0;
         this.relCounter = 0;
     }
@@ -388,10 +391,10 @@ export class ComposableCompiler {
                 physical[col.name.toUpperCase()] = alias;
                 cols.push(`"${col.name.replace(/"/g, '""')}" AS "${alias}"`);
             }
-            const querySql = `SELECT ${cols.join(", ")} FROM (${this.definition.sql}) AS ir_base`;
+            const querySql = `SELECT ${cols.join(", ")} FROM (${this.base.querySql}) AS ir_base`;
             relation = {
                 querySql,
-                bindings: [],
+                bindings: [...this.base.bindings],
                 schema: this.discoveredSchema.columns.map(c => ({ ...c })),
                 physicalColumns: physical,
                 formats: {},
@@ -716,6 +719,7 @@ export class ComposableCompiler {
                 for (const rowValObj of probeResult.rows) {
                     const colVals = probeResult.columns.map(colName => rowValObj[colName]);
                     const condParts = [];
+                    const conditionBindings = [];
 
                     for (let idx = 0; idx < colDims.length; idx++) {
                         const phys = rel.physicalColumns[colDims[idx].toUpperCase()] || colDims[idx];
@@ -724,7 +728,7 @@ export class ComposableCompiler {
                             condParts.push(`"${phys}" IS NULL`);
                         } else {
                             condParts.push(`"${phys}" = ?`);
-                            pivotBindings.push(val);
+                            conditionBindings.push(val);
                         }
                     }
 
@@ -737,6 +741,7 @@ export class ComposableCompiler {
                         const alias = this.nextCol();
 
                         selectPieces.push(`MAX(CASE WHEN ${predicate} THEN "${phys}" END) AS "${alias}"`);
+                        pivotBindings.push(...conditionBindings);
                         newPhysical[cellColName.toUpperCase()] = alias;
                         newSchema.push({
                             name: cellColName,
@@ -752,7 +757,7 @@ export class ComposableCompiler {
                 const relAlias = this.nextRel();
                 const groupByClause = groupByPieces.length > 0 ? ` GROUP BY ${groupByPieces.join(", ")}` : "";
                 rel.querySql = `SELECT ${selectPieces.join(", ")} FROM (${rel.querySql}) AS ${relAlias}${groupByClause}`;
-                rel.bindings.push(...pivotBindings);
+                rel.bindings.unshift(...pivotBindings);
                 rel.physicalColumns = newPhysical;
                 rel.schema = newSchema;
                 rel.visibleColumns = null;

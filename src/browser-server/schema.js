@@ -1,4 +1,5 @@
 // Schema discovery and metadata generation for Interactive Reports using SQLite WASM.
+import { boundBaseSql, parameterSchema, parseReportJson, stringifyReportJson, resolveParameters, validateParameterDefinition } from "./parameters.js";
 
 /**
  * Converts a technical identifier into a readable display label (e.g., "ORDER_ID" -> "Order Id").
@@ -117,7 +118,7 @@ export function maxChartSeries(definition) {
  * @param {object} definition - The report definition
  * @returns {object} Discovered InteractiveReportSchema
  */
-export function discoverSchema(db, definition) {
+export function discoverSchema(db, definition, now = new Date()) {
     if (!definition || !definition.sql) {
         throw new Error(`Report definition '${definition?.name}' requires a 'sql' query.`);
     }
@@ -126,9 +127,11 @@ export function discoverSchema(db, definition) {
     if (!Number.isInteger(maxCalendarEvents) || maxCalendarEvents < 1 || maxCalendarEvents > 10000)
         throw new Error(`Report '${definition.name}': maxCalendarEvents must be between 1 and 10000.`);
 
-    // Probe base query columns using WHERE 1 = 0
-    const probeSql = `SELECT * FROM (${definition.sql}) AS ir_probe WHERE 1 = 0`;
-    const probe = db.query(probeSql);
+    validateParameterDefinition(definition, now);
+    const parameters = parameterSchema(definition, now);
+    const base = boundBaseSql(definition.sql, resolveParameters({}, parameters, true, now));
+    const probeSql = `SELECT * FROM (${base.querySql}) AS ir_probe WHERE 1 = 0`;
+    const probe = db.query(probeSql, base.bindings);
     const colNames = probe.columns;
     if (!colNames || colNames.length === 0) {
         throw new Error(`Report '${definition.name}': base query returned no columns.`);
@@ -137,7 +140,7 @@ export function discoverSchema(db, definition) {
     // Try reading one sample row to accurately infer untyped expression column kinds
     let sampleRow = {};
     try {
-        const sampleRes = db.query(`SELECT * FROM (${definition.sql}) AS ir_sample LIMIT 1`);
+        const sampleRes = db.query(`SELECT * FROM (${base.querySql}) AS ir_sample LIMIT 1`, base.bindings);
         if (sampleRes.rows.length > 0) {
             sampleRow = sampleRes.rows[0];
         }
@@ -160,7 +163,7 @@ export function discoverSchema(db, definition) {
     });
 
     // Build default state
-    let defaultState = definition.defaultState ? JSON.parse(JSON.stringify(definition.defaultState)) : null;
+    let defaultState = definition.defaultState ? parseReportJson(stringifyReportJson(definition.defaultState)) : null;
     if (!defaultState || !defaultState.tables || Object.keys(defaultState.tables).length === 0) {
         const composables = [];
         if (definition.columnLabels && Object.keys(definition.columnLabels).length > 0) {
@@ -181,6 +184,7 @@ export function discoverSchema(db, definition) {
             },
         };
     }
+    delete defaultState.asOf;
     defaultState.page ??= { index: 1, size: definition.defaultPageSize ?? 50 };
 
     return {
@@ -197,6 +201,7 @@ export function discoverSchema(db, definition) {
             chartAggregateFunctions: CHART_AGGREGATE_FUNCTIONS,
         },
         features: definition.features || ALL_FEATURES,
+        ...parameters,
         visualizationPreview: visualizationPreviewMode(definition),
         limits: {
             defaultPageSize: definition.defaultPageSize || 50,
