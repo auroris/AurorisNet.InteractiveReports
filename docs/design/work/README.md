@@ -32,6 +32,7 @@ Feature packages (WP) and Preact migrations (M) run side by side. Each wave pair
 | 11 | [WP-16 Report parameters engine](WP-16-parameters-engine.md) | Parameter binding, schema payload and demo engine. |
 | 12 | [WP-17 Parameter bar](WP-17-parameter-bar.md) | Apply, Reset and period presets. |
 | 13 | [WP-18 Shared parameters and download-only](WP-18-shared-parameters.md) | Followers share the source report's parameters and cutoff. |
+| 14 | [WP-19 Parameter seconds, Oracle session zone and documentation](WP-19-parameter-seconds.md) | Epoch-second bindings for cross-database arithmetic. Release 1.1.0 after this wave. |
 
 Each brief's first line repeats its wave and dependencies.
 
@@ -71,7 +72,7 @@ These files are edited by more than one package, in this order. A worker that is
 | Component `*.module.css` and its export in `src/client/styles.js` | Each package owns the private styles for the components it adds or migrates. |
 | `docs/USER-GUIDE.md` | each package edits only the section its brief names |
 | `docs/API.md` | WP-03, WP-04, WP-07, WP-08, WP-10, WP-16 |
-| `docs/EMBEDDING.md` | WP-05, WP-11, any migration that changes a `part`, WP-17, WP-18 |
+| `docs/EMBEDDING.md` | WP-05, WP-11, any migration that changes a `part`, WP-17, WP-18, WP-19 |
 
 ## Definition of done for every package
 
