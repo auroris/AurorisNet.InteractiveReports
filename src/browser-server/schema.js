@@ -1,6 +1,6 @@
 // Schema discovery and metadata generation for Interactive Reports using SQLite WASM.
 import { cloneReportJson } from "../shared/report-json.js";
-import { boundBaseSql, parameterSchema, resolveParameters, validateParameterDefinition } from "./parameters.js";
+import { boundBaseSql, metadataSql, parameterSchema, resolveParameters, validateParameterDefinition } from "./parameters.js";
 
 /**
  * Converts a technical identifier into a readable display label (e.g., "ORDER_ID" -> "Order Id").
@@ -97,6 +97,13 @@ export const ALL_FEATURES = [
     "groupBy", "pivot", "chart", "calendar", "savedReports", "download",
 ];
 
+/** Returns configured features in their protocol spelling and order. */
+export function reportFeatures(definition) {
+    if (definition.features == null) return ALL_FEATURES;
+    const enabled = new Set(definition.features.map(name => name.toLowerCase()));
+    return ALL_FEATURES.filter(name => enabled.has(name.toLowerCase()));
+}
+
 /** Resolves the preview setting both for registered reports and direct schema discovery. */
 export function visualizationPreviewMode({ name, visualizationPreview = "auto" }) {
     if (visualizationPreview !== "auto" && visualizationPreview !== "manual")
@@ -110,6 +117,22 @@ export function maxChartSeries(definition) {
     if (!Number.isInteger(value) || value < 1 || value > 50)
         throw new Error(`Report '${definition.name}': maxChartSeries must be between 1 and 50.`);
     return value;
+}
+
+/** sql.js exposes runtime values, but only SQLite's view metadata describes empty result columns. */
+function declaredColumnTypes(db, sql) {
+    const view = db.queryScalar("SELECT 'ir_schema_' || hex(randomblob(16))");
+    let created = false;
+    try {
+        db.run(`CREATE TEMP VIEW "${view}" AS ${metadataSql(sql)}`);
+        created = true;
+        return db.query("SELECT type FROM pragma_table_info(?, 'temp') ORDER BY cid", [view]).rows;
+    } catch {
+        // A query-only connection can still serve reports using sample values and column names.
+        return [];
+    } finally {
+        if (created) db.run(`DROP VIEW temp."${view}"`);
+    }
 }
 
 /**
@@ -138,20 +161,19 @@ export function discoverSchema(db, definition, now = new Date()) {
         throw new Error(`Report '${definition.name}': base query returned no columns.`);
     }
 
-    // Try reading one sample row to accurately infer untyped expression column kinds
+    const declaredTypes = declaredColumnTypes(db, definition.sql);
+    // Use a sample only for expressions whose result has no declared SQLite type.
     let sampleRow = {};
-    try {
-        const sampleRes = db.query(`SELECT * FROM (${base.querySql}) AS ir_sample LIMIT 1`, base.bindings);
-        if (sampleRes.rows.length > 0) {
-            sampleRow = sampleRes.rows[0];
+    if (colNames.some((_, i) => !declaredTypes[i]?.type)) {
+        try {
+            sampleRow = db.query(`SELECT * FROM (${base.querySql}) AS ir_sample LIMIT 1`, base.bindings).rows[0] ?? {};
+        } catch {
+            // Sample query failure is non-fatal
         }
-    } catch {
-        // Sample query failure is non-fatal
     }
-
-    const columns = colNames.map(name => {
+    const columns = colNames.map((name, index) => {
         const val = sampleRow[name];
-        const kind = mapSqliteType(null, val, name);
+        const kind = mapSqliteType(declaredTypes[index]?.type, val, name);
         const configuredLabel = definition.columnLabels?.[name];
         return {
             name,
@@ -201,13 +223,13 @@ export function discoverSchema(db, definition, now = new Date()) {
             aggregateFunctions: AGGREGATE_FUNCTIONS,
             chartAggregateFunctions: CHART_AGGREGATE_FUNCTIONS,
         },
-        features: definition.features || ALL_FEATURES,
+        features: reportFeatures(definition),
         ...parameters,
         visualizationPreview: visualizationPreviewMode(definition),
         limits: {
             defaultPageSize: definition.defaultPageSize || 50,
             maxPageSize: definition.maxPageSize || 1000,
-            maxRows: definition.maxRows || 10000,
+            maxRows: definition.maxRows ?? 100000,
             maxChartPoints: definition.maxChartPoints || 1000,
             maxChartSeries: maxChartSeries(definition),
             maxCalendarEvents,

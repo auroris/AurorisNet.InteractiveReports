@@ -9,6 +9,8 @@ const periodSuffixes = ["From", "To", "Start", "End"];
 const periodDefaults = ["thisMonth", "lastMonth", "lastQuarter"];
 const isObject = value => value !== null && typeof value === "object" && !Array.isArray(value) && rawNumberText(value) === undefined;
 const decimalMax = new Big("79228162514264337593543950335");
+const int64Min = new Big("-9223372036854775808");
+const int64Max = new Big("9223372036854775807");
 const isDecimal = value => rawNumberText(value) !== undefined
     ? /^-?\d/.test(rawNumberText(value)) && new Big(rawNumberText(value)).abs().lte(decimalMax)
     : typeof value === "number" && Number.isFinite(value) && Math.abs(value) < 2 ** 96;
@@ -140,6 +142,18 @@ function cutoff(value, now, invalid) {
 
 const sqliteInstant = iso => iso.slice(0, -1).replace("T", " ").replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
 
+/** Mirrors .NET decimal's 96-bit coefficient and scale before choosing SQLite INTEGER or REAL. */
+function sqliteNumber(value) {
+    const input = new Big(rawNumberText(value) ?? String(value));
+    const scale = Math.min(28, 28 - input.e);
+    let number = input.round(scale, Big.roundHalfEven);
+    if (scale > 0 && number.abs().times("1e" + scale).gt(decimalMax))
+        number = input.round(scale - 1, Big.roundHalfEven);
+    if (number.gte(int64Min) && number.lte(int64Max) && number.eq(number.round(0)))
+        return BigInt(number.toFixed(0));
+    return Number(number.toString());
+}
+
 /** Validates one submitted value and returns its normalized document representation. */
 function parameterValue(spec, value, path, invalid) {
     if (value == null) return null;
@@ -194,7 +208,7 @@ export function resolveParameters(document, schema, discovery = false, now = new
         if (value == null && spec.required && !discovery && before === errorCount) invalid(path, "a value is required");
         resolved[spec.name] = value;
         if (spec.type !== "period") {
-            bindings.set(key, rawNumberText(value) === undefined ? value : Number(rawNumberText(value)));
+            bindings.set(key, spec.type === "number" && value != null ? sqliteNumber(value) : value);
             continue;
         }
         const start = value && midnight(value.from, timeZone);
@@ -219,12 +233,18 @@ export function resolveParameters(document, schema, discovery = false, now = new
     return bindings;
 }
 
+const sqlFragments = /'(?:''|[^'])*'|"(?:""|[^"])*"|`(?:``|[^`])*`|\[[^\]]*\]|--[^\r\n]*|\/\*[\s\S]*?(?:\*\/|$)|(?<![\w@:$#])(?:[@:$][\w$#\u0080-\uffff]+|\?\d*)/g;
+
+/** SQLite views cannot contain bindings. Only the metadata probe substitutes placeholders. */
+export function metadataSql(sql) {
+    return sql.replace(sqlFragments, token => "@:$?".includes(token[0]) ? "NULL" : token);
+}
+
 /** Supplies SQLite's positional argument vector in code-span order. Named slots retain their spelling in column metadata. */
 export function boundBaseSql(sql, values) {
     const bindings = [];
     const names = new Set();
-    const fragments = /'(?:''|[^'])*'|"(?:""|[^"])*"|`(?:``|[^`])*`|\[[^\]]*\]|--[^\r\n]*|\/\*[\s\S]*?(?:\*\/|$)|(?<![\w@:$#])(?:[@:$][\w$#\u0080-\uffff]+|\?\d*)/g;
-    const querySql = sql.replace(fragments, token => {
+    const querySql = sql.replace(sqlFragments, token => {
         if (!"@:$?".includes(token[0])) return token;
         // The browser server has no provider for host context or numbered inputs.
         // A numbered placeholder must not refer to a positional slot in an outer expression.

@@ -11,7 +11,7 @@ import initSqlJs from "sql.js";
  * - Numbers and strings preserved
  *
  * @param {unknown} val
- * @returns {null|number|string}
+ * @returns {null|number|bigint|string}
  */
 export function normalizeParam(val) {
     if (val === undefined || val === null) return null;
@@ -54,9 +54,10 @@ export class SqliteDatabase {
      *
      * @param {string} sql
      * @param {Array<unknown>} [params=[]]
+     * @param {boolean} [exactIntegers] Serialize unsafe SQLite integers as exact decimal strings in report results.
      * @returns {{ columns: string[], rows: Array<Record<string, unknown>> }}
      */
-    query(sql, params = []) {
+    query(sql, params = [], exactIntegers = false) {
         const normalized = params.map(normalizeParam);
         const stmt = this.db.prepare(sql);
         try {
@@ -66,7 +67,13 @@ export class SqliteDatabase {
             const columns = stmt.getColumnNames();
             const rows = [];
             while (stmt.step()) {
-                rows.push(stmt.getAsObject());
+                const values = stmt.get(null, { useBigInt: exactIntegers });
+                rows.push(Object.fromEntries(columns.map((name, i) => {
+                    const value = values[i];
+                    if (typeof value !== "bigint") return [name, value];
+                    const number = Number(value);
+                    return [name, Number.isSafeInteger(number) ? number : value.toString()];
+                })));
             }
             return { columns, rows };
         } finally {

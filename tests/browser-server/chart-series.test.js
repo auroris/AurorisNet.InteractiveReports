@@ -114,6 +114,30 @@ test("numeric series preserve adjacent wide SQLite integers and count integer an
     await assert.rejects(server.query("numeric", document), /chart would draw 5 series/);
 });
 
+test("category chart measures and downloads keep the last digit of a wide SQLite integer", async t => {
+    const { server } = await chartData(t);
+    server.registerReport({ name: "numeric", sql: "SELECT 'A' AS LABEL, 9007199254740993 AS V" });
+    const doc = state({ kind: "chart", type: "bar", label: "LABEL", values: [{ id: "ir1", col: "V", fn: "max" }] });
+    assert.deepEqual((await server.query("numeric", doc)).rows, [{ LABEL: "A", ir1: "9007199254740993" }]);
+    assert.match((await server.createCsvExport("numeric", doc)).content, /A,9007199254740993/);
+    assert.match(await server.createHtmlExport("numeric", doc), />9007199254740993<\/td>/);
+});
+
+test("query and download refresh uncached chart schemas and validate the chart bindings", async t => {
+    const { server } = await chartData(t);
+    const dormant = { from: "grid", composables: [{ ...chart, series: "UNKNOWN" }] };
+    const doc = { activeTable: "grid", tables: { grid: { from: "definition" }, dormant } };
+    for (const run of [() => server.query("facts", doc), () => server.createCsvExport("facts", doc)])
+        await assert.rejects(run(), /tables\.dormant\.composables\[0\]\.series: unknown chart series column/);
+    dormant.composables[0].series = "SERIES";
+    const result = await server.query("facts", doc);
+    assert.deepEqual(result.document.tables.dormant.schema.map(column => column.name), ["LABEL", "SERIES", "ir1"]);
+    assert.equal(dormant.schema, undefined);
+    dormant.schema = result.document.tables.dormant.schema;
+    dormant.composables[0].series = "UNKNOWN";
+    assert.equal((await server.query("facts", doc)).totalRows, result.totalRows);
+});
+
 test("save and update bind uncached chart series and defer cached dormant column names", async t => {
     const { server } = await chartData(t);
     const grid = { from: "definition" };

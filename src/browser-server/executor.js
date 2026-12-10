@@ -24,7 +24,7 @@ export async function executeReport(db, definition, requestedState, discoveredSc
 
     const base = boundBaseSql(definition.sql, resolveParameters(document, parameterSchema(definition, now), false, now));
     const compiler = new ComposableCompiler(db, definition, discoveredSchema, base);
-    const relation = await compiler.compileTable(activeTable, document);
+    const relation = await compiler.compileDocument(document);
 
     // 1. Toolbar Search
     const searched = applyToolbarSearch(relation, document.search);
@@ -136,8 +136,8 @@ export async function executeReport(db, definition, requestedState, discoveredSc
     } else if (isChartTerminal) {
         limitClause = ` LIMIT ${maxChartPoints + 1}`;
     } else if (pageAll) {
-        const maxRows = definition.maxRows || 10000;
-        limitClause = ` LIMIT ${maxRows}`;
+        const maxRows = discoveredSchema.limits.maxRows;
+        if (maxRows > 0) limitClause = ` LIMIT ${maxRows}`;
     } else {
         const offset = (pageIndex - 1) * pageSize;
         limitClause = ` LIMIT ${fetchLimit} OFFSET ${offset}`;
@@ -167,20 +167,14 @@ export async function executeReport(db, definition, requestedState, discoveredSc
     const numericSeries = isChartTerminal && columns.some(c => c.name === chart.series && c.type === "number");
     const selectColPieces = projected.map(c => {
         const phys = relation.physicalColumns[c.name.toUpperCase()] || c.name;
-        let expression = `"${phys}"`;
-        // SQLite WASM converts integer results to doubles. Preserve exact Int64 chart dimensions
-        // and point or KPI measures when the JavaScript number would round.
-        if ((chart && c.type === "number" && (c.name === chart.label || c.name === chart.series))
-            || (chart && ["scatter", "bubble", "kpi"].includes(chart.type) && chart.metrics.includes(c.name)))
-            expression = `CASE WHEN typeof("${phys}") = 'integer' AND "${phys}" NOT BETWEEN -9007199254740991 AND 9007199254740991 THEN CAST("${phys}" AS TEXT) ELSE "${phys}" END`;
-        return `${expression} AS "${c.name.replace(/"/g, '""')}"`;
+        return `"${phys}" AS "${c.name.replace(/"/g, '""')}"`;
     });
 
     const allSelectPieces = [...selectColPieces, ...highlightMarkers];
     const pageSql = `SELECT ${allSelectPieces.join(", ")} FROM (${searchableSql}) AS ir_page${orderClause}${limitClause}`;
     const pageParams = [...highlightBindings, ...currentBindings];
 
-    const pageResult = db.query(pageSql, pageParams);
+    const pageResult = db.query(pageSql, pageParams, true);
     let rows = relation.calendar && calendarCap > 0 ? pageResult.rows.slice(0, calendarCap) : pageResult.rows;
 
     let breakContinues = false;
@@ -241,7 +235,7 @@ export async function executeReport(db, definition, requestedState, discoveredSc
 
         if (aggSelects.length > 0) {
             const aggSql = `SELECT ${aggSelects.join(", ")} FROM (${searchableSql}) AS ir_footer`;
-            const aggResult = db.query(aggSql, currentBindings);
+            const aggResult = db.query(aggSql, currentBindings, true);
             if (aggResult.rows.length > 0) {
                 const aggRow = aggResult.rows[0];
                 for (const meta of aggMetadata) {
@@ -280,7 +274,7 @@ export async function executeReport(db, definition, requestedState, discoveredSc
 
         const groupPieces = breakCols.map(b => `"${b.phys}"`);
         const breakSql = `SELECT ${breakSelects.join(", ")} FROM (${searchableSql}) AS ir_breaks GROUP BY ${groupPieces.join(", ")}`;
-        const breakResult = db.query(breakSql, currentBindings);
+        const breakResult = db.query(breakSql, currentBindings, true);
 
         for (const row of breakResult.rows) {
             const key = {};
@@ -452,7 +446,7 @@ export async function executeLov(db, definition, request, discoveredSchema, now 
     }
 
     const lovSql = `SELECT DISTINCT "${phys}" AS val FROM (${searched.querySql}) AS ir_lov ${whereClause} ORDER BY "${phys}" LIMIT ${MAX_LOV_ITEMS + 1}`;
-    const result = db.query(lovSql, lovBindings);
+    const result = db.query(lovSql, lovBindings, true);
 
     const items = result.rows.map(r => r.val === undefined ? null : r.val);
     const truncated = items.length > MAX_LOV_ITEMS;

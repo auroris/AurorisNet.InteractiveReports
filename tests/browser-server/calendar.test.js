@@ -205,6 +205,19 @@ test("saving, updating, seeding and loading a calendar omit its request range", 
     assert.deepEqual(state.range, { from: "2026-01-10", to: "2026-01-11" });
 });
 
+test("saving an active calendar validates its columns before changing a stored view", async () => {
+    const { server, state, calendar } = await events();
+    const save = (path, method, body) => server.handleRequest("/api/reports/" + path, { method, body: JSON.stringify(body) });
+    const original = await (await save("events/saved", "POST", { title: "Original", state })).json();
+    calendar.start = "missing";
+    for (const result of [await save("events/saved", "POST", { title: "Invalid", state }),
+        await save(String(original.id), "PUT", { title: "Changed", isDefault: true, state })]) {
+        assert.equal(result.status, 400);
+        assert.deepEqual((await result.json()).validation["tables.events.composables[0].start"], ["unknown column 'missing'"]);
+    }
+    assert.deepEqual(server.savedReports.list("events"), [original]);
+});
+
 test("calendar CSV and HTML export all filtered days up to maxRows, and category LOV ignores the period", async () => {
     const { server, definition, state, calendar } = await events();
     calendar.category = "id";

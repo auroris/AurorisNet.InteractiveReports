@@ -40,7 +40,7 @@ export function seedSampleOrders(db) {
             REGION     TEXT    NOT NULL,
             STATUS     TEXT    NOT NULL,
             AMOUNT     NUMERIC NOT NULL,
-            ORDER_DATE TEXT    NOT NULL,
+            ORDER_DATE DATE    NOT NULL,
             NOTES      TEXT    NULL
         );
     `);

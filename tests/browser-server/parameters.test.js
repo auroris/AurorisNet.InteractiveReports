@@ -253,6 +253,50 @@ test("HTTP decimal inputs retain the exact positive and negative decimal boundar
     }
 });
 
+test("integral decimal parameters match the exact stored SQLite integer in queries and downloads", async t => {
+    const { server, db } = await setup(t);
+    db.exec(`CREATE TABLE entries (id INTEGER PRIMARY KEY);
+        INSERT INTO entries VALUES (9007199254740992), (9007199254740993), (9223372036854775807), (-9223372036854775808)`);
+    server.registerReport({ name: "r", sql: "SELECT id, typeof(@n) AS storage FROM entries WHERE id = @n", parameters: { n: number } });
+    for (const [wire, id] of [["9007199254740993", "9007199254740993"], ["9.007199254740993e15", "9007199254740993"],
+        ["9007199254740993.00000000000001", "9007199254740993"],
+        ["9223372036854775807.0", "9223372036854775807"], ["-9223372036854775808", "-9223372036854775808"]]) {
+        const body = '{"parameters":{"n":' + wire + '}}';
+        const response = await request(server, "reports/r/query", body);
+        assert.deepEqual((await response.json()).rows, [{ id, storage: "integer" }]);
+        const csv = await request(server, "download/r/csv", body);
+        assert.match(await csv.text(), new RegExp(id + ",integer"));
+    }
+});
+
+test("decimal SQL binds round to even at the final supported digit and retain the submitted parameter", async t => {
+    const { server } = await setup(t);
+    server.registerReport({ name: "r", sql: "SELECT typeof(@n) AS storage, @n AS bound", parameters: { n: number } });
+    for (const [wire, storage, bound] of [["1e-300", "integer", 0], ["2.5e-28", "real", 2e-28], ["3.5e-28", "real", 4e-28]]) {
+        const response = await request(server, "reports/r/query", '{"parameters":{"n":' + wire + '}}');
+        const result = await response.json();
+        assert.deepEqual(result.rows, [{ storage, bound }]);
+        assert.equal(result.document.parameters.n, Number(wire));
+    }
+});
+
+test("required parameters returning no sample rows preserve aliased column types for charts and calendars", async t => {
+    const { server, db } = await setup(t);
+    db.exec(`CREATE TABLE tickets (owner TEXT, effort INTEGER, opened DATE, done BOOLEAN);
+        INSERT INTO tickets VALUES ('A', 7, '2026-02-10', 1)`);
+    server.registerReport({ name: "tickets", parameters: { who: { ...text, required: true } },
+        sql: `SELECT effort AS n, opened AS d, done AS b, '@who' AS "@who" FROM tickets WHERE owner = :WHO /* @who */` });
+    const schema = server.getSchema("tickets");
+    assert.deepEqual(schema.columns.map(c => [c.name, c.type]), [["n", "number"], ["d", "date"], ["b", "bool"], ["@who", "text"]]);
+    assert.equal(db.queryScalar("SELECT count(*) FROM sqlite_temp_schema"), 0);
+    const doc = { parameters: { who: "A" }, activeTable: "v", tables: { v: { from: "definition", composables: [
+        { kind: "chart", type: "kpi", values: [{ id: "ir1", col: "n", fn: "sum" }] },
+    ] } } };
+    assert.deepEqual((await server.query("tickets", doc)).rows, [{ ir1: 7 }]);
+    doc.tables.v.composables = [{ kind: "calendar", start: "d", title: "n", category: "b" }];
+    assert.deepEqual((await server.query("tickets", doc)).rows, [{ d: "2026-02-10", n: 7, b: 1 }]);
+});
+
 test("HTTP decimal wire values and ordinary JSON strings round-trip on runtimes without JSON.rawJSON", async t => {
     const { server } = await setup(t);
     const native = JSON.rawJSON;

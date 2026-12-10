@@ -199,7 +199,10 @@ export class EphemeralSavedReportStore {
         }
         Object.assign(report, next, { modifiedUtc });
         if (nextState) report.state = nextState;
-        else delete report.state.range;
+        else {
+            delete report.state.range;
+            delete report.state.asOf;
+        }
         return summaryOf(report);
     }
 

@@ -406,6 +406,20 @@ test("server exports data to CSV format with UTF-8 BOM", async () => {
     assert.ok(csv.includes("Order #"));
 });
 
+test("zero maxRows leaves unpaged queries and CSV downloads unlimited", async t => {
+    const db = await createSqliteDb();
+    t.after(() => db.close());
+    const server = new InteractiveReportServer(db);
+    server.registerReport({ name: "many", maxRows: 0, sql: `WITH RECURSIVE seq(n) AS
+        (VALUES(1) UNION ALL SELECT n + 1 FROM seq WHERE n < 10001) SELECT n FROM seq` });
+    assert.equal(server.getSchema("many").limits.maxRows, 0);
+    const result = await server.query("many", { page: { index: 1, size: 0 } });
+    assert.equal(result.rows.length, 10001);
+    const download = await server.handleRequest("/api/download/many/csv", { method: "POST" });
+    assert.equal(download.headers.get("X-IR-Truncated"), "false");
+    assert.match(await download.text(), /10001\r\n$/);
+});
+
 test("file-download endpoint returns the current report as CSV", async () => {
     const { server } = await setupServer();
     const response = await server.handleRequest("/api/download/orders/csv", {
@@ -486,6 +500,29 @@ test("HTML download honors the download feature and fails before returning parti
         assert.equal((await response.json()).code, code);
         assert.equal(response.headers.get("Content-Disposition"), null);
     }
+});
+
+test("download and saved-report creation routes honor the same definition features", async t => {
+    const { server, db } = await setupServer();
+    t.after(() => db.close());
+    const definition = { name: "orders", sql: "SELECT ORDER_ID FROM ORDERS" };
+    const saved = server.savedReports.save("orders", { title: "Existing", state: {} });
+    server.registerReport({ ...definition, features: [] });
+    for (const [path, method, feature] of [
+        ["download/orders/csv", "POST", "download"], ["reports/orders/csv", "POST", "download"],
+        ["reports/orders/export", "GET", "download"], ["reports/orders/saved", "POST", "savedReports"],
+    ]) {
+        const response = await server.handleRequest("/api/" + path, { method, body: "{}" });
+        assert.equal(response.status, 403);
+        const error = await response.json();
+        assert.equal(error.code, "IR-1100");
+        assert.equal(error.details, `'${feature}' is not enabled for this report`);
+    }
+    assert.deepEqual(server.savedReports.list("orders"), [saved]);
+    assert.equal((await server.handleRequest("/api/reports/" + saved.id, { method: "PUT", body: '{"title":"Renamed"}' })).status, 200);
+    server.registerReport({ ...definition, features: ["DOWNLOAD", "savedreports"] });
+    assert.deepEqual(server.getSchema("orders").features, ["savedReports", "download"]);
+    assert.equal((await server.handleRequest("/api/reports/orders/export")).status, 200);
 });
 
 test("ephemeral saved report store CRUD operations", async () => {

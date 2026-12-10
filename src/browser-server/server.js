@@ -3,8 +3,8 @@
 // query execution, ephemeral saved-report storage, and Web API / Fetch request handling.
 
 import { cloneReportJson, parseReportJson, stringifyReportJson } from "../shared/report-json.js";
-import { ComposableCompiler, DocumentValidationError, savedChartTargets, resolveReportState } from "./compiler.js";
-import { discoverSchema, maxChartSeries, visualizationPreviewMode } from "./schema.js";
+import { ComposableCompiler, DocumentValidationError, resolveReportState } from "./compiler.js";
+import { discoverSchema, maxChartSeries, reportFeatures, visualizationPreviewMode } from "./schema.js";
 import { boundBaseSql, parameterSchema, resolveParameters, validateParameterDefinition } from "./parameters.js";
 import { executeReport, executeLov, exportCsv } from "./executor.js";
 import { renderCsvTable } from "./presentation.js";
@@ -34,6 +34,12 @@ function errorResponse(status, code, title, description, details = null, validat
         validation,
         traceId: `trace-${Date.now()}`,
     }, status);
+}
+
+/** Enforces the two definition features that gate HTTP operations before reading the request. */
+function disabledFeature(definition, feature) {
+    if (reportFeatures(definition).includes(feature)) return null;
+    return errorResponse(403, "IR-1100", "Feature disabled", "This feature is not enabled for the report.", `'${feature}' is not enabled for this report`);
 }
 
 function pathWithinPrefix(pathname, prefix) {
@@ -149,16 +155,15 @@ export class InteractiveReportServer {
         return this.#query(reportName, reportState, false);
     }
 
-    /** Binds the saved chart against the same schema used by interactive queries before changing the store. */
-    async #bindSavedChart(definition, state, now) {
+    /** Binds the saved view and refreshes table schemas without running the row query. */
+    async #prepareSavedState(definition, state, now) {
         const document = resolveReportState(definition.defaultState, state, definition.defaultPageSize);
-        const targets = savedChartTargets(document);
-        if (!targets.size) return;
+        delete document.range;
         const schema = this.getSchema(definition.name, now);
         const base = boundBaseSql(definition.sql, resolveParameters(document, schema, false, now));
         const compiler = new ComposableCompiler(this.db, definition, schema, base);
-        for (const id of targets)
-            await compiler.compileTable(id, { ...document, activeTable: id });
+        await compiler.compileDocument(document);
+        return document;
     }
 
     /** Shares definition lookup and execution between ordinary queries and file downloads. */
@@ -337,9 +342,9 @@ export class InteractiveReportServer {
                     return errorResponse(400, "IR-1101", "Unsupported export format", `Export format '${format}' is not supported.`);
                 }
 
+                const disabled = disabledFeature(this.definitions.get(name.toLowerCase()), "download");
+                if (disabled) return disabled;
                 const state = await readBody();
-                if (!this.getSchema(name).features.includes("download"))
-                    return errorResponse(403, "IR-1100", "Feature disabled", "Downloads are not enabled for this report.");
                 if (format === "html") return htmlResponse(name, await this.createHtmlExport(name, state));
                 const exported = await this.createCsvExport(name, state);
                 return csvResponse(name, exported.content, exported.truncated);
@@ -401,6 +406,8 @@ export class InteractiveReportServer {
             const exportMatch = /^\/([^/?#]+)\/(export|csv)\/?$/.exec(pathname);
             if (exportMatch && (method === "POST" || method === "GET")) {
                 const name = decodeURIComponent(exportMatch[1]);
+                const disabled = disabledFeature(this.definitions.get(name.toLowerCase()), "download");
+                if (disabled) return disabled;
                 const state = method === "POST" ? await readBody() : {};
                 const exported = await this.createCsvExport(name, state);
                 return csvResponse(name, exported.content, exported.truncated);
@@ -414,10 +421,12 @@ export class InteractiveReportServer {
                 const definition = this.definitions.get(name.toLowerCase());
                 if (!definition)
                     return errorResponse(404, "IR-1001", "Report not found", `Report '${name}' was not found.`);
+                const disabled = disabledFeature(definition, "savedReports");
+                if (disabled) return disabled;
                 const req = await readBody();
                 const now = new Date();
-                await this.#bindSavedChart(definition, req.state, now);
-                const summary = this.savedReports.save(definition.name, req, now);
+                const state = await this.#prepareSavedState(definition, req.state, now);
+                const summary = this.savedReports.save(definition.name, { ...req, state }, now);
                 return jsonResponse(summary, 201);
             }
 
@@ -445,9 +454,10 @@ export class InteractiveReportServer {
                 const req = await readBody();
                 const now = new Date();
                 const record = this.savedReports.reports.get(id);
-                if (record && req.state != null)
-                    await this.#bindSavedChart(this.definitions.get(record.reportName.toLowerCase()), req.state, now);
-                const updated = this.savedReports.update(id, req, now);
+                const update = record && req.state != null
+                    ? { ...req, state: await this.#prepareSavedState(this.definitions.get(record.reportName.toLowerCase()), req.state, now) }
+                    : req;
+                const updated = this.savedReports.update(id, update, now);
                 if (!updated) {
                     return errorResponse(404, "IR-1002", "Saved report not found", `Saved report #${id} was not found.`);
                 }

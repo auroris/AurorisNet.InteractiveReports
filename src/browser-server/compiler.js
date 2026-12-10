@@ -182,10 +182,9 @@ export function validateChartDeclarations(tables) {
 }
 
 /** Resolves the active table's ancestry and rejects cycles. */
-function activeAncestry(document) {
+function activeAncestry(document, tableId) {
     const ancestry = [];
     const visited = new Set();
-    let tableId = document.activeTable;
     while (tableId && tableId.toLowerCase() !== "definition") {
         const table = document.tables[tableId];
         if (!table) throw new Error(`Unknown table '${tableId}' in report document.`);
@@ -201,20 +200,6 @@ function activeAncestry(document) {
     return ancestry;
 }
 
-/** Finds chart bindings required for the active table and for tables whose schema must be refreshed. */
-export function savedChartTargets(document) {
-    const charts = new Set(Object.keys(document.tables).filter(id =>
-        document.tables[id].composables?.some(c => String(c?.kind).trim().toLowerCase() === "chart")));
-    const targets = new Set();
-    if (!charts.size) return targets;
-    for (const [id, table] of Object.entries(document.tables)) {
-        if (id !== document.activeTable && table.schema != null) continue;
-        const chart = activeAncestry({ ...document, activeTable: id }).find(parent => charts.has(parent));
-        if (chart) targets.add(id === document.activeTable ? id : chart);
-    }
-    return targets;
-}
-
 /** Binds a document's sort direction to its two supported values. */
 function sortDirection(value, path) {
     const dir = String(value ?? "asc").toLowerCase();
@@ -226,11 +211,10 @@ function sortDirection(value, path) {
  * Counts authored computations on the active path, including disabled rules, before parsing expressions.
  * @param {object} document The report being compiled.
  */
-function validateComputeBudget(document) {
-    const ancestry = activeAncestry(document);
+function validateComputeBudget(document, ancestry) {
     let total = 0;
     const message = "at most 20 computed columns per report state";
-    for (const id of ancestry.reverse()) {
+    for (const id of ancestry) {
         const paths = [];
         for (const [i, comp] of (document.tables[id].composables || []).entries()) {
             if (String(comp.kind).trim().toLowerCase() !== "compute") continue;
@@ -345,6 +329,7 @@ export class ComposableCompiler {
         this.definition = definition;
         this.discoveredSchema = discoveredSchema;
         this.base = base;
+        this.compiled = new Map();
         this.colCounter = 0;
         this.relCounter = 0;
     }
@@ -357,32 +342,48 @@ export class ComposableCompiler {
         return `${prefix}${this.relCounter++}`;
     }
 
+    /** Binds the active result and refreshes missing schemas on the detached report document. */
+    async compileDocument(document) {
+        const active = await this.compileTable(document.activeTable, document);
+        for (const [id, table] of Object.entries(document.tables)) {
+            if (table.schema == null) await this.compileTable(id, document);
+        }
+        return active;
+    }
+
     /**
-     * Compiles a named table from the document, resolving ancestors recursively.
+     * Compiles each ancestor in dependency order, reusing shared relations within this request.
      *
      * @param {string} tableId
      * @param {object} document
-     * @param {boolean} ordered Whether a descendant requires canonical phase and dependency ordering.
      * @returns {Promise<object>} Compiled table relation metadata
      */
-    async compileTable(tableId, document, ordered = false) {
-        const table = document.tables[tableId];
-        if (!table) {
-            throw new Error(`Unknown table '${tableId}' in report document.`);
+    async compileTable(tableId, document) {
+        const ancestry = activeAncestry(document, tableId).reverse();
+        const ordered = ancestry.some(id => document.tables[id].composables?.some(composable => {
+            const kind = String(composable.kind).trim().toLowerCase();
+            return kind === "chart" || (kind === "calendar" && id === document.activeTable);
+        }));
+        if (ordered) validateComputeBudget(document, ancestry);
+        let parent;
+        for (const id of ancestry) {
+            const key = `${ordered}:${id}`;
+            if (!this.compiled.has(key))
+                this.compiled.set(key, await this.compileRelation(id, document, ordered, parent));
+            parent = this.compiled.get(key);
         }
+        return parent;
+    }
 
+    /** Compiles one table against its parent's exported relation or the definition SQL. */
+    async compileRelation(tableId, document, ordered, parent) {
+        const table = document.tables[tableId];
         const composables = table.composables || [];
         const kinds = composables.map(c => String(c.kind).trim().toLowerCase());
         const calendarIndex = kinds.indexOf("calendar");
-        if (!ordered && ((tableId === document.activeTable && calendarIndex >= 0)
-            || kinds.includes("chart"))) {
-            validateComputeBudget(document);
-            ordered = true;
-        }
-        const from = table.from || "definition";
         let relation;
 
-        if (from.toLowerCase() === "definition") {
+        if (!parent) {
             // Initial base query relation
             const physical = {};
             const cols = [];
@@ -406,9 +407,6 @@ export class ComposableCompiler {
                 highlights: [],
             };
         } else {
-            // Compile ancestor table
-            const parent = await this.compileTable(from, document, ordered);
-            ordered ||= parent.ordered;
             relation = {
                 querySql: parent.querySql,
                 bindings: [...parent.bindings],
@@ -444,7 +442,6 @@ export class ComposableCompiler {
                     throw new DocumentValidationError(`${path}[${i}]`, `a calendar table cannot contain '${kind}'`);
             }
         }
-        relation.ordered = ordered;
         const expressions = ordered ? new Map() : null;
         const operations = ordered ? orderedOperations(composables, kinds, tableId, expressions) : composables;
         for (const composable of operations) {
@@ -494,6 +491,7 @@ export class ComposableCompiler {
             relation.sorts = [...new Set([start.name, title.name])].map(col => ({ col, dir: "asc" }));
         }
 
+        table.schema = relation.schema.map(column => ({ ...column }));
         return relation;
     }
 
