@@ -182,6 +182,30 @@ for (const hostFirst of [true, false]) {
         expect(await finishWatch(calendarWatch)).toEqual([]);
         expect(await meter.evaluate(el => el.tasks) - calendarTasks).toBeLessThanOrEqual(192);
     });
+
+    test(`parameter controls stay isolated when the host loads ${hostFirst ? "first" : "last"}`, async ({ page }) => {
+        await page.goto("/isolation.html");
+        await page.locator("interactive-report").evaluate(el => el.setAttribute("report", "ordersByPeriod"));
+        if (hostFirst) await loadHost(page);
+        await page.evaluate(() => import("/api/reports/ui/ir.js"));
+        const bar = page.getByRole("group", { name: "Report parameters" });
+        await expect(bar).toBeVisible();
+        const surface = page.locator('interactive-report [part~="surface"]');
+        await expect(surface).toHaveAttribute("aria-busy", "false");
+        if (!hostFirst) await loadHost(page);
+
+        const meter = page.locator("#zone-host");
+        const watch = await watchHost(page);
+        const tasks = await meter.evaluate(el => el.tasks);
+        await bar.getByRole("combobox", { name: "Region" }).selectOption("EAST");
+        await expect(bar.getByRole("status")).toContainText(/Apply/i);
+        const query = page.waitForResponse(r => r.url().endsWith("/ordersByPeriod/query") && r.ok());
+        await bar.getByRole("button", { name: "Apply", exact: true }).click();
+        await query;
+        await expect(surface).toHaveAttribute("aria-busy", "false");
+        expect(await finishWatch(watch)).toEqual([]);
+        expect(await meter.evaluate(el => el.tasks) - tasks).toBeLessThanOrEqual(192);
+    });
 }
 
 test("an application column class styles its cells independently of private calendar controls", async ({ page }) => {

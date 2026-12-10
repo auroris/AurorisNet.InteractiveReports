@@ -7,18 +7,19 @@ chose, so yours may show fewer controls.
 Contents
 
 1. [The report at a glance](#the-report-at-a-glance)
-2. [The toolbar](#the-toolbar)
-3. [Searching](#searching)
-4. [Settings chips](#settings-chips)
-5. [Column header menu](#column-header-menu)
-6. [The Actions menu](#the-actions-menu)
-7. [Views: Grid, Group By, Pivot, Chart, Calendar](#views)
-8. [Writing expressions](#writing-expressions)
-9. [Saved reports](#saved-reports)
-10. [Downloading](#downloading)
-11. [Paging, status, and messages](#paging-status-and-messages)
-12. [Windows, menus, and keyboard use](#windows-menus-and-keyboard-use)
-13. [Appendix: the administration page](#appendix-the-administration-page)
+2. [Report parameters](#report-parameters)
+3. [The toolbar](#the-toolbar)
+4. [Searching](#searching)
+5. [Settings chips](#settings-chips)
+6. [Column header menu](#column-header-menu)
+7. [The Actions menu](#the-actions-menu)
+8. [Views: Grid, Group By, Pivot, Chart, Calendar](#views)
+9. [Writing expressions](#writing-expressions)
+10. [Saved reports](#saved-reports)
+11. [Downloading](#downloading)
+12. [Paging, status, and messages](#paging-status-and-messages)
+13. [Windows, menus, and keyboard use](#windows-menus-and-keyboard-use)
+14. [Appendix: the administration page](#appendix-the-administration-page)
 
 ---
 
@@ -48,6 +49,16 @@ author added. It opens the matching record, either as a page (middle-click or
 Ctrl+click opens it in a new tab) or in the application's own editor. Edit links
 appear only in the Grid view. A **Create** button on the toolbar, when present, starts
 a new record the same way.
+
+---
+
+## Report parameters
+
+Some reports show a **Report parameters** bar above the toolbar. It lets you choose which records the report starts with. For example, in **Orders by period**, choose a reporting period and a region. Leave an optional region empty to include all regions.
+
+Enter the values, then select **Apply** or press Enter in a field. While you edit, the rows still show the last applied values. Fill in any required fields. For a period, enter both **From** and **To**, including the first and last day you want.
+
+**This month**, **Last month** and **Last quarter** fill in both dates and apply them immediately. **Reset** restores the report author's defaults and applies them. The **Data through** line shows the cutoff for the displayed results in the report's time zone. Downloads use the same applied values and cutoff.
 
 ---
 
