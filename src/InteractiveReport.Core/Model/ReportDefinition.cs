@@ -37,7 +37,7 @@ public sealed class ReportDefinition
     /// </summary>
     internal bool RestrictsRowsPerCaller
         => RowRestrictionApplied
-            || Execution.ReportSqlTemplate.RequiresRowRestriction(Sql)
+            || Execution.ReportSqlTemplate.RequiresRowRestriction(Sql, Dialect)
             || ContextParams is { Count: > 0 };
 
     /// <summary>Gets or sets the canonical name assigned by the definition store; it is not part of the configuration payload.</summary>

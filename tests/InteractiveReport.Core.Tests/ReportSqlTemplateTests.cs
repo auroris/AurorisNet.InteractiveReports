@@ -47,6 +47,22 @@ public sealed class ReportSqlTemplateTests
         => Assert.False(ReportSqlTemplate.RequiresRowRestriction(sql));
 
     [Fact]
+    public void Postgres_binds_array_operands_in_the_template_and_restriction()
+    {
+        var definition = Definition("SELECT item FROM products WHERE (ARRAY[{{RowRestriction}}])[1]", ReportDialect.Postgres);
+        Assert.True(definition.RestrictsRowsPerCaller);
+        var schema = ReportSchema.Create("products", [TestFixtures.Col("item", typeof(string))]);
+        Assert.Throws<InvalidOperationException>(() => ComposableSqlRelation.Definition(definition, schema));
+
+        var (restricted, parameters) = ReportSqlTemplate.Bind(definition, "item = (ARRAY[?, '?'])[?]", ["chosen", 1], new Dictionary<string, object?>());
+
+        Assert.Contains("item = (ARRAY[@ir_row_0, '?'])[@ir_row_1]", restricted.Sql);
+        Assert.Equal("chosen", parameters["ir_row_0"]);
+        Assert.Equal(1, parameters["ir_row_1"]);
+        _ = ComposableSqlRelation.Definition(restricted, schema);
+    }
+
+    [Fact]
     public void Only_executable_slots_are_replaced_and_repeated_slots_share_the_same_values()
     {
         var definition = Definition("SELECT '{{RowRestriction}}' FROM X p WHERE {{RowRestriction}} UNION ALL SELECT 'x' FROM Y p WHERE {{RowRestriction}} -- {{RowRestriction}}");

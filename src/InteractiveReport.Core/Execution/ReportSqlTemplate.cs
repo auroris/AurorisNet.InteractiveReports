@@ -8,12 +8,12 @@ internal static class ReportSqlTemplate
 {
     internal const string Marker = "{{RowRestriction}}";
 
-    internal static bool RequiresRowRestriction(string sql)
-        => sql.Contains("{{", StringComparison.Ordinal) && MarkerPositions(sql).Count != 0;
+    internal static bool RequiresRowRestriction(string sql, ReportDialect? dialect = null)
+        => sql.Contains("{{", StringComparison.Ordinal) && MarkerPositions(sql, dialect).Count != 0;
 
     internal static void RequireResolved(ReportDefinition definition)
     {
-        if (RequiresRowRestriction(definition.Sql))
+        if (RequiresRowRestriction(definition.Sql, definition.Dialect))
             throw new InvalidOperationException(
                 $"Report '{definition.Name}': {Marker} must be resolved before executing report SQL.");
     }
@@ -26,19 +26,20 @@ internal static class ReportSqlTemplate
         IReadOnlyDictionary<string, object?> contextParameters)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(expression);
-        var positions = MarkerPositions(definition.Sql);
+        var dialect = definition.GetEffectiveDialect();
+        var positions = MarkerPositions(definition.Sql, dialect);
         if (positions.Count == 0)
             throw new InvalidOperationException($"Report '{definition.Name}': SQL has no {Marker} expression slot.");
-        if (RequiresRowRestriction(expression))
+        if (RequiresRowRestriction(expression, dialect))
             throw new InvalidOperationException("A row restriction cannot contain another row-restriction slot.");
 
         var parameters = new Dictionary<string, object?>(contextParameters, StringComparer.OrdinalIgnoreCase);
         var predicate = new StringBuilder();
         var valueIndex = 0;
         var parameterIndex = 0;
-        var prefix = definition.GetEffectiveDialect() is ReportDialect.Oracle or ReportDialect.Oracle11g ? ":" : "@";
+        var prefix = dialect is ReportDialect.Oracle or ReportDialect.Oracle11g ? ":" : "@";
         var previous = 0;
-        foreach (var (start, length) in SqlCodeScanner.CodeSpans(expression))
+        foreach (var (start, length) in SqlCodeScanner.CodeSpans(expression, dialect))
         {
             predicate.Append(expression, previous, start - previous);
             var end = start + length;
@@ -92,10 +93,10 @@ internal static class ReportSqlTemplate
         return (definition.WithRowRestrictionSql(sql.ToString()), parameters);
     }
 
-    private static List<int> MarkerPositions(string sql)
+    private static List<int> MarkerPositions(string sql, ReportDialect? dialect)
     {
         var positions = new List<int>();
-        foreach (var (start, length) in SqlCodeScanner.CodeSpans(sql))
+        foreach (var (start, length) in SqlCodeScanner.CodeSpans(sql, dialect))
         {
             var end = start + length;
             for (var index = start; index + 1 < end; index++)

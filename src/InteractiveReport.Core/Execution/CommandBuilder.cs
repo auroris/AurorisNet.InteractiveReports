@@ -199,7 +199,7 @@ internal static class CommandBuilder
     {
         var rewritten = new StringBuilder();
         var copied = 0;
-        foreach (var (start, length) in SqlCodeScanner.CodeSpans(sql))
+        foreach (var (start, length) in SqlCodeScanner.CodeSpans(sql, ReportDialect.Oracle))
         {
             var end = start + length;
             for (var index = start; index < end; index++)

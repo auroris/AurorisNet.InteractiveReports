@@ -1,11 +1,15 @@
+using InteractiveReport.Core.Model;
+
 namespace InteractiveReport.Core.Execution;
 
 /// <summary>Locates executable SQL text while preserving literals, comments, and quoted identifiers.</summary>
 internal static class SqlCodeScanner
 {
     /// <summary>Yields executable text, excluding SQL comments, strings, and quoted identifiers.</summary>
-    internal static IEnumerable<(int Start, int Length)> CodeSpans(string sql, bool bracketQuotedIdentifiers = true)
+    internal static IEnumerable<(int Start, int Length)> CodeSpans(string sql, ReportDialect? dialect = null)
     {
+        // PostgreSQL square brackets enclose array expressions and subscripts.
+        var bracketQuotedIdentifiers = dialect != ReportDialect.Postgres;
         var start = 0;
         for (var index = 0; index < sql.Length;)
         {

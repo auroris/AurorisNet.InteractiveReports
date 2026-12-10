@@ -888,7 +888,7 @@ public class LiveDialectTests
     {
         var live = LiveDb.For(ReportDialect.Postgres);
         var definition = live.Definition();
-        definition.Sql = "SELECT (ARRAY['first', @p0])[@slot::integer] AS item";
+        definition.Sql = "SELECT (ARRAY['first', @p0])[@slot::integer] AS item WHERE (ARRAY[{{RowRestriction}}])[1]";
         definition.Parameters = new()
         {
             ["p0"] = new() { Type = ReportParameterType.Text, Label = "Item" },
@@ -900,7 +900,8 @@ public class LiveDialectTests
             ["p0"] = JsonSerializer.SerializeToElement("second"),
             ["slot"] = JsonSerializer.SerializeToElement(2),
         };
-        var result = await live.Executor.Query(definition, state, NoParams, TestContext.Current.CancellationToken);
+        var restricted = ReportSqlTemplate.Bind(definition, "(ARRAY[?::boolean])[?::integer]", [true, 1], NoParams);
+        var result = await live.Executor.Query(restricted.Definition, state, restricted.Parameters, TestContext.Current.CancellationToken);
         Assert.Equal("second", Assert.Single(result.Rows)["item"]);
     }
 
