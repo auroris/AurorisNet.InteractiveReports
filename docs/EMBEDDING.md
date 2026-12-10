@@ -80,6 +80,8 @@ Give the summary report an `id` and reference it from each follower. The source 
                     download-only report-title="Download orders CSV"></interactive-report>
 ```
 
+A resubmitted document keeps its `asOf`. A host that refreshes a report after its data changed, through `submitReportDocument` or `initialDocument`, deletes `asOf` from the document first. A follower refreshes only when its source does.
+
 A download-only report loads just the schema. It builds the export from `initialDocument` when supplied, or from the definition defaults. To export a particular saved view in this mode, supply its document through `initialDocument`. On its own it shows a parameter bar when the report has parameters. Apply records the choices for the download. As a follower it waits for the source's first choices and cutoff before enabling export. Its JavaScript export format is CSV. Selecting the button requests CSV and disables the button until the request finishes. A complete file is saved under the server's filename. If the row limit cuts the file, the status line explains why the download stopped.
 
 The Workbench example groups the summary by status and shows matching individual orders in the second report. [Open the example source](../samples/Workbench/wwwroot/embedding.html).

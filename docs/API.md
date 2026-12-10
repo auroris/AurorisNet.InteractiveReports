@@ -186,7 +186,7 @@ Use report parameters when a reader needs to choose values inside the base SQL. 
 }
 ```
 
-A definition can declare up to 20 parameters. Use an ASCII letter for the first character of a name, followed by up to 29 letters, digits or underscores. Names, including the period suffixes below, must be distinct without regard to case and cannot reuse a context parameter name or `asOf`. Supply a label of 1–100 characters. Set `required` to require a value. A missing key takes its default.
+A definition can declare up to 20 parameters. Use an ASCII letter for the first character of a name, followed by up to 29 letters, digits or underscores. Names, including the period suffixes below, must be distinct without regard to case and cannot reuse a context parameter name, `asOf` or `asOfSeconds`. Supply a label of 1–100 characters. Set `required` to require a value. A missing key takes its default.
 
 | Type | Document value | Default and binding |
 |---|---|---|
@@ -196,6 +196,10 @@ A definition can declare up to 20 parameters. Use an ASCII letter for the first 
 | `period` | For example, `{ "from": "2026-02-01", "to": "2026-02-28" }` | `"thisMonth"`, `"lastMonth"` or `"lastQuarter"`. Both dates are inclusive and `to` must be on or after `from`. |
 
 A period named `period` supplies `periodFrom` and `periodTo` as civil dates. For timestamp columns, use `>= @periodStart AND < @periodEnd`. The start is local midnight on the first date, converted to UTC. The exclusive end is local midnight after the last date, capped at `asOf`. When the zone skips midnight, the engine advances in 30-minute steps to the first valid time. Use the provider's placeholder syntax. Only placeholders referenced in the base SQL are bound.
+
+For arithmetic that must run on more than one database, `periodStartSeconds`, `periodEndSeconds` and `asOfSeconds` bind the start, the capped end and the cutoff as whole seconds since 1970-01-01 UTC, as 64-bit integers. Both period names are `NULL` when the period has no value. For example, `(@asOfSeconds - @periodStartSeconds) / 3600` counts whole hours on SQL Server and SQLite alike.
+
+On Oracle, `timeZone` sets the session's zone with `ALTER SESSION`. Pooled connections keep it after the report returns them, so other code that shares the pool inherits it. Give such code its own pool, or set the same zone on every definition that shares the connection.
 
 Post chosen values as the document's `parameters` object. The result document echoes the resolved values and UTC `asOf`. Omit `asOf` for a fresh cutoff, or pass an earlier instant ending in `Z` to reuse it across queries and downloads. A future instant resolves to the server's current time. A saved report stores its parameters and receives a fresh cutoff when opened.
 

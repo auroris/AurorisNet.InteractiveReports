@@ -7,7 +7,7 @@ Work packages: [WP-16 engine](work/WP-16-parameters-engine.md), [WP-17 parameter
 ## What changes
 
 1. **Definition `parameters`**: the values a reader may choose, with their types, labels, defaults and choices.
-2. **Definition `timeZone`**: optional. The zone in which dates are read. Without it, the server's local zone.
+2. **Definition `timeZone`**: the existing optional definition field. It is the zone in which dates are read; without it, the server's local zone. It also sets the database session's zone on Oracle and PostgreSQL. The value must be an IANA zone id or `UTC`; Windows zone ids are refused.
 3. **Document `parameters` and `asOf`**: the chosen values, and the cutoff that every query and download of one refresh shares.
 4. **A parameter bar** in the element, with **Apply**, **Reset** and period presets.
 5. **`parameter-source`**: an element that follows another element's parameters and cutoff.
@@ -60,9 +60,9 @@ The definition store rejects, at startup and in the existing message style:
 
 - a name that does not match `^[A-Za-z][A-Za-z0-9_]{0,29}$`;
 - more than 20 parameters;
-- two names equal without regard to case, after expanding each period (section 2), or equal to a context parameter name, or to `asOf`;
+- two names equal without regard to case, after expanding each period (section 2), or equal to a context parameter name, or to `asOf` or `asOfSeconds`;
 - an unknown `type` or `default` token, a `default` of the wrong type, a `default` not among `choices`, or `choices` on a type other than `text`;
-- a `timeZone` that `TimeZoneInfo.FindSystemTimeZoneById` cannot find.
+- a `timeZone` that is not an IANA zone id or `UTC`. Windows zone ids are refused. `timeZone` is the existing definition field, and it also sets the database session's zone on Oracle and PostgreSQL.
 
 ## 2. Binding
 
@@ -76,11 +76,16 @@ Placeholders use the provider's own syntax, exactly as [context parameters](../A
 | `period` | `nameFrom`, `nameTo` | The chosen dates, as `date` binds them |
 | | `nameStart` | The UTC instant of `nameFrom`'s midnight in the report's zone |
 | | `nameEnd` | The earlier of the UTC instant of the midnight after `nameTo` in the report's zone, and `asOf` |
+| | `nameStartSeconds` | `nameStart` as whole seconds since 1970-01-01 UTC, an `Int64`, or `NULL` |
+| | `nameEndSeconds` | `nameEnd` as whole seconds since 1970-01-01 UTC, an `Int64`, or `NULL` |
 | (every report with `parameters`) | `asOf` | The cutoff, a UTC instant |
+| | `asOfSeconds` | `asOf` as whole seconds since 1970-01-01 UTC, an `Int64` |
 
 `nameEnd` is exclusive. Use `>= @periodStart AND < @periodEnd`. When a midnight does not exist in the zone, the instant is the first valid time after it, found by advancing 30 minutes at a time.
 
-UTC instants bind as the engine binds other date-time values on each provider. A test on each of the four databases compares a bound instant with a stored column.
+The seconds names let SQL that runs on more than one database do arithmetic on the bounds, such as `(@asOfSeconds - @periodStartSeconds) / 3600` for hours, because no date difference function is common to SQL Server and SQLite. Each is computed from the bound instant, rounded down to the whole second: `DateTimeOffset.ToUnixTimeSeconds()` in C# and `Math.floor(Date.parse(instant) / 1000)` in the browser server give the same number.
+
+UTC instants bind as the engine binds other date-time values on each provider. On SQLite, an instant binds as Microsoft.Data.Sqlite's `DateTime` text in UTC, `yyyy-MM-dd HH:mm:ss[.fffffff]` with trailing zeros trimmed. A test on each of the four databases compares a bound instant with a stored column.
 
 **Bind only the names the base SQL references.** Find them with `SqlCodeScanner.CodeSpans`, so names inside string literals and comments do not count. A period whose `nameTo` the SQL never uses must still run on Oracle.
 
