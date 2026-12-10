@@ -23,7 +23,7 @@
             tables: {
                 base: { from: "definition", composables: [] },
                 summary: { from: "base", composables: [
-                    { kind: "group", by: ["STATUS"], values: [{ id: "ir1", fn: "count" }] },
+                    { kind: "group", by: ["STATUS"], values: [{ id: "ir1", col: "ORDER_ID", fn: "count" }] },
                     { kind: "labels", labels: { ir1: "Orders" } }
                 ] }
             }
