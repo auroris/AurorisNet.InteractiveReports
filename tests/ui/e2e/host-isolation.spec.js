@@ -185,12 +185,21 @@ for (const hostFirst of [true, false]) {
 
     test(`parameter controls stay isolated when the host loads ${hostFirst ? "first" : "last"}`, async ({ page }) => {
         await page.goto("/isolation.html");
-        await page.locator("interactive-report").evaluate(el => el.setAttribute("report", "ordersByPeriod"));
+        await page.locator("interactive-report").evaluate(el => {
+            el.id = "parameter-source";
+            el.setAttribute("report", "ordersByPeriod");
+            const csv = document.createElement("interactive-report");
+            csv.setAttribute("report", "ordersByPeriod");
+            csv.setAttribute("parameter-source", el.id);
+            csv.setAttribute("report-title", "Download matching orders");
+            csv.setAttribute("download-only", "");
+            el.after(csv);
+        });
         if (hostFirst) await loadHost(page);
         await page.evaluate(() => import("/api/reports/ui/ir.js"));
         const bar = page.getByRole("group", { name: "Report parameters" });
         await expect(bar).toBeVisible();
-        const surface = page.locator('interactive-report [part~="surface"]');
+        const surface = page.locator('#parameter-source [part~="surface"]');
         await expect(surface).toHaveAttribute("aria-busy", "false");
         if (!hostFirst) await loadHost(page);
 
@@ -205,6 +214,17 @@ for (const hostFirst of [true, false]) {
         await expect(surface).toHaveAttribute("aria-busy", "false");
         expect(await finishWatch(watch)).toEqual([]);
         expect(await meter.evaluate(el => el.tasks) - tasks).toBeLessThanOrEqual(192);
+
+        const csv = page.getByRole("button", { name: "Download matching orders" });
+        await expect(csv).toBeEnabled();
+        const csvWatch = await watchHost(page);
+        const csvTasks = await meter.evaluate(el => el.tasks);
+        const download = page.waitForEvent("download");
+        await csv.click();
+        expect((await download).suggestedFilename()).toMatch(/\.csv$/i);
+        await expect(csv).toBeEnabled();
+        expect(await finishWatch(csvWatch)).toEqual([]);
+        expect(await meter.evaluate(el => el.tasks) - csvTasks).toBeLessThanOrEqual(192);
     });
 }
 

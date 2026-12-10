@@ -7,27 +7,27 @@
     <style>body{font:16px system-ui;max-width:1400px;margin:2rem auto;padding:0 1rem}main{display:grid;gap:2rem}interactive-report{display:block}p{max-width:75ch}</style>
 </head>
 <body>
-    <h1>Two views of the same report</h1>
-    <p>These components use the same Orders source. Their initial state, headings, and visible controls are supplied by this ordinary HTML page.</p>
-    <main id="reports"></main>
+    <h1>Orders by period</h1>
+    <p>Choose a reporting period and region in the summary. The order list and CSV download use the same selections and cutoff.</p>
+    <main>
+        <interactive-report id="orders-summary" report="ordersByPeriod" report-title="Orders by status"></interactive-report>
+        <interactive-report id="orders-detail" report="ordersByPeriod" parameter-source="orders-summary"
+            report-title="Matching orders" initial-page-size="10" controls="search columns filter sort pagination"></interactive-report>
+        <interactive-report id="orders-csv" report="ordersByPeriod" parameter-source="orders-summary"
+            download-only report-title="Download orders CSV"></interactive-report>
+    </main>
     <script type="module">
-        import "/api/reports/ui/ir.js";
-        const all = document.createElement("interactive-report");
-        all.setAttribute("report", "orders");
-        all.reportTitle = "All orders";
-        all.initialPageSize = 10;
-        const selected = document.createElement("interactive-report");
-        selected.setAttribute("report", "orders");
-        selected.reportTitle = "Orders of 500 or more";
-        selected.controls = ["search", "columns", "filter", "sort", "pagination"];
-        selected.initialPageSize = 5;
-        selected.initialDocument = {
-            activeTable: "base",
-            tables: { base: { from: "definition", composables: [
-                { kind: "filter", filters: [{ expr: "AMOUNT >= 500" }] }
-            ] } }
+        document.getElementById("orders-summary").initialDocument = {
+            activeTable: "summary",
+            tables: {
+                base: { from: "definition", composables: [] },
+                summary: { from: "base", composables: [
+                    { kind: "group", by: ["STATUS"], values: [{ id: "ir1", fn: "count" }] },
+                    { kind: "labels", labels: { ir1: "Orders" } }
+                ] }
+            }
         };
-        document.querySelector("#reports").append(all, selected);
+        await import("/api/reports/ui/ir.js");
     </script>
 </body>
 </html>

@@ -12,7 +12,7 @@ How to place the `<interactive-report>` element in a page and control it: attrib
 
 `ir.js` is served by `MapInteractiveReportJson` and defines the element. The element renders in a shadow root with its own styles, so page styles such as a CSS reset do not reach it, and its styles do not reach the page.
 
-When it connects, the element requests the report's schema, its saved-report list, and one document with data: the saved report named by `saved-report`, or the report's default. For a calendar it then queries the visible date range. Other views render the returned data directly. The server authorizes each of these requests.
+On a standard load, the element requests the report's schema, its saved-report list, and one document with data: the saved report named by `saved-report`, or the report's default. For a calendar it then queries the visible date range. Other views render the returned data directly. The server authorizes each of these requests.
 
 The chart renderer, `ir-chart.js`, loads when a report or its **Visualize** preview first draws a chart on a canvas. Calendar views and KPI tiles use the viewer bundle.
 
@@ -21,6 +21,8 @@ The chart renderer, `ir-chart.js`, loads when a report or its **Visualize** prev
 | Attribute | Property | Meaning |
 |---|---|---|
 | `report` | | Required. The report name. Changing it loads the other report. |
+| `parameter-source` | | The `id` of another report element in the same document. The follower uses that element's applied parameters and cutoff. |
+| `download-only` | | Boolean. Shows a CSV download button labelled by `report-title`, or by the report title when the attribute is empty or absent. |
 | `saved-report` | | Id of the saved report to open. A missing or hidden id opens the default with a warning. |
 | `api-base` | `apiBase` | Prefix of the JSON routes, relative or absolute. Default: the folder above the module URL, so `/api/reports/ui/ir.js` gives `/api/reports`. |
 | `download-base` | `downloadBase` | Prefix of the download route. Default: `api-base` with a final `reports` segment replaced by `download`, otherwise `/api/download`. |
@@ -67,7 +69,20 @@ Changing the title, controls, empty message, column presentation or links update
 
 `columnPresentation` and the link properties change what the user sees and nothing about what the server allows. An `editLink` override may only use placeholders that the definition's `editLink` already names, because the server sends only those column values with each row. Link URLs must be relative or use `http` or `https`.
 
-The Workbench page [`embedding.html`](../samples/Workbench/wwwroot/embedding.html) shows two elements over one report.
+### Sharing parameters and a cutoff
+
+Give the summary report an `id` and reference it from each follower. The source shows the parameter bar. After its first successful query, each follower copies the cutoff and the parameters its own definition declares. Its remaining parameters take their own defaults. A missing source shows an error in the follower.
+
+```html
+<interactive-report id="orders-summary" report="ordersByPeriod"></interactive-report>
+<interactive-report report="ordersByPeriod" parameter-source="orders-summary"></interactive-report>
+<interactive-report report="ordersByPeriod" parameter-source="orders-summary"
+                    download-only report-title="Download orders CSV"></interactive-report>
+```
+
+A download-only report loads its schema and prepares its document for export. On its own it shows a parameter bar when the report has parameters. Apply records the choices for the download. As a follower it records the source's choices and cutoff. Selecting the button requests CSV and disables the button until the request finishes. A complete file is saved under the server's filename. If the row limit cuts the file, the status line explains why the download stopped.
+
+The Workbench example groups the summary by status and shows matching individual orders in the second report. [Open the example source](../samples/Workbench/wwwroot/embedding.html).
 
 ## JavaScript API
 
@@ -109,6 +124,7 @@ All events bubble and cross the shadow boundary.
 | Event | When | `detail` |
 |---|---|---|
 | `ir-before-query` | Before the element posts a document to the query route. Cancelable. | `{ document, source, requestId, signal }` |
+| `ir-parameters` | After the first successful query of a parameterized report, and after a later successful query changes its resolved parameters or cutoff. | `{ parameters, asOf }` |
 | `ir-query-complete` | After a load or query result is rendered. | `{ document, result, submitted, source, requestId }` |
 | `ir-edit` | The user activates a row's edit link. Cancelable. | `{ url, row }` |
 | `ir-create` | The user activates the create button. Cancelable. | `{ url }` |
