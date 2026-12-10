@@ -152,7 +152,13 @@ for (const hostFirst of [true, false]) {
         await expect(gallery.locator('[tabindex="0"]')).toHaveCount(1);
         await builder.getByRole("combobox", { name: "Label", exact: true }).selectOption("CUSTOMER");
         const preview = builder.getByRole("region", { name: "Preview" });
-        await expect(preview.getByRole("img", { name: /Line chart/ })).toBeVisible();
+        const canvas = preview.getByRole("img", { name: /Line chart/ });
+        await expect(canvas).toBeVisible();
+        const overflow = await canvas.evaluate(node => {
+            const plot = node.getBoundingClientRect(), area = node.parentElement.getBoundingClientRect();
+            return Math.max(plot.right - area.right, plot.bottom - area.bottom);
+        });
+        expect(overflow).toBeLessThanOrEqual(1);
         await expect(preview.getByText("View chart data")).toHaveCount(0);
         await gallery.getByRole("radio", { name: "Calendar" }).click();
         await expect(builder.getByLabel("Start date")).toHaveValue("ir1");

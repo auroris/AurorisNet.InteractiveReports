@@ -6,7 +6,7 @@
 .gallery .calendarChoice { border-block-start-color: var(--ir-border); }
 .preview { min-width: 0; overflow: auto; }
 .preview > header { display: flex; align-items: center; justify-content: space-between; }
-.preview :global(.ir-chart-region) { height: 13rem; }
+.preview :global(.ir-chart-region) { height: 13rem; padding: 0; }
 .preview [inert] { font-size: .8em; }
 @media (max-width: 800px) {
     .builder { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
