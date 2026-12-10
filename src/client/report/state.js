@@ -4,6 +4,7 @@
 // document locations for exact edits. Table names are opaque; the only reserved input is
 // `definition`.
 
+import { cloneReportJson, equalParameterNumbers, parameterNumberText } from "../../shared/report-json.js";
 import { resolveLocale, translate } from "../core/localization.js";
 
 /**
@@ -18,8 +19,8 @@ import { resolveLocale, translate } from "../core/localization.js";
  * Side effects: none; both supplied objects are cloned before normalization.
  */
 export function normalizeReportState(raw, defaultPageSize = 50, defaults = null, { resetPageIndex = true } = {}) {
-    const state = defaults ? structuredClone(defaults) : {};
-    for (const [key, value] of Object.entries(raw ? structuredClone(raw) : {}))
+    const state = defaults ? cloneReportJson(defaults) : {};
+    for (const [key, value] of Object.entries(raw ? cloneReportJson(raw) : {}))
         if (value !== null && value !== undefined) state[key] = value;
 
     if (!state.tables || typeof state.tables !== "object" || Array.isArray(state.tables))
@@ -47,7 +48,7 @@ export function normalizeReportState(raw, defaultPageSize = 50, defaults = null,
  * @returns {object} A detached JSON-compatible document with undefined object properties omitted.
  */
 export function serializeReportState(source) {
-    const copy = JSON.parse(JSON.stringify(source));
+    const copy = cloneReportJson(source);
     delete copy.range;
     return copy;
 }
@@ -94,6 +95,16 @@ const semanticTableSignature = table => {
     }));
 };
 
+/** Compares parameter maps and periods without depending on field order or a decimal's spelling. */
+function sameParameterValues(left, right) {
+    if (left === right) return true;
+    if (parameterNumberText(left) || parameterNumberText(right)) return equalParameterNumbers(left, right);
+    if (!left || !right || typeof left !== "object" || typeof right !== "object") return false;
+    const keys = Object.keys(left);
+    return keys.length === Object.keys(right).length
+        && keys.every(key => Object.hasOwn(right, key) && sameParameterValues(left[key], right[key]));
+}
+
 // Protocol contract: null cached schemas for changed table definitions and every table
 // delegating from them. The server replaces null caches on the next document submission.
 /**
@@ -109,7 +120,7 @@ export function invalidateChangedSchemas(before, after) {
     const next = after?.tables ?? {};
     // Pivot columns can change when the definition's input rows or their cutoff change.
     if (before?.asOf !== after?.asOf
-        || JSON.stringify(stableValue(before?.parameters)) !== JSON.stringify(stableValue(after?.parameters))) {
+        || !sameParameterValues(before?.parameters, after?.parameters)) {
         for (const table of Object.values(next)) if (table) table.schema = null;
         return after;
     }

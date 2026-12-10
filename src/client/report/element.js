@@ -5,6 +5,7 @@
 // els, apply/applyOrBanner, runQuery, state transitions, restoreLastGood, normalize/serialize,
 // reportUrl, and the notice slots.
 
+import { cloneReportJson } from "../../shared/report-json.js";
 import { api, apiUrl, defaultApiBase, errorText, withQuery } from "../core/api.js";
 import { banner, transientBanner } from "../core/dom.js";
 import { loadWhoami } from "../core/identity.js";
@@ -73,10 +74,15 @@ const invalidDocument = cause => new TypeError(
 function copyReportDocument(value) {
     if (!value || typeof value !== "object" || Array.isArray(value)) throw invalidDocument();
     try {
-        return JSON.parse(JSON.stringify(value));
+        return cloneReportJson(value);
     } catch (error) {
         throw invalidDocument(error);
     }
+}
+
+/** Detaches the result rows with the native clone while retaining exact parameter tokens in its document. */
+function copyReportResult({ document, ...result }) {
+    return { ...structuredClone(result), document: cloneReportJson(document) };
 }
 
 const defaultBase = defaultApiBase();
@@ -581,7 +587,7 @@ class ReportController {
         try {
             const result = await this.runQuery({ quiet: true, source: "host" });
             if (!result && this.isCurrentStateTransition(transition)) this.restoreLastGood(prev);
-            return result ? structuredClone(result) : undefined;
+            return result ? copyReportResult(result) : undefined;
         } catch (error) {
             if (this.isCurrentStateTransition(transition)) this.restoreLastGood(prev);
             throw error;
@@ -862,7 +868,7 @@ class ReportController {
             return;
         }
         const previous = this.doc;
-        this.doc = structuredClone(result.document);
+        this.doc = cloneReportJson(result.document);
         const priorAnchor = this.calendarAnchor;
         this.calendarAnchor = null;
         let accepted;
@@ -887,7 +893,7 @@ class ReportController {
     acceptResult(result, { submitted = null, source, requestId, revision, coalesced = false }) {
         const accepted = result.document;
         if (!coalesced) {
-            this.doc = structuredClone(accepted);
+            this.doc = cloneReportJson(accepted);
             this.els.search.value = this.doc.search ?? "";
         }
         this.lastResult = result;
@@ -900,10 +906,11 @@ class ReportController {
         this.renderIgnored(result.ignored);
         this.refreshViewButtons();
         const EventType = this.ownerDocument?.defaultView?.CustomEvent ?? globalThis.CustomEvent;
+        const detached = copyReportResult(result);
         this.dispatchEvent(new EventType("ir-query-complete", {
             bubbles: true,
             composed: true,
-            detail: structuredClone({ document: accepted, result, submitted, source, requestId }),
+            detail: { document: detached.document, result: detached, submitted: cloneReportJson(submitted), source, requestId },
         }));
     }
 
@@ -1001,7 +1008,7 @@ class ReportController {
      */
     async apply(mutate, { resetPage = true, source = "user" } = {}) {
         const prev = this.doc;
-        const next = structuredClone(this.doc);
+        const next = cloneReportJson(this.doc);
         mutate(next);
         invalidateChangedSchemas(prev, next);
         if (resetPage && next.page) next.page.index = 1;
@@ -1087,7 +1094,7 @@ class ReportController {
      */
     commitLastGood(doc = this.doc, revision = this._stateRevision) {
         this._lastGood = {
-            doc: structuredClone(doc),
+            doc: cloneReportJson(doc),
             currentSaved: this.currentSaved,
             revision,
         };
@@ -1126,7 +1133,7 @@ class ReportController {
     restoreLastGood(fallbackDoc = null) {
         const good = this._lastGood;
         if (!good && !fallbackDoc) return;
-        this.doc = good ? structuredClone(good.doc) : fallbackDoc;
+        this.doc = good ? cloneReportJson(good.doc) : fallbackDoc;
         if (good) {
             this.currentSaved = good.currentSaved;
             // The restored, validated document is now the current generation.
