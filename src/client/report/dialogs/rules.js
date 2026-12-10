@@ -3,7 +3,10 @@
 // (predicate driving row/cell styling). Every rule edits the exact terminal composable owned by
 // the active table.
 
-import { el, labeled, sel } from "../../core/dom.js";
+import { createRef, Fragment, h } from "preact";
+import { useState } from "preact/hooks";
+import { rules as classes } from "../../.generated/styles.js";
+import { mount } from "../../core/preact-mount.js";
 import { openDialog } from "../../core/dialog.js";
 import { tableContext } from "../table.js";
 import {
@@ -12,7 +15,8 @@ import {
     nextSyntheticColumnId,
     normalizedHighlightRules,
 } from "../state.js";
-import { colorPick, expressionColumnToken, expressionEditor, colOptions } from "./parts.js";
+import { ColorPick, ColumnSelect, ExpressionEditor, Field } from "../components/fields.js";
+import { colOptions, expressionColumnToken } from "./parts.js";
 import { lovDialog, valueFilterExpression } from "../lov.js";
 
 /**
@@ -36,6 +40,24 @@ const ownedHighlights = doc => composableLocations(doc)
     .filter(location => location.owned && kindOf(location.composable) === "highlight")
     .flatMap(location => location.composable?.highlights ?? []);
 
+/** Builds named choices with the existing display marker for computed columns. */
+const pickerColumns = (w, columns) => colOptions(w, { columns }).map(({ value: name, label }) => ({ name, label }));
+
+/** The expression palette and, for a predicate, its current-table value picker. */
+function RuleExpression({ w, editor, initial = "", columns, initialColumn, placeholder, result }) {
+    const [value, setValue] = useState(initial);
+    const [column, setColumn] = useState(initialColumn ?? columns[0]?.name ?? "");
+    return h(Fragment, {},
+        result === "predicate" && h(Field, { label: w.t("lov.column") },
+            h("div", { class: classes.picker },
+                h(ColumnSelect, { columns: pickerColumns(w, columns), value: column, onChange: setColumn }),
+                h("button", { class: "ir-btn", type: "button", disabled: !column,
+                    onClick: () => lovDialog(w, column, {
+                        onPick: (picked, source, details) => editor.current?.set(valueFilterExpression(source, picked, details)),
+                    }) }, w.t("lov.choose")))),
+        h(ExpressionEditor, { w, columns, editorRef: editor, result, placeholder, value, onChange: setValue }));
+}
+
 /**
  * Opens an add or edit dialog for one active-table filter expression.
  *
@@ -48,37 +70,19 @@ const ownedHighlights = doc => composableLocations(doc)
 export function filterDialog(w, { editIndex, col } = {}) {
     const ctx = tableContext(w);
     const existing = editIndex !== undefined ? ctx.node(w.doc, "filter")?.filters?.[editIndex] : undefined;
-    const condition = expressionEditor(w, {
-        initial: existing?.expr ?? (col ? `${expressionColumnToken(col)} = ` : ""),
-        placeholder: w.t("expression.filterPlaceholder"),
-        result: "predicate",
-        columns: ctx.filterColumns ?? ctx.columns,
-    });
-    const lovColumns = ctx.filterColumns ?? ctx.columns;
-    const initialLovColumn = lovColumns.find(column =>
-        column.name.toLowerCase() === String(col ?? "").toLowerCase())?.name
-        ?? lovColumns[0]?.name
-        ?? "";
-    const lovColumn = sel(colOptions(w, { columns: lovColumns }), initialLovColumn);
-    const chooseValue = el("button", {
-        type: "button",
-        class: "ir-btn",
-        disabled: !initialLovColumn,
-        onclick: () => lovDialog(w, lovColumn.value, {
-            onPick: (value, column, details) =>
-                condition._set(valueFilterExpression(column, value, details)),
-        }),
-    }, w.t("lov.choose"));
-    const lovPicker = labeled(w.t("lov.column"),
-        el("div", { class: "ir-lov-picker" }, lovColumn, chooseValue));
+    const editor = createRef();
+    const columns = ctx.filterColumns ?? ctx.columns;
+    const initialColumn = columns.find(column => column.name.toLowerCase() === col?.toLowerCase())?.name;
 
     openDialog({
         owner: w,
         title: w.t(editIndex !== undefined ? "filter.editTitle" : "filter.addTitle"),
         width: "30rem",
-        build: body => body.append(lovPicker, condition),
+        build: body => mount(w, body, h(RuleExpression, { w, editor, columns, initialColumn, result: "predicate",
+            initial: existing?.expr ?? (col ? `${expressionColumnToken(col)} = ` : ""),
+            placeholder: w.t("expression.filterPlaceholder") })),
         onApply: () => {
-            const rule = { expr: condition._read(), enabled: existing?.enabled ?? true };
+            const rule = { expr: editor.current.read(), enabled: existing?.enabled ?? true };
             return w.apply(d => {
                 ctx.edit(d, "filter", node => {
                     node.filters ??= [];
@@ -106,34 +110,27 @@ export function computeDialog(w, editIndex) {
         ? ctx.computeTokens.filter(column =>
             column.name.toLowerCase() !== String(existing.id).toLowerCase())
         : ctx.computeTokens;
-    const labelInp = el("input", {
-        class: "ir-input", type: "text", value: existing?.label ?? "",
-        placeholder: w.t("compute.headingPlaceholder"),
-    });
-    const expression = expressionEditor(w, {
-        initial: existing?.expr,
-        placeholder: w.t("expression.gridValuePlaceholder"),
-        result: "value",
-        // Protocol contract: existing computed outputs can participate in the dependency graph.
-        // When editing, omit only the rule's own id; the server detects longer cycles.
-        columns: computeColumns,
-    });
+    const heading = createRef();
+    const editor = createRef();
 
     openDialog({
         owner: w,
         title: w.t(editIndex !== undefined ? "compute.editTitle" : "compute.title"),
         width: "36rem",
-        build: body => body.append(
-            labeled(w.t("columns.heading"), labelInp),
-            expression),
+        build: body => mount(w, body, h(Fragment, {},
+            h(Field, { label: w.t("columns.heading") },
+                h("input", { ref: heading, class: "ir-input", type: "text", defaultValue: existing?.label ?? "",
+                    placeholder: w.t("compute.headingPlaceholder") })),
+            h(RuleExpression, { w, editor, columns: computeColumns, initial: existing?.expr,
+                result: "value", placeholder: w.t("expression.gridValuePlaceholder") }))),
         onApply: () => {
-            const expr = expression._read();
+            const expr = editor.current.read();
             const id = existing?.id ?? nextSyntheticColumnId(
                 w.doc,
                 [...(w.schema?.columns ?? []), ...(ctx.columns ?? [])]);
             const rule = {
                 id,
-                label: labelInp.value.trim() || id,
+                label: heading.current.value.trim() || id,
                 expr,
                 enabled: existing?.enabled ?? true,
             };
@@ -169,83 +166,65 @@ export function highlightDialog(w, editIndex) {
     const normalized = normalizedHighlightRules(rules);
     const nextSequence = Math.max(0, ...normalized.map(entry => entry.sequence)) + 10;
     const existingSequence = normalized.find(entry => entry.rule === existing)?.sequence;
-    const nameInp = el("input", {
-        class: "ir-input", type: "text",
-        value: existing?.name ?? existing?.id ?? w.t("highlight.defaultName", { number: freshId.slice(1) }),
-        placeholder: w.t("highlight.namePlaceholder"), required: true,
-    });
-    const sequenceInp = el("input", {
-        class: "ir-input", type: "number", min: 1, step: 1, required: true,
-        value: existing?.sequence ?? existingSequence ?? nextSequence,
-    });
+    const nameInput = createRef(), sequenceInput = createRef(), editor = createRef();
+    const columns = pickerColumns(w, ctx.columns);
+    let draft = {
+        scope: existing?.scope ?? "row",
+        col: columns.find(c => c.name === (existing?.col ?? columns[0]?.name))?.name ?? "",
+        bg: existing ? existing.style?.bg ?? null : "#fff3cd",
+        fg: existing?.style?.fg ?? null,
+    };
 
-    const scopeSel = sel([
-        { value: "row", label: w.t("highlight.row") },
-        { value: "cell", label: w.t("highlight.cell") },
-    ], existing?.scope ?? "row");
-    scopeSel.classList.add("ir-highlight-scope");
-    const targetSel = sel(colOptions(w, { columns: ctx.columns }), existing?.col);
-    const targetField = labeled(w.t("highlight.column"), targetSel);
-    targetField.classList.add("ir-cell-only");
-    const condition = expressionEditor(w, {
-        initial: existing?.expr,
-        placeholder: w.t("expression.gridHighlightPlaceholder"),
-        result: "predicate",
-        columns: ctx.columns,
-    });
-    const conditionColumn = sel(colOptions(w, { columns: ctx.columns }), ctx.columns[0]?.name);
-    const chooseConditionValue = el("button", {
-        type: "button",
-        class: "ir-btn",
-        disabled: !ctx.columns[0],
-        onclick: () => lovDialog(w, conditionColumn.value, {
-            onPick: (value, column, details) =>
-                condition._set(valueFilterExpression(column, value, details)),
-        }),
-    }, w.t("lov.choose"));
-    const conditionLov = labeled(w.t("lov.column"),
-        el("div", { class: "ir-lov-picker" }, conditionColumn, chooseConditionValue));
-
-    const bgPick = colorPick(
-        w.t("common.background"),
-        existing ? (existing.style?.bg ?? null) : "#fff3cd",
-        "#fff3cd",
-        w);
-    const fgPick = colorPick(w.t("columns.textColor"), existing?.style?.fg ?? null, "#9f1239", w);
+    /** Edits the highlight target and colors independently of the committed document. */
+    function HighlightFields() {
+        const [value, setValue] = useState(draft);
+        const change = (key, next) => {
+            draft = { ...draft, [key]: next };
+            setValue(draft);
+        };
+        return h(Fragment, {},
+            h(Field, { label: w.t("common.name") },
+                h("input", { class: "ir-input", type: "text", ref: nameInput, required: true,
+                    defaultValue: existing?.name ?? existing?.id ?? w.t("highlight.defaultName", { number: freshId.slice(1) }),
+                    placeholder: w.t("highlight.namePlaceholder") })),
+            h(Field, { label: w.t("common.sequence") },
+                h("input", { class: "ir-input", type: "number", ref: sequenceInput, min: 1, step: 1, required: true,
+                    defaultValue: existing?.sequence ?? existingSequence ?? nextSequence })),
+            h("p", { class: "ir-dialog-note" }, w.t("highlight.sequenceNote")),
+            h(Field, { label: w.t("highlight.applyTo") },
+                h("select", { class: "ir-select", value: value.scope, onChange: event => change("scope", event.currentTarget.value) },
+                    h("option", { value: "row" }, w.t("highlight.row")), h("option", { value: "cell" }, w.t("highlight.cell")))),
+            value.scope === "cell" && h(Field, { label: w.t("highlight.column") },
+                h(ColumnSelect, { columns, value: value.col, onChange: next => change("col", next) })),
+            h("div", { class: "ir-field-label ir-gap-above" }, w.t("highlight.when")),
+            h(RuleExpression, { w, editor, columns: ctx.columns, initial: existing?.expr,
+                result: "predicate", placeholder: w.t("expression.gridHighlightPlaceholder") }),
+            h("div", { class: "ir-colors" },
+                h(ColorPick, { w, label: w.t("common.background"), fallback: "#fff3cd", value: value.bg, onChange: next => change("bg", next) }),
+                h(ColorPick, { w, label: w.t("columns.textColor"), fallback: "#9f1239", value: value.fg, onChange: next => change("fg", next) })));
+    }
 
     openDialog({
         owner: w,
         title: w.t(editIndex !== undefined ? "highlight.editTitle" : "highlight.title"),
         width: "30rem",
-        build: body => body.append(
-            labeled(w.t("common.name"), nameInp),
-            labeled(w.t("common.sequence"), sequenceInp),
-            el("p", { class: "ir-dialog-note" }, w.t("highlight.sequenceNote")),
-            labeled(w.t("highlight.applyTo"), scopeSel),
-            targetField,
-            el("div", { class: "ir-field-label ir-condition-head" }, w.t("highlight.when")),
-            conditionLov,
-            condition,
-            el("div", { class: "ir-colors" },
-                bgPick.node,
-                fgPick.node)),
+        build: body => mount(w, body, h(HighlightFields)),
         onApply: () => {
-            const expr = condition._read();
-            const name = nameInp.value.trim();
+            const expr = editor.current.read();
+            const name = nameInput.current.value.trim();
             if (!name) throw new Error(w.t("highlight.enterName"));
-            const sequence = Number(sequenceInp.value);
-            const bg = bgPick.read();
-            const fg = fgPick.read();
+            const sequence = Number(sequenceInput.current.value);
+            const { scope, col, bg, fg } = draft;
             if (!bg && !fg) throw new Error(w.t("highlight.pickColor"));
             const rule = {
                 id,
                 name,
                 sequence,
                 enabled: existing?.enabled ?? true,
-                scope: scopeSel.value,
+                scope,
                 expr,
             };
-            if (scopeSel.value === "cell") rule.col = targetSel.value;
+            if (scope === "cell") rule.col = col;
             rule.style = {};
             if (bg) rule.style.bg = bg;
             if (fg) rule.style.fg = fg;

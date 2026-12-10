@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { Window } from "happy-dom";
 import { translate } from "../../src/client/core/localization.js";
-import { computeDialog, highlightDialog } from "../../src/client/report/dialogs/rules.js";
+import { computeDialog, filterDialog, highlightDialog } from "../../src/client/report/dialogs/rules.js";
 import { groupByDialog } from "../../src/client/report/dialogs/view.js";
 import { terminalComposableLocation } from "../../src/client/report/state.js";
 import { reportControlNames } from "../../src/client/report/schema.js";
@@ -168,7 +168,7 @@ test("highlight authoring accepts a selected or typed LOV condition", async () =
 
     highlightDialog(w);
     const highlight = w.shadowRoot.querySelector(".ir-dialog");
-    highlight.querySelector(".ir-lov-picker .ir-btn").click();
+    [...highlight.querySelectorAll("button")].find(button => button.textContent === w.t("lov.choose")).click();
     await settle(() => w.shadowRoot.querySelectorAll(".ir-dialog").length === 2);
 
     const lov = w.shadowRoot.querySelectorAll(".ir-dialog")[1];
@@ -181,5 +181,79 @@ test("highlight authoring accepts a selected or typed LOV condition", async () =
         highlight.querySelector("textarea").value,
         "WILDCARD_MATCH(STATUS, 'op*')");
     highlight.querySelector(".ir-dialog-footer .ir-btn").click();
+    w.host.remove();
+});
+
+test("edits and cancellation preserve the selected filter or computed rule and its enabled state", async () => {
+    const w = widget();
+    w.doc.tables.base.composables = [
+        { kind: "filter", filters: [{ enabled: false, expr: "AMOUNT > 1" }] },
+        { kind: "compute", computed: [{ id: "ir2", label: "Total", expr: "AMOUNT", enabled: false }] },
+    ];
+    filterDialog(w, { editIndex: 0, col: "amount" });
+    let dialog = w.shadowRoot.querySelector(".ir-dialog");
+    assert.equal(dialog.querySelector("select").value, "AMOUNT");
+    dialog.querySelector("textarea").value = "AMOUNT > 5";
+    dialog.querySelector(".ir-btn-primary").click();
+    await settle(() => !w.shadowRoot.querySelector(".ir-dialog"));
+    assert.deepEqual(w.doc.tables.base.composables[0].filters, [{ enabled: false, expr: "AMOUNT > 5" }]);
+
+    computeDialog(w, 0);
+    dialog = w.shadowRoot.querySelector(".ir-dialog");
+    assert.equal(dialog.querySelector('input[type="text"]').value, "Total");
+    assert.ok([...dialog.querySelectorAll(".ir-token")].some(button => button.textContent === "Amount"));
+    assert.ok(![...dialog.querySelectorAll(".ir-token")].some(button => button.textContent === "Total"));
+    dialog.querySelector('input[type="text"]').value = "  New total  ";
+    dialog.querySelector("textarea").value = " AMOUNT * 2 ";
+    dialog.querySelector(".ir-btn-primary").click();
+    await settle(() => !w.shadowRoot.querySelector(".ir-dialog"));
+    assert.deepEqual(w.doc.tables.base.composables[1].computed,
+        [{ id: "ir2", label: "New total", expr: "AMOUNT * 2", enabled: false }]);
+
+    filterDialog(w, { editIndex: 0 });
+    dialog = w.shadowRoot.querySelector(".ir-dialog");
+    dialog.querySelector("textarea").value = "AMOUNT = 99";
+    dialog.querySelector(".ir-dialog-footer .ir-btn").click();
+    await settle(() => !w.shadowRoot.querySelector(".ir-dialog"));
+    assert.equal(w.doc.tables.base.composables[0].filters[0].expr, "AMOUNT > 5");
+    w.host.remove();
+});
+
+test("highlight cell targets survive scope toggles and color validation preserves the draft", async () => {
+    const w = widget();
+    w.doc.tables.base.composables = [{ kind: "highlight", highlights: [
+        { id: "h7", name: "Limits", sequence: 3, enabled: false, expr: "AMOUNT > 3", scope: "cell", col: "AMOUNT",
+            style: { fg: "#225566" } },
+    ] }];
+    highlightDialog(w, 0);
+    const dialog = w.shadowRoot.querySelector(".ir-dialog");
+    const field = key => [...dialog.querySelectorAll("label")].find(label =>
+        label.querySelector("span")?.textContent === w.t(key))?.querySelector("select");
+    const scope = field("highlight.applyTo");
+    assert.equal(field("highlight.column").value, "AMOUNT");
+    scope.value = "row";
+    scope.dispatchEvent(new window.Event("change", { bubbles: true }));
+    await settle(() => !field("highlight.column"));
+    scope.value = "cell";
+    scope.dispatchEvent(new window.Event("change", { bubbles: true }));
+    await settle(() => field("highlight.column"));
+    assert.equal(field("highlight.column").value, "AMOUNT");
+    const [bg, fg] = dialog.querySelectorAll('input[type="checkbox"]');
+    assert.equal(bg.checked, false);
+    assert.equal(fg.checked, true);
+    fg.click();
+    await Promise.resolve();
+    dialog.querySelector(".ir-btn-primary").click();
+    await settle(() => dialog.textContent.includes(w.t("highlight.pickColor")));
+    assert.ok(dialog.isConnected);
+    assert.deepEqual(w.doc.tables.base.composables[0].highlights[0].style, { fg: "#225566" });
+    bg.click();
+    await Promise.resolve();
+    dialog.querySelector(".ir-btn-primary").click();
+    await settle(() => !w.shadowRoot.querySelector(".ir-dialog"));
+    assert.deepEqual(w.doc.tables.base.composables[0].highlights, [
+        { id: "h7", name: "Limits", sequence: 3, enabled: false, expr: "AMOUNT > 3", scope: "cell", col: "AMOUNT",
+            style: { bg: "#fff3cd" } },
+    ]);
     w.host.remove();
 });

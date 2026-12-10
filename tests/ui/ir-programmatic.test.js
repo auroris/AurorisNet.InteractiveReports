@@ -264,7 +264,7 @@ test("client control overrides win over server suggestions and global disabled i
     [...report.shadowRoot.querySelectorAll(".ir-menu-item")]
         .find(item => item.textContent.trim() === "Filter…")
         .click();
-    report.shadowRoot.querySelector(".ir-lov-picker .ir-btn").click();
+    [...report.shadowRoot.querySelectorAll(".ir-dialog button")].find(button => button.textContent === "Choose from Values…").click();
     await settle(() => report.shadowRoot.querySelectorAll(".ir-dialog").length === 2);
     const lovWindow = report.shadowRoot.querySelectorAll(".ir-dialog")[1];
     const typedValue = lovWindow.querySelector('.ir-input[type="search"]');

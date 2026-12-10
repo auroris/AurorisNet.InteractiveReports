@@ -1,0 +1,2 @@
+.picker { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.picker select { min-width: 12rem; }

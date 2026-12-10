@@ -3,3 +3,4 @@ import "./ir.css";
 export { default as calendar } from "./report/calendar/calendar.module.css";
 export { default as chips } from "./report/render/chips.module.css";
 export { default as pager } from "./report/render/pager.module.css";
+export { default as rules } from "./report/dialogs/rules.module.css";
