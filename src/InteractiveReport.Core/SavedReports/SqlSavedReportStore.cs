@@ -6,6 +6,8 @@
 using System.Data;
 using System.Data.Common;
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using InteractiveReport.Core.Composition;
 using InteractiveReport.Core.Execution;
 using InteractiveReport.Core.Model;
@@ -486,7 +488,8 @@ public sealed class SqlSavedReportStore : ISavedReportStore
         const int maxLen = 30;
         var candidate = tableName + suffix;
         if (candidate.Length <= maxLen) return candidate;
-        var hash = Math.Abs(tableName.GetHashCode()).ToString("X4");
+        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(tableName.ToUpperInvariant()));
+        var hash = Convert.ToHexString(bytes, 0, 2);
         var prefixMax = maxLen - suffix.Length - hash.Length - 1;
         var prefix = prefixMax > 0 ? tableName[..Math.Min(tableName.Length, prefixMax)] : "IR";
         return $"{prefix}_{hash}{suffix}";

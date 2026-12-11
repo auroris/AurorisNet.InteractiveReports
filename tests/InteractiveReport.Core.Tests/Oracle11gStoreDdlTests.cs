@@ -31,6 +31,43 @@ public sealed class Oracle11gStoreDdlTests
         Assert.True(sqlServerIndex.Length > 30);
     }
 
+    [Theory]
+    [InlineData("VERY_LONG_CUSTOM_SAVED_REPORT_PERSISTENCE_TABLE_NAME", "_TITLE_UX", "VERY_LONG_CUSTOM_9907_TITLE_UX")]
+    [InlineData("VERY_LONG_CUSTOM_SAVED_REPORT_PERSISTENCE_TABLE_NAME", "_SRC_UX", "VERY_LONG_CUSTOM_S_9907_SRC_UX")]
+    [InlineData("VERY_LONG_CUSTOM_SAVED_REPORT_PERSISTENCE_TABLE_NAME", "_DEF_UX", "VERY_LONG_CUSTOM_S_9907_DEF_UX")]
+    [InlineData("VERY_LONG_CUSTOM_SAVED_REPORT_PERSISTENCE_TABLE_NAME", "_SEQ", "VERY_LONG_CUSTOM_SAVE_9907_SEQ")]
+    [InlineData("VERY_LONG_CUSTOM_SAVED_REPORT_PERSISTENCE_TABLE_NAME", "_TRG", "VERY_LONG_CUSTOM_SAVE_9907_TRG")]
+    public void Oracle_identifier_digest_is_deterministic_across_restarts_and_case_folded(
+        string tableName,
+        string suffix,
+        string expected)
+    {
+        Assert.Equal(expected, SqlSavedReportStore.OracleIdentifier(tableName, suffix));
+
+        // Mixed-case input produces the same 4-character uppercase SHA-256 hex digest.
+        var mixedIdentifier = SqlSavedReportStore.OracleIdentifier(tableName.ToLowerInvariant(), suffix);
+        Assert.Equal(expected.Length, mixedIdentifier.Length);
+        Assert.Contains("_9907", mixedIdentifier, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Oracle11g_schema_statements_for_long_table_names_are_deterministic()
+    {
+        var config = new SavedReportStoreConfig(
+            "Oracle11gConn",
+            ReportDialect.Oracle11g,
+            AutoCreate: true,
+            TableName: "VERY_LONG_CUSTOM_SAVED_REPORT_PERSISTENCE_TABLE_NAME");
+
+        var statements = SqlSavedReportStore.SchemaStatements(config);
+
+        Assert.Contains("VERY_LONG_CUSTOM_SAVE_9907_SEQ", statements[1], StringComparison.Ordinal);
+        Assert.Contains("VERY_LONG_CUSTOM_SAVE_9907_TRG", statements[2], StringComparison.Ordinal);
+        Assert.Contains("VERY_LONG_CUSTOM_9907_TITLE_UX", statements[3], StringComparison.Ordinal);
+        Assert.Contains("VERY_LONG_CUSTOM_S_9907_SRC_UX", statements[4], StringComparison.Ordinal);
+        Assert.Contains("VERY_LONG_CUSTOM_S_9907_DEF_UX", statements[5], StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Saved_reports_table_ddl_for_oracle11g_does_not_use_identity_clause()
     {

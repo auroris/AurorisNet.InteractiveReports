@@ -88,7 +88,7 @@ internal static class ExprFunctionEmitter
     /// </summary>
     /// <param name="context">The mutable SQL and binding accumulator.</param>
     /// <param name="arguments">Text, one-based start, and optional length.</param>
-    /// <remarks>SQL Server synthesizes an omitted length with <c>LEN</c>; PostgreSQL casts the bound positions to integers; other dialects use <c>SUBSTR</c>.</remarks>
+    /// <remarks>SQL Server synthesizes an omitted length with <c>LEN(x + N'.') - 1</c> to preserve trailing spaces and evaluates non-column operands once; PostgreSQL casts the bound positions to integers; other dialects use <c>SUBSTR</c>.</remarks>
     public static void EmitSubstr(EmitContext context, IReadOnlyList<ExprNode> arguments)
     {
         if (context.Dialect == ReportDialect.Postgres)
@@ -113,22 +113,41 @@ internal static class ExprFunctionEmitter
             return;
         }
 
-        context.Append("SUBSTRING(");
-        context.Visit(arguments[0]);
-        context.Append(", ");
-        context.Visit(arguments[1]);
-        context.Append(", ");
         if (arguments.Count == 3)
         {
+            context.Append("SUBSTRING(");
+            if (arguments[0] is NullLit) EmitTextNull(context);
+            else context.Visit(arguments[0]);
+            context.Append(", ");
+            context.Visit(arguments[1]);
+            context.Append(", ");
             context.Visit(arguments[2]);
-        }
-        else
-        {
-            context.Append("LEN(");
-            context.Visit(arguments[0]);
             context.Append(')');
+            return;
         }
-        context.Append(')');
+
+        if (arguments[0] is ColumnRef)
+        {
+            context.Append("SUBSTRING(");
+            context.Visit(arguments[0]);
+            context.Append(", ");
+            context.Visit(arguments[1]);
+            context.Append(", LEN(");
+            context.Visit(arguments[0]);
+            context.Append(" + N'.') - 1)");
+            return;
+        }
+
+        // T-SQL SUBSTRING requires an explicit length, and LEN strips trailing spaces unless
+        // anchored with a non-space sentinel. Bind a non-column operand once in a derived row
+        // so nested two-argument SUBSTR calls stay linear in SQL size and bindings while
+        // preserving left-to-right argument binding order.
+        context.Append("(SELECT SUBSTRING(ir_sub.s, ir_sub.p, LEN(ir_sub.s + N'.') - 1) FROM (SELECT ");
+        if (arguments[0] is NullLit) EmitTextNull(context);
+        else context.Visit(arguments[0]);
+        context.Append(" AS s, ");
+        context.Visit(arguments[1]);
+        context.Append(" AS p) ir_sub)");
     }
 
     /// <summary>

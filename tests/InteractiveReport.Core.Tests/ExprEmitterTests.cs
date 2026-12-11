@@ -1,5 +1,9 @@
+using System.Diagnostics;
+using InteractiveReport.Core.Composition;
+using InteractiveReport.Core.Execution;
 using InteractiveReport.Core.Expressions;
 using InteractiveReport.Core.Model;
+using InteractiveReport.Core.Schema;
 using static InteractiveReport.Core.Tests.TestFixtures;
 
 namespace InteractiveReport.Core.Tests;
@@ -64,12 +68,125 @@ public class ExprEmitterTests
     [Fact]
     public void Two_arg_substr_becomes_to_end_substring_on_sqlserver()
     {
-        Assert.Equal("SUBSTRING([CUSTOMER], ?, LEN([CUSTOMER]))", Emit("SUBSTR(CUSTOMER, 2)", ReportDialect.SqlServer).Sql);
+        Assert.Equal("SUBSTRING([CUSTOMER], ?, LEN([CUSTOMER] + N'.') - 1)", Emit("SUBSTR(CUSTOMER, 2)", ReportDialect.SqlServer).Sql);
+        Assert.Equal("SUBSTRING([CUSTOMER], ?, ?)", Emit("SUBSTR(CUSTOMER, 2, 3)", ReportDialect.SqlServer).Sql);
         Assert.Equal("SUBSTR([CUSTOMER], ?)", Emit("SUBSTR(CUSTOMER, 2)", ReportDialect.Oracle).Sql);
         Assert.Equal("SUBSTR([CUSTOMER], ?)", Emit("SUBSTR(CUSTOMER, 2)", ReportDialect.Sqlite).Sql);
         // PostgreSQL has no substr(text, numeric[, numeric]); the bound positions are cast.
         Assert.Equal("SUBSTR([CUSTOMER], CAST(? AS INT))", Emit("SUBSTR(CUSTOMER, 2)", ReportDialect.Postgres).Sql);
         Assert.Equal("SUBSTR([CUSTOMER], CAST(? AS INT), CAST(? AS INT))", Emit("SUBSTR(CUSTOMER, 2, 3)", ReportDialect.Postgres).Sql);
+    }
+
+    [Fact]
+    public void Two_arg_substr_on_sqlserver_evaluates_computed_operand_once_and_preserves_binding_order()
+    {
+        var (sql, bindings) = Emit("SUBSTR(CUSTOMER || '!', 1 + 2)", ReportDialect.SqlServer);
+        Assert.Equal(
+            "(SELECT SUBSTRING(ir_sub.s, ir_sub.p, LEN(ir_sub.s + N'.') - 1) FROM (SELECT CONCAT([CUSTOMER], ?) AS s, (? + ?) AS p) ir_sub)",
+            sql);
+        Assert.Equal(["!", 1m, 2m], bindings);
+
+        foreach (var dialect in new[] { ReportDialect.Sqlite, ReportDialect.Postgres, ReportDialect.Oracle, ReportDialect.Oracle11g })
+        {
+            Assert.Equal(["!", 1m, 2m], Emit("SUBSTR(CUSTOMER || '!', 1 + 2)", dialect).Bindings);
+        }
+
+        // Literal text with trailing spaces binds once and uses the trailing-space sentinel.
+        var (trailingSql, trailingBindings) = Emit("SUBSTR('abc   ', 2)", ReportDialect.SqlServer);
+        Assert.Equal(
+            "(SELECT SUBSTRING(ir_sub.s, ir_sub.p, LEN(ir_sub.s + N'.') - 1) FROM (SELECT ? AS s, ? AS p) ir_sub)",
+            trailingSql);
+        Assert.Equal(["abc   ", 2m], trailingBindings);
+
+        // NULL text operand stays typed on SQL Server so T-SQL does not infer void or int.
+        var (null2Sql, null2Bindings) = Emit("SUBSTR(NULL, 2)", ReportDialect.SqlServer);
+        Assert.Equal(
+            "(SELECT SUBSTRING(ir_sub.s, ir_sub.p, LEN(ir_sub.s + N'.') - 1) FROM (SELECT CAST(NULL AS NVARCHAR(30)) AS s, ? AS p) ir_sub)",
+            null2Sql);
+        Assert.Equal([2m], null2Bindings);
+        Assert.Equal("SUBSTRING(CAST(NULL AS NVARCHAR(30)), ?, ?)", Emit("SUBSTR(NULL, 2, 3)", ReportDialect.SqlServer).Sql);
+    }
+
+    [Fact]
+    public async Task Deeply_nested_48_level_two_arg_substr_on_sqlserver_is_linear_fast_and_preserves_parameter_order()
+    {
+        // Warm up the parser and emitter before measuring the 48-level nested expression.
+        _ = Emit("SUBSTR(CUSTOMER || '   ', 1)", ReportDialect.SqlServer);
+
+        const int depth = 48;
+        var expr = "CUSTOMER || '   '";
+        for (var level = 1; level <= depth; level++)
+        {
+            expr = $"SUBSTR({expr}, {level})";
+        }
+
+        var sw = Stopwatch.StartNew();
+        var (sql, bindings) = Emit(expr, ReportDialect.SqlServer);
+        sw.Stop();
+
+        Assert.True(sw.ElapsedMilliseconds < 100, $"Expected 48-level SUBSTR emission in <100ms, took {sw.ElapsedMilliseconds}ms.");
+        Assert.True(sql.Length < 8_000, $"Expected linear SQL size (<8,000 chars), got {sql.Length} chars.");
+        Assert.Equal(depth + 1, sql.Count(c => c == '?'));
+        Assert.Contains("LEN(ir_sub.s + N'.') - 1", sql, StringComparison.Ordinal);
+
+        var expectedBindings = new object[depth + 1];
+        expectedBindings[0] = "   ";
+        for (var level = 1; level <= depth; level++)
+        {
+            expectedBindings[level] = (decimal)level;
+        }
+        Assert.Equal(expectedBindings, bindings);
+
+        // Verify full relation lowering + SqlKata SqlServer compilation preserves exact @p0..@p48 binding order.
+        var definition = new ReportDefinition
+        {
+            Name = "orders",
+            Connection = "unused",
+            Dialect = ReportDialect.SqlServer,
+            Sql = "SELECT CUSTOMER FROM ORDERS",
+        };
+        var reportSchema = ReportSchema.Create(
+            definition.Name,
+            [new ColumnModel { Name = "CUSTOMER", Label = "Customer", ClrType = typeof(string) }]);
+        var document = new ReportState
+        {
+            Page = new PageRequest { Index = 1, Size = 0 },
+            ActiveTable = "result",
+            Tables = new Dictionary<string, ReportTable>
+            {
+                ["result"] = new()
+                {
+                    From = "definition",
+                    Composables =
+                    [
+                        new TableComposable
+                        {
+                            Kind = "compute",
+                            Computed = [new ComputedColumn { Id = "ir1", Expr = expr }],
+                        },
+                        new TableComposable { Kind = "select", Columns = ["ir1"] },
+                    ],
+                },
+            },
+        };
+
+        var compileSw = Stopwatch.StartNew();
+        var planner = new ComposableTableCompiler(
+            definition,
+            document,
+            reportSchema,
+            RequestUtcNow,
+            (_, _, _, _, _) => throw new InvalidOperationException("No Pivot expected."));
+        var plan = planner.CompleteForTarget(await planner.Compile("result", TestContext.Current.CancellationToken));
+        var compiled = DialectSupport.GetCompiler(ReportDialect.SqlServer).Compile(plan.ExecutionBundle.MainRows.Query);
+        compileSw.Stop();
+
+        Assert.True(compileSw.ElapsedMilliseconds < 100, $"Expected full SqlServer relation compilation in <100ms, took {compileSw.ElapsedMilliseconds}ms.");
+        Assert.Equal(expectedBindings, compiled.Bindings.Take(depth + 1));
+        for (var i = 0; i <= depth; i++)
+        {
+            Assert.Equal(expectedBindings[i], compiled.NamedBindings[$"@p{i}"]);
+        }
     }
 
     [Fact]

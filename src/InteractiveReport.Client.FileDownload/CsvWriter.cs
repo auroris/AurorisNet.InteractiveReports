@@ -188,19 +188,40 @@ public static class CsvWriter
         => policy == CsvCellPolicy.SafeText
            && fromText
            && field.Length > 0
-           && field[0] is '=' or '+' or '-' or '@' or '\t' or '\r'
+           && field[0] is '=' or '+' or '-' or '@' or '\t' or '\r' or '\n'
             ? "'" + field
             : field;
 
     /// <summary>
-    /// Whether rendered text is a negative number: a minus sign followed by a digit, a currency
-    /// or grouping symbol, a bracket, or a space, never by a letter or another formula prefix.
+    /// Whether rendered text is strictly a formatted negative number: a leading minus sign, at
+    /// least one ASCII digit, and every character after index 0 restricted to ASCII digits,
+    /// decimal/grouping punctuation, spaces, percent, parentheses, or currency symbols.
     /// </summary>
     private static bool RenderedNegativeNumber(string text)
-        => text.Length > 1
-            && text[0] == '-'
-            && text[1] is not ('=' or '+' or '-' or '@')
-            && (char.IsDigit(text[1]) || char.IsSymbol(text[1]) || char.IsPunctuation(text[1]) || text[1] == ' ');
+    {
+        if (text.Length < 2 || text[0] != '-') return false;
+
+        var hasDigit = false;
+        for (var i = 1; i < text.Length; i++)
+        {
+            var c = text[i];
+            if (char.IsAsciiDigit(c))
+            {
+                hasDigit = true;
+                continue;
+            }
+
+            if (c is '.' or ',' or '\'' or '_' or ' ' or '\u00A0' or '\u202F' or '%' or '(' or ')'
+                || char.GetUnicodeCategory(c) == UnicodeCategory.CurrencySymbol)
+            {
+                continue;
+            }
+
+            return false;
+        }
+
+        return hasDigit;
+    }
 }
 
 /// <summary>

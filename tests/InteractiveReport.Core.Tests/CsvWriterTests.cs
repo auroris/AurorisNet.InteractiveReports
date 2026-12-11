@@ -67,7 +67,8 @@ public class CsvWriterTests
             Row("-minus", 3m),
             Row("@at", 4m),
             Row("\ttabbed", 5m),
-            Row("\rreturned", 6m));
+            Row("\rreturned", 6m),
+            Row("\n=1+1", 7m));
 
         Assert.Contains("'=SUM(A1:A9),1", csv);
         Assert.Contains("'+curse,2", csv);
@@ -75,6 +76,7 @@ public class CsvWriterTests
         Assert.Contains("'@at,4", csv);
         Assert.Contains("'\ttabbed,5", csv);
         Assert.Contains("\"'\rreturned\",6", csv);   // CR still forces RFC 4180 quoting
+        Assert.Contains("\"'\n=1+1\",7", csv);        // LF is guarded and RFC 4180 quoted
     }
 
     [Fact]
@@ -153,6 +155,116 @@ public class CsvWriterTests
         Assert.Contains("y,'+1\r\n", csv);
         Assert.Contains("z,\"-$1,234.50\"\r\n", csv);
         Assert.Contains("w,\"(1,234.50)\"\r\n", csv);
+    }
+
+    [Theory]
+    [InlineData("-0+1+1", "'-0+1+1")]
+    [InlineData("-(0)+SUM(A1:A2)", "'-(0)+SUM(A1:A2)")]
+    [InlineData("\n=1+1", "\"'\n=1+1\"")]
+    [InlineData("-0-1", "'-0-1")]
+    [InlineData("-0*2", "'-0*2")]
+    [InlineData("-0/2", "'-0/2")]
+    [InlineData("-1E5", "'-1E5")]
+    [InlineData("-A1", "'-A1")]
+    [InlineData("-0=1", "'-0=1")]
+    [InlineData("-0@A1", "'-0@A1")]
+    [InlineData("-cmd|' /C calc'!A0", "'-cmd|' /C calc'!A0")]
+    [InlineData("-0;1", "'-0;1")]
+    [InlineData("-$", "'-$")]
+    [InlineData("-", "'-")]
+    [InlineData("-()", "'-()")]
+    public void Masked_formula_bypass_payloads_get_the_apostrophe_guard(string maskedText, string expectedField)
+    {
+        var csv = WriteString(Row("row", new CsvFormattedValue(maskedText)));
+
+        Assert.Equal($"Customer Name,Amount\r\nrow,{expectedField}\r\n", csv);
+    }
+
+    [Theory]
+    [InlineData("-$1,234.50", "\"-$1,234.50\"")]
+    [InlineData("-12.5%", "-12.5%")]
+    [InlineData("- 42.00", "- 42.00")]
+    [InlineData("-\u00A042,00 €", "\"-\u00A042,00 €\"")]
+    [InlineData("-\u202F1'234.50", "-\u202F1'234.50")]
+    [InlineData("-(1,234.50)", "\"-(1,234.50)\"")]
+    [InlineData("-£1_000.00", "-£1_000.00")]
+    public void Legitimate_formatted_negative_numbers_remain_unprefixed(string maskedText, string expectedField)
+    {
+        var csv = WriteString(Row("row", new CsvFormattedValue(maskedText)));
+
+        Assert.Equal($"Customer Name,Amount\r\nrow,{expectedField}\r\n", csv);
+    }
+
+    [Fact]
+    public void Report_presentation_masks_neutralize_formula_payloads_and_preserve_negative_numbers()
+    {
+        var columns = new[]
+        {
+            new ColumnInfo("INJECT_ADD", "InjectAdd", "number", false),
+            new ColumnInfo("INJECT_SUM", "InjectSum", "number", false),
+            new ColumnInfo("INJECT_LF", "InjectLf", "number", false),
+            new ColumnInfo("CURRENCY", "Currency", "number", false),
+            new ColumnInfo("PERCENT", "Percent", "number", false),
+            new ColumnInfo("SPACED", "Spaced", "number", false),
+        };
+        var result = new ReportResult
+        {
+            ConfiguredLabels = new Dictionary<string, string>(),
+            AvailableColumns = columns,
+            Columns = columns,
+            Rows =
+            [
+                new Dictionary<string, object?>
+                {
+                    ["INJECT_ADD"] = 0m,
+                    ["INJECT_SUM"] = 0m,
+                    ["INJECT_LF"] = 0m,
+                    ["CURRENCY"] = -1234.5m,
+                    ["PERCENT"] = -0.125m,
+                    ["SPACED"] = -42m,
+                },
+            ],
+            Page = new PageRequest { Index = 1, Size = 0 },
+            TotalRows = 1,
+            Ignored = [],
+            Document = new ReportState
+            {
+                ActiveTable = "source",
+                Tables = new Dictionary<string, ReportTable>
+                {
+                    ["source"] = new()
+                    {
+                        From = "definition",
+                        Schema = columns.ToList(),
+                        Composables =
+                        [
+                            new TableComposable
+                            {
+                                Kind = "formats",
+                                Formats = new Dictionary<string, ColumnFormat>
+                                {
+                                    ["INJECT_ADD"] = new() { Mask = "-0\"+1+1\"" },
+                                    ["INJECT_SUM"] = new() { Mask = "-(0)+\"SUM(A1:A2)\"" },
+                                    ["INJECT_LF"] = new() { Mask = "\"\n=1+1\"0" },
+                                    ["CURRENCY"] = new() { Mask = "$#,##0.00" },
+                                    ["PERCENT"] = new() { Mask = "0.0%" },
+                                    ["SPACED"] = new() { Mask = " 0.00" },
+                                },
+                            },
+                        ],
+                    },
+                },
+            },
+        };
+
+        var table = CsvReportPresentation.Render(result);
+        var bytes = CsvWriter.Write(table.Columns, table.Rows);
+        var csv = Encoding.UTF8.GetString(bytes, 3, bytes.Length - 3);
+
+        Assert.Equal(
+            "InjectAdd,InjectSum,InjectLf,Currency,Percent,Spaced\r\n"
+            + "'-0+1+1,'-(0)+SUM(A1:A2),\"'\n=1+10\",\"-$1,234.50\",-12.5%,- 42.00\r\n",
+            csv);
     }
 
     [Fact]

@@ -1,3 +1,8 @@
+using System.Collections;
+using System.Data;
+using System.Data.Common;
+using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
@@ -27,6 +32,7 @@ public sealed class FeatureWhitelistHttpTests : IAsyncLifetime
     private string _tempRoot = "";
     private WebApplication? _app;
     private HttpClient _client = null!;
+    private CapturingSqlServerState _sqlServerCapture = null!;
 
     public async ValueTask InitializeAsync()
     {
@@ -79,12 +85,18 @@ public sealed class FeatureWhitelistHttpTests : IAsyncLifetime
             // Mixed casing on purpose: tokens are case-insensitive in config.
             ["InteractiveReport:Reports:locked:Features:0"] = "SEARCH",
             ["InteractiveReport:Reports:locked:Features:1"] = "sort",
+            ["InteractiveReport:Reports:sqlserverOpen:Connection"] = "SqlServerFake",
+            ["InteractiveReport:Reports:sqlserverOpen:Dialect"] = "SqlServer",
+            ["InteractiveReport:Reports:sqlserverOpen:Sql"] = "SELECT LABEL FROM IR_FEATURE_TEST",
+            ["InteractiveReport:Reports:sqlserverOpen:Authorization:AllowAnonymous"] = "true",
             ["InteractiveReport:SavedReports:Connection"] = "FeatureData",
         });
 
+        _sqlServerCapture = new CapturingSqlServerState();
         builder.Services
             .AddInteractiveReports(builder.Configuration)
-            .AddConnection("FeatureData", _ => new SqliteConnection(connectionString));
+            .AddConnection("FeatureData", _ => new SqliteConnection(connectionString))
+            .AddConnection("SqlServerFake", _ => new CapturingSqlServerConnection(_sqlServerCapture), ReportDialect.SqlServer);
         builder.Services.AddInteractiveReportFileDownload();
 
         _app = builder.Build();
@@ -379,6 +391,255 @@ public sealed class FeatureWhitelistHttpTests : IAsyncLifetime
         using var response = await _client.PostAsync("/api/reports/locked/query", JsonContent.Create(state), TestContext.Current.CancellationToken);
         var result = await ReadJson(response);
         Assert.Equal(1, result.GetProperty("rows").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task Csv_download_neutralizes_format_mask_and_newline_formula_payloads_while_keeping_formatted_negatives()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var state = new ReportState
+        {
+            ActiveTable = "export",
+            Tables = new()
+            {
+                ["export"] = new()
+                {
+                    From = "definition",
+                    Composables =
+                    [
+                        new TableComposable
+                        {
+                            Kind = "filter",
+                            Filters = [new FilterRule { Expr = "ID = 1" }],
+                        },
+                        new TableComposable
+                        {
+                            Kind = "compute",
+                            Computed =
+                            [
+                                new() { Id = "ir1", Expr = "0" },
+                                new() { Id = "ir2", Expr = "0" },
+                                new() { Id = "ir3", Expr = "0" },
+                                new() { Id = "ir4", Expr = "'\n=1+1'" },
+                                new() { Id = "ir5", Expr = "-1234.5" },
+                                new() { Id = "ir6", Expr = "-0.125" },
+                                new() { Id = "ir7", Expr = "-42" },
+                            ],
+                        },
+                        new TableComposable
+                        {
+                            Kind = "select",
+                            Columns = ["ir1", "ir2", "ir3", "ir4", "ir5", "ir6", "ir7"],
+                        },
+                        new TableComposable
+                        {
+                            Kind = "labels",
+                            Labels = new()
+                            {
+                                ["ir1"] = "MaskAdd",
+                                ["ir2"] = "MaskSum",
+                                ["ir3"] = "MaskLf",
+                                ["ir4"] = "RawLf",
+                                ["ir5"] = "Currency",
+                                ["ir6"] = "Percent",
+                                ["ir7"] = "Spaced",
+                            },
+                        },
+                        new TableComposable
+                        {
+                            Kind = "formats",
+                            Formats = new()
+                            {
+                                ["ir1"] = new() { Mask = "-0\"+1+1\"" },
+                                ["ir2"] = new() { Mask = "-(0)+\"SUM(A1:A2)\"" },
+                                ["ir3"] = new() { Mask = "\"\n=1+1\"0" },
+                                ["ir5"] = new() { Mask = "$#,##0.00" },
+                                ["ir6"] = new() { Mask = "0.0%" },
+                                ["ir7"] = new() { Mask = " 0.00" },
+                            },
+                        },
+                    ],
+                },
+            },
+        };
+
+        using var response = await _client.PostAsJsonAsync("/api/download/open/csv", state, ct);
+        response.EnsureSuccessStatusCode();
+        var bytes = await response.Content.ReadAsByteArrayAsync(ct);
+        var csv = Encoding.UTF8.GetString(bytes, 3, bytes.Length - 3);
+
+        Assert.Equal(
+            "MaskAdd,MaskSum,MaskLf,RawLf,Currency,Percent,Spaced\r\n"
+            + "'-0+1+1,'-(0)+SUM(A1:A2),\"'\n=1+10\",\"'\n=1+1\",\"-$1,234.50\",-12.5%,- 42.00\r\n",
+            csv);
+    }
+
+    [Fact]
+    public async Task Deeply_nested_48_level_two_arg_substr_query_on_sqlserver_completes_quickly_with_ordered_bindings()
+    {
+        var ct = TestContext.Current.CancellationToken;
+
+        // Warm up schema discovery and the query endpoint before timing the 48-level request.
+        using (var warmup = await _client.PostAsJsonAsync("/api/reports/sqlserverOpen/query", new { }, ct))
+        {
+            warmup.EnsureSuccessStatusCode();
+        }
+        _sqlServerCapture.Commands.Clear();
+
+        const int depth = 48;
+        var expr = "LABEL || '   '";
+        for (var level = 1; level <= depth; level++)
+        {
+            expr = $"SUBSTR({expr}, {level})";
+        }
+
+        var state = new ReportState
+        {
+            ActiveTable = "nested",
+            Tables = new()
+            {
+                ["nested"] = new()
+                {
+                    From = "definition",
+                    Composables =
+                    [
+                        new TableComposable
+                        {
+                            Kind = "compute",
+                            Computed = [new() { Id = "ir1", Expr = expr }],
+                        },
+                        new TableComposable { Kind = "select", Columns = ["ir1"] },
+                    ],
+                },
+            },
+        };
+
+        var sw = Stopwatch.StartNew();
+        using var response = await _client.PostAsJsonAsync("/api/reports/sqlserverOpen/query", state, ct);
+        response.EnsureSuccessStatusCode();
+        sw.Stop();
+
+        Assert.True(sw.ElapsedMilliseconds < 250, $"Expected 48-level nested SUBSTR HTTP query in <250ms, took {sw.ElapsedMilliseconds}ms.");
+        var mainCommand = _sqlServerCapture.Commands.First(cmd => !cmd.Sql.StartsWith("SELECT COUNT(*)", StringComparison.OrdinalIgnoreCase));
+        Assert.True(mainCommand.Sql.Length < 10_000, $"Expected linear SQL length (<10,000 chars), got {mainCommand.Sql.Length}.");
+        Assert.Contains("LEN(ir_sub.s + N'.') - 1", mainCommand.Sql, StringComparison.Ordinal);
+        Assert.Equal("   ", mainCommand.Parameters["p0"]);
+        for (var level = 1; level <= depth; level++)
+        {
+            Assert.Equal((decimal)level, mainCommand.Parameters[$"p{level}"]);
+        }
+    }
+
+    private sealed class CapturingSqlServerState
+    {
+        public List<(string Sql, Dictionary<string, object?> Parameters)> Commands { get; } = [];
+    }
+
+    private sealed class CapturingSqlServerConnection(CapturingSqlServerState state) : DbConnection
+    {
+        private ConnectionState _connectionState = ConnectionState.Closed;
+
+        [AllowNull]
+        public override string ConnectionString { get; set; } = "";
+        public override string Database => "FakeSqlServer";
+        public override string DataSource => "FakeSqlServer";
+        public override string ServerVersion => "16.00.1000";
+        public override ConnectionState State => _connectionState;
+        public override void ChangeDatabase(string databaseName) { }
+        public override void Close() => _connectionState = ConnectionState.Closed;
+        public override void Open() => _connectionState = ConnectionState.Open;
+        protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel) => throw new NotSupportedException();
+        protected override DbCommand CreateDbCommand() => new CapturingSqlServerCommand(this, state);
+    }
+
+    private sealed class CapturingSqlServerCommand(DbConnection connection, CapturingSqlServerState state) : DbCommand
+    {
+        private readonly FakeParameterCollection _parameters = new();
+
+        [AllowNull]
+        public override string CommandText { get; set; } = "";
+        public override int CommandTimeout { get; set; } = 30;
+        public override CommandType CommandType { get; set; } = CommandType.Text;
+        public override bool DesignTimeVisible { get; set; }
+        public override UpdateRowSource UpdatedRowSource { get; set; }
+        protected override DbConnection? DbConnection { get; set; } = connection;
+        protected override DbParameterCollection DbParameterCollection => _parameters;
+        protected override DbTransaction? DbTransaction { get; set; }
+        public override void Cancel() { }
+        public override int ExecuteNonQuery() => 0;
+        public override object? ExecuteScalar() => 1L;
+        public override void Prepare() { }
+        protected override DbParameter CreateDbParameter() => new FakeParameter();
+
+        protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior)
+        {
+            if ((behavior & CommandBehavior.SchemaOnly) == 0)
+            {
+                state.Commands.Add((
+                    CommandText,
+                    _parameters.Items.ToDictionary(p => p.ParameterName, p => p.Value, StringComparer.OrdinalIgnoreCase)));
+            }
+
+            var table = new DataTable();
+            if (CommandText.StartsWith("SELECT COUNT(*)", StringComparison.OrdinalIgnoreCase))
+            {
+                table.Columns.Add("count", typeof(long));
+                table.Rows.Add(1L);
+            }
+            else if (CommandText.Contains("[__irc1]", StringComparison.OrdinalIgnoreCase))
+            {
+                table.Columns.Add("__irc1", typeof(string));
+                table.Rows.Add("first   ");
+            }
+            else
+            {
+                table.Columns.Add("LABEL", typeof(string));
+                if ((behavior & CommandBehavior.SchemaOnly) == 0)
+                {
+                    table.Rows.Add("first   ");
+                }
+            }
+            return table.CreateDataReader();
+        }
+    }
+
+    private sealed class FakeParameter : DbParameter
+    {
+        public override DbType DbType { get; set; }
+        public override ParameterDirection Direction { get; set; } = ParameterDirection.Input;
+        public override bool IsNullable { get; set; }
+        [AllowNull]
+        public override string ParameterName { get; set; } = "";
+        public override int Size { get; set; }
+        [AllowNull]
+        public override string SourceColumn { get; set; } = "";
+        public override bool SourceColumnNullMapping { get; set; }
+        public override object? Value { get; set; }
+        public override void ResetDbType() { }
+    }
+
+    private sealed class FakeParameterCollection : DbParameterCollection
+    {
+        public List<FakeParameter> Items { get; } = [];
+        public override int Count => Items.Count;
+        public override object SyncRoot => ((ICollection)Items).SyncRoot;
+        public override int Add(object value) { Items.Add((FakeParameter)value); return Items.Count - 1; }
+        public override void AddRange(Array values) { foreach (FakeParameter item in values) Items.Add(item); }
+        public override void Clear() => Items.Clear();
+        public override bool Contains(object value) => Items.Contains((FakeParameter)value);
+        public override bool Contains(string value) => IndexOf(value) >= 0;
+        public override void CopyTo(Array array, int index) => ((ICollection)Items).CopyTo(array, index);
+        public override IEnumerator GetEnumerator() => Items.GetEnumerator();
+        public override int IndexOf(object value) => Items.IndexOf((FakeParameter)value);
+        public override int IndexOf(string parameterName) => Items.FindIndex(p => string.Equals(p.ParameterName, parameterName, StringComparison.OrdinalIgnoreCase));
+        public override void Insert(int index, object value) => Items.Insert(index, (FakeParameter)value);
+        public override void Remove(object value) => Items.Remove((FakeParameter)value);
+        public override void RemoveAt(int index) => Items.RemoveAt(index);
+        public override void RemoveAt(string parameterName) => Items.RemoveAt(IndexOf(parameterName));
+        protected override DbParameter GetParameter(int index) => Items[index];
+        protected override DbParameter GetParameter(string parameterName) => Items[IndexOf(parameterName)];
+        protected override void SetParameter(int index, DbParameter value) => Items[index] = (FakeParameter)value;
+        protected override void SetParameter(string parameterName, DbParameter value) => Items[IndexOf(parameterName)] = (FakeParameter)value;
     }
 
     private async Task<JsonElement> GetJson(string path)
