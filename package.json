@@ -30,10 +30,10 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.65.2",
-    "chart.js": "^4.6.2",
+    "chart.js": "^4.6.3",
     "esbuild": "^0.28.2",
     "happy-dom": "^21.0.4",
-    "marked": "^18.4.0",
+    "marked": "^18.4.1",
     "preact-host": "npm:preact@10.28.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
