@@ -83,7 +83,7 @@ public static class SchemaDiscovery
                 {
                     Name = name,
                     Label = ColumnModel.Prettify(name),
-                    ClrType = col.DataType ?? typeof(object),
+                    ClrType = ColumnType(col, dialect),
                     // Provider constraint: microsoft.Data.Sqlite reports every source expression as
                     // BLOB / byte[] during a zero-row probe. Only an origin column carries a
                     // meaningful type there; treating the expression as a known BLOB would make
@@ -97,5 +97,21 @@ public static class SchemaDiscovery
 
             return ReportSchema.Create(def.Name, columns);
         }
+    }
+
+    private static Type ColumnType(DbColumn column, ReportDialect dialect)
+    {
+        // Microsoft.Data.Sqlite reads ISO dates as strings. Keep the declared temporal
+        // kind for expression binding, date filters and calendar selection.
+        if (dialect == ReportDialect.Sqlite && column.DataType == typeof(string))
+        {
+            switch (column.DataTypeName?.ToUpperInvariant())
+            {
+                case "DATE": return typeof(DateOnly);
+                case "DATETIME":
+                case "TIMESTAMP": return typeof(DateTime);
+            }
+        }
+        return column.DataType ?? typeof(object);
     }
 }

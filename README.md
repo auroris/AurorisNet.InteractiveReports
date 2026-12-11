@@ -12,7 +12,7 @@ Oracle APEX-style interactive reports for ASP.NET Core (.NET 8+). Configure a `S
 
 ![Interactive report toolbar, settings chips, control break, highlight, computed column, and pager](docs/images/hero.png)
 
-Try the [live demo](https://interactive-report.pages.dev/) (runs in-browser against SQLite WASM). Supports SQL Server, PostgreSQL, Oracle (11g+), and SQLite with one typed expression language and parameterized SQL. The browser UI (`<interactive-report>` web component, viewer page, admin page, EN/FR-CA text, built-in help) is embedded in the NuGet package—no front-end build needed.
+Try the [live demo](https://interactive-report.pages.dev/) (runs InteractiveReport.Core and SQLite in WebAssembly). Supports SQL Server, PostgreSQL, Oracle (11g+), and SQLite with one typed expression language and parameterized SQL. The browser UI (`<interactive-report>` web component, viewer page, admin page, EN/FR-CA text, built-in help) is embedded in the NuGet package—no front-end build needed.
 
 ## Install
 

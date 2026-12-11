@@ -24,7 +24,7 @@ env:
 jobs:
   # The same pipeline as the Release workflow (scripts/release.ps1 wraps scripts/pack.ps1), on the same operating
   # system, without a version: build the browser bundles and packaged help, run the client unit tests and the Core and
-  # ASP.NET Core test projects, pack the five packages, then run the browser-server and documentation tests. The
+  # ASP.NET Core test projects, pack the five packages, then run the static demo and documentation tests. The
   # live-database suite needs the IR_TEST_* connection strings and skips itself here.
   test:
     name: Build, test and pack
@@ -56,8 +56,12 @@ jobs:
       - name: Build, test and pack
         run: ./scripts/pack.ps1 -SkipInstall
 
-      - name: Browser-server tests
-        run: npm run test:server
+      - name: Install WebAssembly build tools for the static demo
+        working-directory: samples/BrowserDemo
+        run: dotnet workload restore
+
+      - name: Test the published static demo in Chromium
+        run: npm run test:demo
 
       - name: Check the documentation
         run: npm run test:docs
@@ -78,4 +82,4 @@ jobs:
       - uses: auroris/AurorisNet.Build/actions/dependabot-release@main
         with:
           npm-ships: 'true'
-          npm-development-only: '@playwright/test,playwright,happy-dom,sql.js'
+          npm-development-only: '@playwright/test,playwright,happy-dom'

@@ -66,7 +66,7 @@ InteractiveReport.AspNetCore
 | `src/InteractiveReport.Client.GraphQL` | `AurorisNet.InteractiveReports.Client.GraphQL` | The query-only GraphQL endpoint. |
 | `src/InteractiveReport.Client.FileDownload` | `AurorisNet.InteractiveReports.Client.FileDownload` | The download route and the CSV and HTML renderers. |
 | `src/client` | | Source of the report and administration elements. `npm run build:client` bundles it into `Client.Json`. |
-| `src/browser-server` | | A JavaScript implementation of the server over SQLite WebAssembly, used only by the live demo. |
+| `samples/BrowserDemo` | | InteractiveReport.Core and native SQLite running in WebAssembly for the static demo. The browser transport and page live in `src/demo`. |
 | `src/demo` | | The live demo's page and sample data. |
 | `samples/Workbench` | | Development host with every package over a seeded SQLite database. |
 

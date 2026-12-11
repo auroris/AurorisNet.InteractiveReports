@@ -50,11 +50,9 @@ The guide must therefore stand alone: its links to headings work in the help win
 
 ## Live demo
 
-`npm run build:demo` builds the standalone demo into `demo/`: the browser bundle, the help page, and `src/browser-server`, a JavaScript implementation of the server routes over SQLite WebAssembly. `npm run start:demo` serves the folder locally. The demo is published at <https://interactive-report.pages.dev/>.
+The static demo uses the same InteractiveReport.Core engine, native SQLite driver and CSV/HTML renderers as the .NET server. The browser keeps the sample orders and saved views in memory for the life of the page.
 
-`src/browser-server` exists for the demo only. The .NET server defines the behavior.
-
-The demo reads declared SQLite column types even when the report returns no rows. For computed expressions without a declared type, or connections that prohibit temporary views, it infers types from sample values and then from column names. The viewer preserves decimal parameter digits in query and download requests. After decimal conversion, whole values in the signed 64-bit range bind as SQLite integers and fractional values use SQLite floating point.
+Install the .NET 10 SDK and run `dotnet workload restore` from `samples/BrowserDemo` to install its WebAssembly tools. From the repository root, run `npm ci` and `npm run build:demo`. Serve the generated `demo/` directory with `npm run start:demo` or deploy its contents to a static host. Serve `.wasm` files with the `application/wasm` content type. The hosted demo is at <https://interactive-report.pages.dev/>.
 
 ## Package READMEs
 
@@ -100,14 +98,13 @@ The [release guide](https://github.com/auroris/AurorisNet.Build/blob/main/docs/r
 | NuGet | `dependencies` | Everything else, such as SqlKata. |
 | npm | `client` | Packages bundled into the browser UI or used to build the help page: esbuild, chart.js, big.js, intl-messageformat, marked, sharp. |
 | npm | `test-tooling` | Playwright and happy-dom. |
-| npm | `demo` | sql.js. |
 
-**CI** ([`ci.yml`](../.github/workflows/ci.yml)) runs on each pull request, on Windows: `scripts/pack.ps1`, then the browser-server tests and the documentation tests. The live-database tests skip there, because no `IR_TEST_*` variable is set.
+**CI** ([`ci.yml`](../.github/workflows/ci.yml)) runs on each pull request, on Windows: `scripts/pack.ps1`, then the published WebAssembly demo tests and the documentation tests. The live-database tests skip there, because no `IR_TEST_*` variable is set.
 
 **What starts a release.** After CI passes on a Dependabot pull request, the workflow merges it. Each week [`weekly-release.yml`](../.github/workflows/weekly-release.yml) starts `release.yml` once when an update merged since the last release ships:
 
 - a NuGet package that a project under `src/` references. The project files are read at merge time, so a new reference needs no workflow change;
-- any npm package except `@playwright/test`, `playwright`, `happy-dom` and `sql.js`, because the browser bundle and help page are built from npm packages and embedded in `AurorisNet.InteractiveReports`.
+- any npm package except `@playwright/test`, `playwright` and `happy-dom`, because the browser bundle and help page are built from npm packages and embedded in `AurorisNet.InteractiveReports`.
 
 Updates of test packages, sample-only packages and workflow actions merge without a release.
 

@@ -1,19 +1,15 @@
-// In-browser Interactive Reports server engine.
-// Coordinates report definitions, schema discovery, relational compilation,
-// query execution, ephemeral saved-report storage, and Web API / Fetch request handling.
+import { parseReportJson, stringifyReportJson } from "../shared/report-json.js";
+import { DefaultReportRequiredError, EphemeralSavedReportStore, SavedReportTitleConflictError } from "./saved-reports.js";
+export { installFetchInterceptor } from "./fetch-interceptor.js";
 
-import { cloneReportJson, parseReportJson, stringifyReportJson } from "../shared/report-json.js";
-import { ComposableCompiler, DocumentValidationError, resolveReportState } from "./compiler.js";
-import { discoverSchema, maxChartSeries, reportFeatures, visualizationPreviewMode } from "./schema.js";
-import { boundBaseSql, parameterSchema, resolveParameters, validateParameterDefinition } from "./parameters.js";
-import { executeReport, executeLov, exportCsv } from "./executor.js";
-import { renderCsvTable } from "./presentation.js";
-import { renderHtmlReport, HtmlExportLimitError } from "./html.js";
-import {
-    DefaultReportRequiredError,
-    EphemeralSavedReportStore,
-    SavedReportTitleConflictError,
-} from "./saved-reports.js";
+export async function createDemoHost(sampleOrders) {
+    const { dotnet } = await import("./_framework/dotnet.js");
+    const runtime = await dotnet.create();
+    const assembly = await runtime.getAssemblyExports(runtime.getConfig().mainAssemblyName);
+    const host = assembly.InteractiveReport.BrowserDemo.DemoHost;
+    host.Initialize(JSON.stringify(sampleOrders));
+    return host;
+}
 
 function jsonResponse(data, status = 200) {
     return new Response(stringifyReportJson(data), {
@@ -38,7 +34,7 @@ function errorResponse(status, code, title, description, details = null, validat
 
 /** Enforces the two definition features that gate HTTP operations before reading the request. */
 function disabledFeature(definition, feature) {
-    if (reportFeatures(definition).includes(feature)) return null;
+    if (!definition.features || definition.features.includes(feature)) return null;
     return errorResponse(403, "IR-1100", "Feature disabled", "This feature is not enabled for the report.", `'${feature}' is not enabled for this report`);
 }
 
@@ -69,114 +65,23 @@ function htmlResponse(name, content) {
 }
 
 export class InteractiveReportServer {
-    /**
-     * @param {import("./db.js").SqliteDatabase} db
-     * @param {object} [options={}]
-     * @param {string} [options.apiPrefix="/api/reports"]
-     * @param {string} [options.downloadPrefix] - Defaults beside an apiPrefix ending in /reports.
-     */
-    constructor(db, options = {}) {
-        this.db = db;
-        this.apiPrefix = (options.apiPrefix || "/api/reports").replace(/\/+$/, "");
-        this.downloadPrefix = (options.downloadPrefix
-            || (/\/reports$/i.test(this.apiPrefix)
-                ? this.apiPrefix.replace(/reports$/i, "download")
-                : "/api/download"))
-            .replace(/\/+$/, "");
-        /** @type {Map<string, object>} */
+    constructor(host) {
+        this.host = host;
+        this.apiPrefix = "/api/reports";
+        this.downloadPrefix = "/api/download";
         this.definitions = new Map();
-        /** @type {Map<string, object>} */
-        this.schemaCache = new Map();
-        this.savedReports = new EphemeralSavedReportStore(this.definitions);
+        this.savedReports = new EphemeralSavedReportStore();
     }
 
-    /**
-     * Registers an in-browser report definition.
-     *
-     * @param {object} def
-     * @param {string} def.name - Unique report identifier (e.g. "orders")
-     * @param {string} def.sql - SQLite base query (e.g. "SELECT * FROM ORDERS")
-     * @param {string} [def.title] - Human-readable report title
-     * @param {Record<string, string>} [def.columnLabels] - Friendly display names for columns
-     * @param {Array<string>} [def.features] - Feature whitelist
-     * @param {object} [def.defaultState] - Optional initial default report state document
-     * @param {object} [def.editLink] - Optional edit link template ({ urlTemplate, label, target, mode })
-     * @param {object} [def.createLink] - Optional toolbar create button ({ url, label, target, mode })
-     * @param {object} [def.columns] - Optional column overrides
-     */
-    registerReport(def) {
-        if (!def || !def.name) {
-            throw new Error("Report definition requires a 'name' property.");
-        }
-        visualizationPreviewMode(def);
-        maxChartSeries(def);
-        validateParameterDefinition(def);
-        def = { ...def };
-        if (def.parameters) def.parameters = cloneReportJson(def.parameters);
-        if (def.defaultState) {
-            def.defaultState = cloneReportJson(def.defaultState);
-            delete def.defaultState.asOf;
-        }
-        const key = def.name.toLowerCase();
-        this.definitions.set(key, def);
-        this.schemaCache.delete(key);
+    registerReport(definition) {
+        this.host.Register(stringifyReportJson(definition));
+        this.definitions.set(definition.name.toLowerCase(), definition);
     }
 
-    /**
-     * Retrieves the discovered schema for a registered report.
-     *
-     * @param {string} reportName
-     * @returns {object} Discovered InteractiveReportSchema
-     */
-    getSchema(reportName, now = new Date()) {
-        const key = String(reportName || "").toLowerCase();
-        const def = this.definitions.get(key);
-        if (!def) {
-            throw new Error(`Report '${reportName}' was not found.`);
-        }
-
-        if (this.schemaCache.has(key)) {
-            return { ...this.schemaCache.get(key), ...parameterSchema(def, now) };
-        }
-
-        const schema = discoverSchema(this.db, def, now);
-        this.schemaCache.set(key, schema);
-        return schema;
-    }
-
-    /**
-     * Executes a report query with the provided state document.
-     *
-     * @param {string} reportName
-     * @param {object} reportState
-     * @returns {Promise<object>} ReportResult
-     */
-    async query(reportName, reportState = {}) {
-        return this.#query(reportName, reportState, false);
-    }
-
-    /** Binds the saved view and refreshes table schemas without running the row query. */
-    async #prepareSavedState(definition, state, now) {
-        const document = resolveReportState(definition.defaultState, state, definition.defaultPageSize);
-        delete document.range;
-        const schema = this.getSchema(definition.name, now);
-        const base = boundBaseSql(definition.sql, resolveParameters(document, schema, false, now), schema.columns.map(column => column.name));
-        const compiler = new ComposableCompiler(this.db, definition, schema, base);
-        await compiler.compileDocument(document);
-        return document;
-    }
-
-    /** Shares definition lookup and execution between ordinary queries and file downloads. */
-    async #query(reportName, reportState, forDownload) {
-        const key = String(reportName || "").toLowerCase();
-        const def = this.definitions.get(key);
-        if (!def) {
-            throw new Error(`Report '${reportName}' was not found.`);
-        }
-
-        const now = new Date();
-        const schema = this.getSchema(reportName, now);
-        return await executeReport(this.db, def, reportState, schema, forDownload, now);
+    async execute(name, operation, body = {}) {
+        const response = parseReportJson(await this.host.Execute(name, operation, stringifyReportJson(body)));
+        if (response.error) throw Object.assign(new Error(response.error.details), response.error);
+        return response.value;
     }
 
     /**
@@ -205,7 +110,7 @@ export class InteractiveReportServer {
             try {
                 return {
                     summary: candidate.summary,
-                    result: await this.query(reportName, initial(candidate.state)),
+                    result: await this.execute(reportName, "query", initial(candidate.state)),
                 };
             } catch (err) {
                 if (err.name === "AbortError") throw err;
@@ -213,68 +118,8 @@ export class InteractiveReportServer {
         }
         return {
             summary: null,
-            result: await this.query(reportName, initial(this.getSchema(reportName).defaultState)),
+            result: await this.execute(reportName, "query", initial((await this.execute(reportName, "schema")).defaultState)),
         };
-    }
-
-    /**
-     * Queries List of Values (LOV) distinct choices for one column of the submitted document's
-     * active table, following the production `POST /{name}/lov` contract.
-     *
-     * @param {string} reportName
-     * @param {object} lovRequest - { document, table, column, search }
-     * @returns {Promise<{table: string, column: string, type: string, items: Array<unknown>, truncated: boolean}>} ReportLovResult
-     */
-    async lov(reportName, lovRequest) {
-        const key = String(reportName || "").toLowerCase();
-        const def = this.definitions.get(key);
-        if (!def) {
-            throw new Error(`Report '${reportName}' was not found.`);
-        }
-
-        const now = new Date();
-        const schema = this.getSchema(reportName, now);
-        return await executeLov(this.db, def, lovRequest, schema, now);
-    }
-
-    /**
-     * Exports all rows matching the report state as CSV.
-     *
-     * @param {string} reportName
-     * @param {object} reportState
-     * @returns {Promise<string>} CSV string with UTF-8 BOM
-     */
-    async export(reportName, reportState = {}) {
-        return (await this.createCsvExport(reportName, reportState)).content;
-    }
-
-    /**
-     * Creates CSV content and the truncation metadata expected by the file-download client.
-     *
-     * @param {string} reportName
-     * @param {object} reportState
-     * @returns {Promise<{content: string, truncated: boolean}>}
-     */
-    async createCsvExport(reportName, reportState = {}) {
-        const unpagedState = {
-            ...reportState,
-            page: { index: 1, size: 0 },
-        };
-        const result = await this.#query(reportName, unpagedState, true);
-        // Labels, masks, link text, and image URLs follow the same rules as the .NET file client.
-        const table = renderCsvTable(result);
-        return {
-            content: exportCsv(table.rows, table.columns),
-            truncated: result.rows.length < result.totalRows,
-        };
-    }
-
-    /** Creates the same complete, script-free HTML representation as the .NET file client. */
-    async createHtmlExport(reportName, reportState = {}) {
-        const result = await this.#query(reportName, { ...reportState, page: { index: 1, size: 0 } }, true);
-        if (result.rows.length < result.totalRows)
-            throw new HtmlExportLimitError("This report exceeds the export row limit. Narrow the filters and try again.");
-        return renderHtmlReport(this.getSchema(reportName).title, result);
     }
 
     /**
@@ -345,8 +190,8 @@ export class InteractiveReportServer {
                 const disabled = disabledFeature(this.definitions.get(name.toLowerCase()), "download");
                 if (disabled) return disabled;
                 const state = await readBody();
-                if (format === "html") return htmlResponse(name, await this.createHtmlExport(name, state));
-                const exported = await this.createCsvExport(name, state);
+                if (format === "html") return htmlResponse(name, await this.execute(name, "html", state));
+                const exported = await this.execute(name, "csv", state);
                 return csvResponse(name, exported.content, exported.truncated);
             }
 
@@ -380,7 +225,7 @@ export class InteractiveReportServer {
             const schemaMatch = /^\/([^/?#]+)\/schema\/?$/.exec(pathname);
             if (schemaMatch && method === "GET") {
                 const name = decodeURIComponent(schemaMatch[1]);
-                const schema = this.getSchema(name);
+                const schema = await this.execute(name, "schema");
                 return jsonResponse(schema);
             }
 
@@ -389,7 +234,7 @@ export class InteractiveReportServer {
             if (queryMatch && method === "POST") {
                 const name = decodeURIComponent(queryMatch[1]);
                 const state = await readBody();
-                const result = await this.query(name, state);
+                const result = await this.execute(name, "query", state);
                 return jsonResponse(result);
             }
 
@@ -398,7 +243,7 @@ export class InteractiveReportServer {
             if (lovMatch && method === "POST") {
                 const name = decodeURIComponent(lovMatch[1]);
                 const req = await readBody();
-                const result = await this.lov(name, req);
+                const result = await this.execute(name, "lov", req);
                 return jsonResponse(result);
             }
 
@@ -409,7 +254,7 @@ export class InteractiveReportServer {
                 const disabled = disabledFeature(this.definitions.get(name.toLowerCase()), "download");
                 if (disabled) return disabled;
                 const state = method === "POST" ? await readBody() : {};
-                const exported = await this.createCsvExport(name, state);
+                const exported = await this.execute(name, "csv", state);
                 return csvResponse(name, exported.content, exported.truncated);
             }
 
@@ -425,7 +270,7 @@ export class InteractiveReportServer {
                 if (disabled) return disabled;
                 const req = await readBody();
                 const now = new Date();
-                const state = await this.#prepareSavedState(definition, req.state, now);
+                const state = await this.execute(definition.name, "prepare", req.state);
                 const summary = this.savedReports.save(definition.name, { ...req, state }, now);
                 return jsonResponse(summary, 201);
             }
@@ -455,7 +300,7 @@ export class InteractiveReportServer {
                 const now = new Date();
                 const record = this.savedReports.reports.get(id);
                 const update = record && req.state != null
-                    ? { ...req, state: await this.#prepareSavedState(this.definitions.get(record.reportName.toLowerCase()), req.state, now) }
+                    ? { ...req, state: await this.execute(record.reportName, "prepare", req.state) }
                     : req;
                 const updated = this.savedReports.update(id, update, now);
                 if (!updated) {
@@ -490,9 +335,9 @@ export class InteractiveReportServer {
         } catch (err) {
             // Error documents carry the protocol's codes and a sanitized description, as the C#
             // server's do; a stack trace belongs in the console, not in the report banner.
-            if (err instanceof DocumentValidationError)
+            if (err.code === "IR-1201")
                 return errorResponse(400, "IR-1201", "Report state failed validation", "One or more report settings are invalid.", err.message, err.validation);
-            if (err instanceof HtmlExportLimitError)
+            if (err.code === "IR-1102")
                 return errorResponse(422, "IR-1102", "Export limit exceeded", "Narrow the report filters and try again.", err.message);
             if (err instanceof SavedReportTitleConflictError)
                 return errorResponse(409, "IR-1309", "Saved report title conflict", err.message);

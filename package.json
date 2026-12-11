@@ -17,10 +17,10 @@
     "start": "dotnet run --project samples/Workbench --no-build --launch-profile http",
     "start:demo": "npx serve demo",
     "start:dev": "npm run build:watch",
-    "test": "npm run test:unit && npm run test:server && npm run test:docs",
+    "test": "npm run test:unit && npm run test:demo && npm run test:docs",
     "test:unit": "npm run build:client && npm run test:unit:run",
     "test:unit:run": "node --test tests/ui/*.test.js",
-    "test:server": "node --test tests/browser-server/*.test.js",
+    "test:demo": "npm run build:demo && node --test tests/demo/*.test.js",
     "test:docs": "node --test tests/docs/*.test.js",
     "test:e2e": "npm run build:client && npm run test:e2e:run",
     "test:e2e:run": "playwright test",
@@ -43,7 +43,6 @@
   "dependencies": {
     "big.js": "7.0.1",
     "intl-messageformat": "12.2.1",
-    "preact": "^10.29.8",
-    "sql.js": "^1.17.0"
+    "preact": "^10.29.8"
   }
 }

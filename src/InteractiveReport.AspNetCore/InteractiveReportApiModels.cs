@@ -155,59 +155,6 @@ internal static class InteractiveReportErrorCatalog
     };
 }
 
-/// <summary>Describes one report's discoverable schema, defaults, presentation, limits, and client capabilities.</summary>
-public sealed record InteractiveReportSchema(
-    string Name,
-    IReadOnlyList<ReportParameterInfo> Parameters,
-    string TimeZone,
-    string Today,
-    string Title,
-    IReadOnlyList<ColumnInfo> Columns,
-    InteractiveReportEditLink? EditLink,
-    InteractiveReportCreateLink? CreateLink,
-    IReadOnlyDictionary<string, InteractiveReportColumnOptions>? ColumnOverrides,
-    ReportState DefaultState,
-    InteractiveReportCapabilities Capabilities,
-    IReadOnlyList<string> Features,
-    string VisualizationPreview,
-    InteractiveReportLimits Limits,
-    InteractiveReportAuthorizationHint Authorization);
-
-/// <summary>Describes an application-owned edit link resolved against the report schema.</summary>
-/// <remarks><paramref name="Mode"/> is <c>navigate</c> or <c>event</c>.</remarks>
-public sealed record InteractiveReportEditLink(string UrlTemplate, string Label, string Target, string Mode);
-
-/// <summary>Describes an application-owned create button. <paramref name="Url"/> is null only in event mode.</summary>
-/// <remarks><paramref name="Mode"/> is <c>navigate</c> or <c>event</c>.</remarks>
-public sealed record InteractiveReportCreateLink(string? Url, string Label, string Target, string Mode);
-
-/// <summary>Describes presentation behavior applied to one report column.</summary>
-public sealed record InteractiveReportColumnOptions(
-    bool? HideLabel,
-    bool? Sortable,
-    bool? Filterable,
-    string? HelpText);
-
-/// <summary>Lists expression, aggregate, and chart functions supported by this server.</summary>
-public sealed record InteractiveReportCapabilities(
-    IReadOnlyList<string> ExpressionFunctions,
-    IReadOnlyDictionary<string, IReadOnlyList<string>> AggregateFunctions,
-    IReadOnlyDictionary<string, IReadOnlyList<string>> ChartAggregateFunctions);
-
-/// <summary>Reports server-side paging, row, and chart limits for one definition.</summary>
-public sealed record InteractiveReportLimits(
-    int DefaultPageSize,
-    int MaxPageSize,
-    int MaxRows,
-    int MaxChartPoints,
-    int MaxChartSeries,
-    int MaxCalendarEvents);
-
-/// <summary>
-/// A presentation hint for administration controls. It is not an authorization grant;
-/// each administration request is independently authorized.
-/// </summary>
-public sealed record InteractiveReportAuthorizationHint(bool MayRequestAdministration);
 
 /// <summary>Reports the current caller identity and administrator bootstrap diagnostics.</summary>
 /// <param name="Authenticated">Whether the caller is authenticated.</param>

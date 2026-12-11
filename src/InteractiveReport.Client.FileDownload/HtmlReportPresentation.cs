@@ -10,7 +10,6 @@ public static class HtmlReportPresentation
 {
     public const int MaximumCharacters = 4 * 1024 * 1024;
 
-    // Keep the embedded styles in sync with src/browser-server/html.js.
     private const string Styles = """
         :root { color-scheme: light; }
         * { box-sizing: border-box; }

@@ -5,8 +5,6 @@
 // cannot be unset. Everything a visitor saves belongs to the single demo user.
 
 import { cloneReportJson } from "../shared/report-json.js";
-import { validateChartDeclarations } from "./compiler.js";
-import { parameterSchema, resolveParameters } from "./parameters.js";
 
 export const DEMO_USER = "demo-user";
 
@@ -34,17 +32,6 @@ function storedState(value) {
     return state;
 }
 
-/** Rejects malformed chart declarations before modifying any saved report. */
-function stateToSave(value, definition, now) {
-    validateChartDeclarations(value?.tables);
-    const doc = { ...value };
-    if (definition) {
-        doc.parameters ??= definition.defaultState?.parameters;
-        resolveParameters(doc, parameterSchema(definition, now), false, now);
-    }
-    return storedState(doc);
-}
-
 const sameName = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
 
 /** Projects a stored record to the summary shape the C# server returns. */
@@ -63,38 +50,12 @@ function summaryOf(report) {
 }
 
 export class EphemeralSavedReportStore {
-    constructor(definitions = new Map()) {
-        this.definitions = definitions;
+    constructor() {
         this.nextId = 1;
         /** @type {Map<number, object>} */
         this.reports = new Map();
         /** @type {Map<string, number>} */
         this.defaultReportIds = new Map();
-    }
-
-    /**
-     * Explicitly seeds a persisted default for a demo or administration setup.
-     *
-     * @param {string} reportName
-     * @param {object} [defaultState={}]
-     */
-    ensureDefault(reportName, defaultState = {}, now = new Date()) {
-        const key = String(reportName || "").toLowerCase();
-        if (this.defaultReportIds.has(key)) return;
-
-        const state = stateToSave(defaultState, this.definitions.get(key), now);
-        const id = this.nextId++;
-        this.defaultReportIds.set(key, id);
-        this.reports.set(id, {
-            id,
-            reportName,
-            title: "Default",
-            isDefault: true,
-            isGlobal: true,
-            owner: null,
-            modifiedUtc: now.toISOString(),
-            state,
-        });
     }
 
     /**
@@ -130,7 +91,7 @@ export class EphemeralSavedReportStore {
         const id = this.nextId;
         const cleanTitle = String(title ?? "").trim() || `Report ${id}`;
         this.assertTitleAvailable(reportName, cleanTitle, Boolean(isGlobal), null);
-        const document = stateToSave(state, this.definitions.get(reportName.toLowerCase()), now);
+        const document = storedState(state);
         this.nextId++;
         const record = {
             id,
@@ -188,7 +149,7 @@ export class EphemeralSavedReportStore {
         if (next.isDefault) next.isGlobal = true;
         this.assertTitleAvailable(report.reportName, next.title, next.isGlobal, report.id);
 
-        const nextState = state == null ? null : stateToSave(state, this.definitions.get(report.reportName.toLowerCase()), now);
+        const nextState = state == null ? null : storedState(state);
         const modifiedUtc = now.toISOString();
         if (next.isDefault && !report.isDefault) {
             const key = report.reportName.toLowerCase();

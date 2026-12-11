@@ -289,15 +289,13 @@
         }
     </style>
 
-    <!-- Load local SQLite WASM -->
-    <script src="./sql-wasm.js"></script>
 </head>
 <body>
     <header>
         <div class="title-group">
             <h1>
                 Interactive Reports
-                <span class="badge">SQLite WASM (In-Browser)</span>
+                <span class="badge">InteractiveReport.Core + SQLite (WebAssembly)</span>
             </h1>
         </div>
         <div class="controls">
@@ -329,7 +327,7 @@
 
     <main>
         <div id="loading" class="loading-banner">
-            Initializing SQLite WebAssembly database and seeding 500 sample orders…
+            Loading InteractiveReport.Core and seeding 500 orders in SQLite…
         </div>
 
         <p id="status" class="status" role="status" aria-live="polite"></p>
@@ -387,8 +385,8 @@
     </dialog>
 
     <script type="module">
-        import { createSqliteDb, InteractiveReportServer, installFetchInterceptor } from "./browser-server.js";
-        import { seedSampleOrders } from "./sample-data.js";
+        import { createDemoHost, InteractiveReportServer, installFetchInterceptor } from "./demo-host.js";
+        import { sampleOrders } from "./sample-data.js";
 
         async function initDemo() {
             const loadingEl = document.getElementById("loading");
@@ -396,16 +394,8 @@
             const selectEl = document.getElementById("report-select");
 
             try {
-                // 1. Initialize in-memory SQLite database
-                const db = await createSqliteDb({
-                    locateFile: file => new URL(file, import.meta.url).href
-                });
-
-                // 2. Seed 500 deterministic orders
-                seedSampleOrders(db);
-
-                // 3. Create browser server & register report definitions
-                const server = new InteractiveReportServer(db, { apiPrefix: "/api/reports" });
+                const host = await createDemoHost(sampleOrders());
+                const server = new InteractiveReportServer(host);
 
                 // Report 1: Orders (full default report)
                 server.registerReport({
@@ -491,13 +481,13 @@
                     },
                 });
 
-                // 4. Install fetch interceptor
+                // Install fetch interceptor
                 installFetchInterceptor(server, { apiPrefix: "/api/reports" });
 
-                // 5. Load the custom element bundle
+                // Load the custom element bundle
                 await import("./ir.js");
 
-                // 6. Theme management (default based on browser preference)
+                // Theme management (default based on browser preference)
                 const mediaQuery = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)");
                 let currentTheme = mediaQuery?.matches ? "dark" : "light";
                 let userExplicitTheme = false;
@@ -531,7 +521,7 @@
                     });
                 }
 
-                // 7. Mount report element
+                // Mount report element
                 function renderReport(name) {
                     containerEl.innerHTML = "";
                     const ir = document.createElement("interactive-report");
@@ -547,7 +537,7 @@
 
                 renderReport("orders");
 
-                // 8. Host-owned order editor. ir-edit / ir-create are composed events that bubble
+                // Host-owned order editor. ir-edit / ir-create are composed events that bubble
                 // out of the element's shadow root, so listening on the container survives
                 // every re-mount above. Writes go straight to the in-browser database, then the
                 // current report document is re-submitted so the grid reflects them without
@@ -595,14 +585,12 @@
                 });
                 containerEl.addEventListener("ir-edit", event => {
                     event.preventDefault();
-                    const { rows } = db.query(
-                        "SELECT ORDER_ID, CUSTOMER, REGION, STATUS, AMOUNT, ORDER_DATE, NOTES FROM ORDERS WHERE ORDER_ID = ?",
-                        [event.detail.row.ORDER_ID]);
-                    if (rows.length === 0) {
+                    const order = JSON.parse(host.FindOrder(Number(event.detail.row.ORDER_ID)));
+                    if (!order) {
                         statusEl.textContent = `Order #${event.detail.row.ORDER_ID} no longer exists.`;
                         return;
                     }
-                    openPanel(rows[0]);
+                    openPanel(order);
                 });
 
                 form.addEventListener("submit", event => {
@@ -617,33 +605,23 @@
                     if (!/^\d{4}-\d{2}-\d{2}$/.test(orderDate)) errors.orderDate = "Order date is required.";
                     if (Object.keys(errors).length > 0) { showErrors(errors); return; }
 
-                    const values = [
+                    const order = {
                         customer,
-                        form.elements.region.value,
-                        form.elements.status.value,
-                        Math.round(amount * 100) / 100,
+                        region: form.elements.region.value,
+                        status: form.elements.status.value,
+                        amount: Math.round(amount * 100) / 100,
                         orderDate,
-                        form.elements.notes.value.trim() || null,
-                    ];
-                    let message;
-                    if (editingId === null) {
-                        db.run(
-                            "INSERT INTO ORDERS (CUSTOMER, REGION, STATUS, AMOUNT, ORDER_DATE, NOTES) VALUES (?, ?, ?, ?, ?, ?)",
-                            values);
-                        message = `Order #${db.queryScalar("SELECT last_insert_rowid()")} created.`;
-                    } else {
-                        db.run(
-                            "UPDATE ORDERS SET CUSTOMER = ?, REGION = ?, STATUS = ?, AMOUNT = ?, ORDER_DATE = ?, NOTES = ? WHERE ORDER_ID = ?",
-                            [...values, editingId]);
-                        message = `Order #${editingId} updated.`;
-                    }
+                        notes: form.elements.notes.value.trim() || null,
+                    };
+                    const id = host.SaveOrder(JSON.stringify(order), Number(editingId ?? 0));
+                    const message = `Order #${id} ${editingId === null ? "created" : "updated"}.`;
                     panel.close();
                     refreshReport(message);
                 });
 
                 deleteBtn.addEventListener("click", () => {
                     if (!confirm(`Delete order #${editingId}?`)) return;
-                    db.run("DELETE FROM ORDERS WHERE ORDER_ID = ?", [editingId]);
+                    host.DeleteOrder(Number(editingId));
                     const id = editingId;
                     panel.close();
                     refreshReport(`Order #${id} deleted.`);
@@ -655,7 +633,7 @@
                 containerEl.style.display = "block";
 
             } catch (err) {
-                loadingEl.innerHTML = `<strong style="color: #dc2626;">Initialization error:</strong> ${err.message}`;
+                loadingEl.textContent = `Initialization error: ${err.message}`;
                 console.error(err);
             }
         }

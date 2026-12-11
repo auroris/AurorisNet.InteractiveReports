@@ -1,4 +1,4 @@
-// Deterministic sample data generator matching samples/Workbench/SampleData.cs.
+// Deterministic sample orders for the static demo.
 
 const Customers = [
     "Acme Corp", "Globex", "Initech", "Umbrella Group", "Stark Industries", "Wayne Enterprises",
@@ -9,7 +9,7 @@ const Regions = ["NORTH", "SOUTH", "EAST", "WEST"];
 const Statuses = ["NEW", "PENDING", "SHIPPED", "CANCELLED"];
 
 /**
- * Simple pseudo-random number generator with fixed seed (matches Random(42) in C#).
+ * Pseudo-random number generator with a fixed seed.
  */
 class LcgRandom {
     constructor(seed = 42) {
@@ -27,27 +27,8 @@ class LcgRandom {
     }
 }
 
-/**
- * Creates the ORDERS table and seeds 500 deterministic orders into the SQLite database.
- *
- * @param {object} db
- */
-export function seedSampleOrders(db) {
-    db.run(`
-        CREATE TABLE IF NOT EXISTS ORDERS (
-            ORDER_ID   INTEGER PRIMARY KEY AUTOINCREMENT,
-            CUSTOMER   TEXT    NOT NULL,
-            REGION     TEXT    NOT NULL,
-            STATUS     TEXT    NOT NULL,
-            AMOUNT     NUMERIC NOT NULL,
-            ORDER_DATE DATE    NOT NULL,
-            NOTES      TEXT    NULL
-        );
-    `);
-
-    const count = db.queryScalar("SELECT COUNT(*) FROM ORDERS");
-    if (count > 0) return;
-
+export function sampleOrders() {
+    const orders = [];
     const rng = new LcgRandom(42);
     const startDate = new Date(Date.UTC(2025, 0, 1));
 
@@ -64,9 +45,7 @@ export function seedSampleOrders(db) {
 
         const notes = rng.nextInt(4) === 0 ? `Priority handling #${i}` : null;
 
-        db.run(
-            `INSERT INTO ORDERS (CUSTOMER, REGION, STATUS, AMOUNT, ORDER_DATE, NOTES) VALUES (?, ?, ?, ?, ?, ?)`,
-            [customer, region, status, amount, orderDate, notes]
-        );
+        orders.push({ customer, region, status, amount, orderDate, notes });
     }
+    return orders;
 }

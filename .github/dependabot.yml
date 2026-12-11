@@ -106,13 +106,6 @@ updates:
         update-types:
           - minor
           - patch
-      # sql.js only runs the standalone in-browser demo.
-      demo:
-        patterns:
-          - "sql.js"
-        update-types:
-          - minor
-          - patch
       # Everything else is bundled into the packaged UI or builds the packaged help page.
       client:
         patterns:
@@ -121,7 +114,6 @@ updates:
           - "@playwright/test"
           - "playwright*"
           - "happy-dom"
-          - "sql.js"
         update-types:
           - minor
           - patch

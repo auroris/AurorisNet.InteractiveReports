@@ -9,12 +9,12 @@ The test suites, what each needs, and how to set up the databases for the live-d
 | `dotnet test` | `InteractiveReport.Core.Tests` and `InteractiveReport.AspNetCore.Tests`, on in-memory and file-backed SQLite. Also the live-database project, whose tests skip without their variables. | .NET 10 SDK |
 | `npm test` | Builds the client, then runs the three suites below. | Node.js |
 | `npm run test:unit` | Element tests in `tests/ui/*.test.js`, on happy-dom. | Node.js |
-| `npm run test:server` | Tests of the demo's `src/browser-server`. | Node.js |
+| `npm run test:demo` | Publishes the static demo and exercises queries, saved views, downloads and editing in Chromium. | .NET 10 with `wasm-tools`, Node.js and Playwright Chromium |
 | `npm run test:docs` | Documentation checks in `tests/docs`. | Node.js |
 | `npm run test:e2e` | Playwright tests in `tests/ui/e2e`, against Workbench. | Chromium |
 | `npm run test:all` | `npm test` and `npm run test:e2e`. | |
 
-CI runs the Core and ASP.NET Core projects, the element tests, the browser-server tests and the documentation checks on each pull request. The Playwright and live-database tests run on a developer's machine.
+CI runs the Core and ASP.NET Core projects, the element tests, the published WebAssembly demo tests and the documentation checks on each pull request. The Workbench Playwright and live-database tests run on a developer's machine.
 
 ### What the .NET projects cover
 
