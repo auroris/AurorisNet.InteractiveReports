@@ -1,6 +1,6 @@
 // GraphQL adapter entrypoint: registration installs the schema, execution services, validation
 // rule, and JSON transport; endpoint mapping then constrains the transport to one non-batched
-// query over GET or POST. Report authorization remains inside each resolver.
+// query over POST. Report authorization remains inside each resolver.
 
 using GraphQL;
 using GraphQL.Server.Transports.AspNetCore;
@@ -96,10 +96,10 @@ public static class InteractiveReportGraphQLExtensions
                     value,
                     "websocket",
                     StringComparison.OrdinalIgnoreCase));
-            if ((!HttpMethods.IsGet(request.Method) && !HttpMethods.IsPost(request.Method))
+            if (!HttpMethods.IsPost(request.Method)
                 || isWebSocketUpgrade)
             {
-                context.Response.Headers.Allow = "GET, POST";
+                context.Response.Headers.Allow = "POST";
                 const string code = InteractiveReportErrorCodes.GraphQlTransportUnsupported;
                 var (title, description) = InteractiveReportErrorCatalog.Find(code);
                 return Results.Json(
@@ -112,7 +112,7 @@ public static class InteractiveReportGraphQLExtensions
         });
         return group.MapGraphQL<InteractiveReportGraphQLSchema>(path, options =>
         {
-            options.HandleGet = true;
+            options.HandleGet = false;
             options.HandlePost = true;
             options.HandleWebSockets = false;
             options.EnableBatchedRequests = false;

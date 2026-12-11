@@ -120,7 +120,10 @@ public sealed class ConfiguredReportDocumentStore : IDisposable
     {
         try
         {
-            return LoadOne(reportName, sourceFile.Trim());
+            if (!_options.CurrentValue.Reports.TryGetValue(reportName, out var definition)) return null;
+            var path = definition.DocumentFiles?.FirstOrDefault(configured =>
+                PathComparer.Equals(configured?.Trim(), sourceFile.Trim()));
+            return path is null ? null : LoadOne(reportName, path.Trim());
         }
         catch (ConfiguredReportDocumentMissingException)
         {

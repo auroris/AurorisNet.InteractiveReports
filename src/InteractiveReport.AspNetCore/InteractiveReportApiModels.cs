@@ -46,6 +46,7 @@ public static class InteractiveReportErrorCodes
     public const string UnsupportedExportFormat = "IR-1101";
     public const string ExportLimitExceeded = "IR-1102";
     public const string UnsupportedContentType = "IR-1103";
+    public const string ReportDocumentTooLarge = "IR-1104";
 
     public const string MalformedReportState = "IR-1200";
     public const string ReportStateInvalid = "IR-1201";
@@ -104,6 +105,8 @@ internal static class InteractiveReportErrorCatalog
             ("Export limit exceeded", "Narrow the report filters and try again."),
         InteractiveReportErrorCodes.UnsupportedContentType =>
             ("Unsupported content type", "Send the request body as JSON with Content-Type: application/json."),
+        InteractiveReportErrorCodes.ReportDocumentTooLarge =>
+            ("Report document too large", "Report documents may contain at most 1 MiB."),
         InteractiveReportErrorCodes.MalformedReportState =>
             ("Malformed report state document", "The report state document is not valid JSON."),
         InteractiveReportErrorCodes.ReportStateInvalid =>
@@ -147,7 +150,7 @@ internal static class InteractiveReportErrorCatalog
         InteractiveReportErrorCodes.AuthorizationIdentitiesRequired =>
             ("Identity list required", "The authorization request must include an identities list."),
         InteractiveReportErrorCodes.GraphQlTransportUnsupported =>
-            ("Unsupported GraphQL transport", "Interactive Reports GraphQL supports HTTP GET and POST queries only."),
+            ("Unsupported GraphQL transport", "Interactive Reports GraphQL supports HTTP POST queries only."),
         _ => throw new ArgumentOutOfRangeException(nameof(code), code, "Unknown Interactive Reports error code."),
     };
 }

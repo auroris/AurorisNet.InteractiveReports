@@ -364,7 +364,7 @@ public sealed class ReportParametersTests(SqliteE2EFixture database) : IClassFix
     {
         var def = Definition();
         def.Sql = """
-            SELECT @periodStartSeconds AS start_seconds, @periodEndSeconds AS end_seconds, @asOfSeconds AS as_of_seconds,
+            SELECT @periodFrom AS from_day, @periodStartSeconds AS start_seconds, @periodEndSeconds AS end_seconds, @asOfSeconds AS as_of_seconds,
                 typeof(@asOfSeconds) AS storage, (@periodEndSeconds - @periodStartSeconds) / 3600 AS hours
             """;
         def.Parameters!["period"] = Spec(ReportParameterType.Period);
@@ -375,6 +375,7 @@ public sealed class ReportParametersTests(SqliteE2EFixture database) : IClassFix
         var result = await executor.Query(def, state, Context, TestContext.Current.CancellationToken);
 
         var row = Assert.Single(result.Rows);
+        Assert.Equal("2024-11-03", row["from_day"]);
         Assert.Equal(1730613600L, row["start_seconds"]);
         Assert.Equal(1730703600L, row["end_seconds"]);
         Assert.Equal(1730764800L, row["as_of_seconds"]);

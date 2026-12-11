@@ -12,6 +12,7 @@ export const errors = {
     "IR-1101": ["Unsupported export format", "The requested export format is not supported."],
     "IR-1102": ["Export limit exceeded", "Narrow the report filters and try again."],
     "IR-1103": ["Unsupported content type", "Send the request body as JSON with Content-Type: application/json."],
+    "IR-1104": ["Report document too large", "Report documents may contain at most 1 MiB."],
     "IR-1200": ["Malformed report state document", "The report state document is not valid JSON."],
     "IR-1201": ["Report state failed validation", "One or more report settings are invalid."],
     "IR-1202": ["Report execution failed", "An unexpected error occurred while processing the report."],
@@ -33,7 +34,7 @@ export const errors = {
     "IR-1402": ["Invalid identity", "Enter an identity between 1 and 400 characters."],
     "IR-1405": ["Invalid user search", "Enter search text of at most 200 characters."],
     "IR-1406": ["Identity list required", "The authorization request must include an identities list."],
-    "IR-1500": ["Unsupported GraphQL transport", "Interactive Reports GraphQL supports HTTP GET and POST queries only."],
+    "IR-1500": ["Unsupported GraphQL transport", "Interactive Reports GraphQL supports HTTP POST queries only."],
 };
 
 export const messages = {

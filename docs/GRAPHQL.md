@@ -25,7 +25,7 @@ app.MapInteractiveReportGraphQL("/graphql")
 The package brings in the server and engine packages. It works with or without `AurorisNet.InteractiveReports`, and needs [saved-report storage](SAVED-REPORTS.md#enable-storage) to have anything to run.
 
 - The path defaults to `/graphql`. `MapInteractiveReportGraphQL` returns an `IEndpointConventionBuilder` for the usual endpoint conventions.
-- The endpoint accepts queries over HTTP GET and POST. Batched requests, form posts and WebSockets are off, and the schema has no mutation or subscription type. Another method, or a WebSocket upgrade, answers `405` with the REST error object and code `IR-1500`.
+- The endpoint accepts queries over HTTP POST with a maximum selection depth of 16. Batched requests, form posts and WebSockets are off, and the schema has no mutation or subscription type. Another method, or a WebSocket upgrade, answers `405` with the REST error object and code `IR-1500`.
 - Run the application's authentication middleware before the endpoint.
 - `AddInteractiveReportGraphQL` registers GraphQL.NET's System.Text.Json serializer for the whole host. An application that serves its own GraphQL.NET schema with another serializer registers that serializer after this call.
 

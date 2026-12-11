@@ -542,6 +542,7 @@ Every failure of a data route is one JSON object:
 | `403` | The caller is signed in and the operation is denied or the feature is off. |
 | `404` | The report or saved report does not exist, or the caller may not know that it does. Only `code`, `title` and `description` are returned. |
 | `409` | A saved-report title is taken, or configuration owns the default. |
+| `413` | The posted query, list-of-values or download document exceeds 1 MiB. The server checks access before reading the document. |
 | `415` | The request body is not declared as JSON. A request with no `Content-Type` receives `IR-1103`; another content type receives an empty body. |
 | `422` | An HTML download would be incomplete. |
 | `500` | An unexpected failure, with `traceId`. |
@@ -558,6 +559,7 @@ Every failure of a data route is one JSON object:
 | `IR-1101` | Unsupported download format. |
 | `IR-1102` | The download exceeds the row cap or the HTML size limit. |
 | `IR-1103` | A route that reads a body received a request with no `Content-Type`. Send the body as `application/json`. |
+| `IR-1104` | The posted report document exceeds 1 MiB. |
 | `IR-1200` | The report document is not valid JSON. |
 | `IR-1201` | The report document failed validation. `details` lists a path and message for each error. |
 | `IR-1202` | The report could not be processed. |
@@ -574,7 +576,7 @@ Every failure of a data route is one JSON object:
 | `IR-1400`, `IR-1406` | The administrator list request is not valid JSON, or has no `identities` list. |
 | `IR-1402` | An identity must have 1 to 400 characters. |
 | `IR-1405` | User search text may have at most 200 characters. |
-| `IR-1500` | The GraphQL endpoint accepts HTTP GET and POST only. |
+| `IR-1500` | The GraphQL endpoint accepts HTTP POST only. |
 
 `GET {name}/default` answers an invalid `pageSize` with an ASP.NET Core validation problem, not with this shape.
 

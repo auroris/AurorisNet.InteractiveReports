@@ -528,20 +528,22 @@ public sealed class GraphQLHttpTests : IAsyncLifetime
             .GetProperty("totalRows").GetInt64());
     }
 
-    [Fact]
-    public async Task Unsupported_transport_method_returns_405_without_falling_off_the_pipeline()
+    [Theory]
+    [InlineData("GET")]
+    [InlineData("DELETE")]
+    public async Task Unsupported_transport_method_returns_405_without_falling_off_the_pipeline(string method)
     {
-        using var response = await Send(HttpMethod.Delete, "/graphql", identity: null);
+        using var response = await Send(new HttpMethod(method), "/graphql", identity: null);
 
         Assert.Equal(HttpStatusCode.MethodNotAllowed, response.StatusCode);
-        Assert.Contains("GET", response.Content.Headers.Allow);
+        Assert.DoesNotContain("GET", response.Content.Headers.Allow);
         Assert.Contains("POST", response.Content.Headers.Allow);
         var body = await ReadJson(response);
         Assert.Equal("IR-1500", body.GetProperty("code").GetString());
         Assert.Equal(
             "Unsupported GraphQL transport",
             body.GetProperty("title").GetString());
-        Assert.Contains("GET and POST", body.GetProperty("description").GetString());
+        Assert.Contains("HTTP POST", body.GetProperty("description").GetString());
     }
 
     [Fact]
@@ -728,6 +730,17 @@ public sealed class GraphQLHttpTests : IAsyncLifetime
             .GetProperty("name").GetString());
         Assert.Equal("InteractiveReportSortInput", data.GetProperty("__type")
             .GetProperty("name").GetString());
+    }
+
+    [Fact]
+    public async Task Introspection_obeys_the_report_schema_depth_limit()
+    {
+        var selection = "name";
+        for (var level = 0; level < 16; level++) selection = $"ofType {{ {selection} }}";
+        using var response = await Post($"{{ __type(name: \"String\") {{ {selection} }} }}", identity: null);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var body = await ReadJson(response);
+        Assert.Contains("depth", body.GetProperty("errors")[0].GetProperty("message").GetString(), StringComparison.OrdinalIgnoreCase);
     }
 
     private const string SortQuery =

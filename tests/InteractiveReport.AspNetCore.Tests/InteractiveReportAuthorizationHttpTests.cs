@@ -50,6 +50,23 @@ public sealed class InteractiveReportAuthorizationHttpTests
         Assert.Contains("orders-source", sources);
     }
 
+    [Theory]
+    [InlineData("/api/reports/orders/query")]
+    [InlineData("/api/reports/orders/lov")]
+    [InlineData("/api/download/orders/csv")]
+    public async Task Posted_documents_check_access_before_body_size(string path)
+    {
+        await using var host = await Start((reports, _) =>
+            reports.UseAuthorization((access, _) => ValueTask.FromResult(access.User.HasClaim(ClaimTypes.NameIdentifier, "alice"))));
+        foreach (var user in new[] { "bob", "alice" })
+        {
+            using var request = Request(HttpMethod.Post, path, user);
+            request.Content = new StringContent(new string(' ', 1024 * 1024 + 1), Encoding.UTF8, "application/json");
+            using var response = await host.Client.SendAsync(request, TestContext.Current.CancellationToken);
+            Assert.Equal(user == "alice" ? HttpStatusCode.RequestEntityTooLarge : HttpStatusCode.Forbidden, response.StatusCode);
+        }
+    }
+
     [Fact]
     public async Task Every_protected_endpoint_family_has_an_explicit_action()
     {

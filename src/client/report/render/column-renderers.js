@@ -25,6 +25,7 @@ export function safeRendererUrl(value, kind = "link") {
     try {
         const parsed = new URL(raw, document.baseURI);
         const allowed = kind === "image" ? IMAGE_PROTOCOLS : LINK_PROTOCOLS;
+        if (kind === "image" && parsed.origin !== document.location.origin) return null;
         return allowed.has(parsed.protocol) ? raw : null;
     } catch {
         return null;
@@ -155,6 +156,7 @@ const renderers = {
         if (!src) return renderTextValue(w, row, col, decimal, format);
         return el("img", {
             class: "ir-cell-image",
+            referrerPolicy: "no-referrer",
             src,
             // Invariant: the cell's only content is the image, so it is not decorative; the
             // column heading is the most honest description available.

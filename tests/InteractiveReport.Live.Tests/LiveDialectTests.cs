@@ -937,6 +937,26 @@ public class LiveDialectTests
         Assert.Equal([6, 7], result.Rows.Select(row => Convert.ToInt32(row["ORDER_ID"])).Order());
     }
 
+    [Fact]
+    public async Task SqlServer_period_dates_and_midnight_timestamps_keep_their_declared_types()
+    {
+        var live = LiveDb.For(ReportDialect.SqlServer);
+        var definition = live.Definition();
+        definition.Name = "live-sql-date-projection";
+        definition.Parameters = new() { ["period"] = new() { Type = ReportParameterType.Period, Label = "Period" } };
+        definition.Sql = "SELECT @periodFrom AS PERIOD_DATE, CAST(@periodFrom AS datetime2) AS MIDNIGHT";
+        var state = Doc();
+        state.Parameters = new() { ["period"] = JsonSerializer.SerializeToElement(new { from = "2026-10-01", to = "2026-10-31" }) };
+
+        var result = await live.Executor.Query(definition, state, NoParams, TestContext.Current.CancellationToken);
+        var row = JsonSerializer.SerializeToElement(Assert.Single(result.Rows));
+        Assert.Equal("2026-10-01", row.GetProperty("PERIOD_DATE").GetString());
+        Assert.Equal("2026-10-01T00:00:00", row.GetProperty("MIDNIGHT").GetString());
+        var table = InteractiveReport.Client.FileDownload.CsvReportPresentation.Render(result);
+        var csv = InteractiveReport.Client.FileDownload.CsvWriter.Write(table.Columns, table.Rows);
+        Assert.Contains("2026-10-01,2026-10-01 00:00:00", System.Text.Encoding.UTF8.GetString(csv));
+    }
+
     [Theory]
     [MemberData(nameof(Dialects))]
     public async Task Report_period_and_cutoff_select_as_whole_unix_seconds(ReportDialect dialect)

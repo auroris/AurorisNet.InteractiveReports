@@ -4,6 +4,7 @@
 // multiplying that work within one transport request.
 
 using GraphQL.Validation;
+using GraphQL.Validation.Rules.Custom;
 using GraphQLParser.AST;
 
 namespace InteractiveReport.Client.GraphQL;
@@ -19,6 +20,7 @@ internal sealed class SingleRootFieldValidationRule : ValidationRuleBase
     // Invariant: GraphQL.NET pre-counts recursively expanded fragment spreads before collecting
     // fields. Keep the adapter's explicit ceiling comfortably above ordinary queries, but low
     // enough that a small fragment DAG cannot amplify into material work.
+    private static readonly ComplexityValidationRule DepthLimit = new(new() { MaxDepth = 16, MaxComplexity = null });
     private const int MaxFragmentExpansions = 256;
     private const int ExceededFragmentExpansions = MaxFragmentExpansions + 1;
     private const string ErrorNumber = "IR-GQL-ROOT-FIELD-LIMIT";
@@ -75,9 +77,10 @@ internal sealed class SingleRootFieldValidationRule : ValidationRuleBase
                 ErrorNumber,
                 ErrorMessage,
                 offendingField));
+            return default;
         }
 
-        return default;
+        return DepthLimit.GetPostNodeVisitorAsync(context);
     }
 
     /// <summary>

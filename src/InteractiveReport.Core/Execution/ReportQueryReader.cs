@@ -383,7 +383,7 @@ internal sealed class ReportQueryReader(
     /// <param name="maxRows">Optional public cap used to strip one sentinel row.</param>
     /// <param name="ct">Cancels asynchronous reading.</param>
     /// <returns>Materialized rows and whether a sentinel proved truncation.</returns>
-    private static async Task<QueryRows> MaterializeRows(
+    private async Task<QueryRows> MaterializeRows(
         DbDataReader reader,
         int? maxRows,
         CancellationToken ct)
@@ -408,7 +408,7 @@ internal sealed class ReportQueryReader(
     /// <param name="ct">Cancels asynchronous reading.</param>
     /// <returns>Materialized public rows and whether a sentinel proved truncation.</returns>
     /// <exception cref="InvalidOperationException">Thrown when reader field count differs from <paramref name="publicNames"/>.</exception>
-    private static async Task<QueryRows> MaterializeRows(
+    private async Task<QueryRows> MaterializeRows(
         DbDataReader reader,
         IReadOnlyList<string> publicNames,
         int? maxRows,
@@ -435,7 +435,7 @@ internal sealed class ReportQueryReader(
     /// <param name="aggregates">Descriptors matching result ordinals.</param>
     /// <param name="ct">Cancels asynchronous reading.</param>
     /// <returns>Values nested by public column and aggregate name; an empty result row yields null values.</returns>
-    private static async Task<Dictionary<string, IReadOnlyDictionary<string, object?>>> MaterializeAggregates(
+    private async Task<Dictionary<string, IReadOnlyDictionary<string, object?>>> MaterializeAggregates(
         DbDataReader reader,
         IReadOnlyList<ValidAggregate> aggregates,
         CancellationToken ct)
@@ -457,7 +457,7 @@ internal sealed class ReportQueryReader(
     /// <param name="aggregates">Descriptors matching result ordinals after break keys and count.</param>
     /// <param name="ct">Cancels asynchronous reading.</param>
     /// <returns>Break keys, row counts, and nested aggregates in reader order.</returns>
-    private static async Task<List<BreakTotal>> MaterializeBreakTotals(
+    private async Task<List<BreakTotal>> MaterializeBreakTotals(
         DbDataReader reader,
         IReadOnlyList<ColumnModel> breaks,
         IReadOnlyList<ValidAggregate> aggregates,
@@ -511,7 +511,7 @@ internal sealed class ReportQueryReader(
     /// <param name="offset">The first zero-based reader ordinal.</param>
     /// <param name="count">The number of consecutive values to copy.</param>
     /// <returns>Provider values in ordinal order, with database nulls converted to <see langword="null"/>.</returns>
-    private static object?[] ReadKey(DbDataReader reader, int offset, int count)
+    private object?[] ReadKey(DbDataReader reader, int offset, int count)
     {
         var values = new object?[count];
         for (var i = 0; i < count; i++)
@@ -525,8 +525,17 @@ internal sealed class ReportQueryReader(
     /// <param name="reader">The reader positioned on the row containing the requested field.</param>
     /// <param name="ordinal">The zero-based reader field ordinal.</param>
     /// <returns>The provider value, or <see langword="null"/> for database null.</returns>
-    private static object? ValueAt(DbDataReader reader, int ordinal)
-        => reader.IsDBNull(ordinal) ? null : reader.GetValue(ordinal);
+    private object? ValueAt(DbDataReader reader, int ordinal)
+    {
+        if (reader.IsDBNull(ordinal)) return null;
+        var value = reader.GetValue(ordinal);
+        // SqlClient returns DateTime for both SQL date and datetime2. Preserve the
+        // declared date-only type without stripping the time from midnight timestamps.
+        if (value is DateTime date && definition.GetEffectiveDialect() == ReportDialect.SqlServer
+            && reader.GetDataTypeName(ordinal).Equals("date", StringComparison.OrdinalIgnoreCase))
+            return DateOnly.FromDateTime(date);
+        return value;
+    }
 
     /// <summary>
     /// Applies a provider-neutral row limit to a query.

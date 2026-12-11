@@ -283,7 +283,7 @@ A report document can therefore choose among the application's classes. It canno
 | `image` | An image. | `urlColumn` for the address. |
 | `action` | A button that fires `ir-action`. | `command`, and `keyColumn` for the row key. |
 
-- Link addresses may be relative or use `http`, `https`, `mailto` or `tel`. Image addresses may be relative or use `http` or `https`. Any other address, such as `javascript:` or `data:`, shows as plain text.
+- Link addresses may be relative or use `http`, `https`, `mailto` or `tel`. Image addresses must resolve to the embedding page’s origin over `http` or `https`. Set `img-src` in the embedding page’s Content Security Policy to restrict redirected requests as well. Any other address, such as `javascript:` or `data:`, shows as plain text.
 - The source columns need not be visible. The server checks them against the schema and sends them as hidden row data.
 - `action` is set in a definition's `defaultState` or a document file. Column Settings does not offer it and keeps it when the user changes other settings. A row whose value is `NULL` shows no button. The administration page's listing uses this renderer.
 - A CSV download writes a link's text, an image's address and an action's label.

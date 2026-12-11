@@ -158,11 +158,19 @@ public static class InteractiveReportFileDownloadExtensions
                 $"format '{format}' is not supported; supported formats: "
                 + string.Join(", ", writer.SupportedFormats));
 
-        ReportState posted;
+        InteractiveReportServerResult<ReportResult> queried;
         try
         {
-            posted = await JsonSerializer.DeserializeAsync<ReportState>(http.Request.Body, IrJson.Options, ct)
-                ?? new ReportState();
+            queried = await server.QueryPosted(name, async token =>
+            {
+                var posted = await InteractiveReportHttpRequest.ReadDocument<ReportState>(http, token);
+                posted.Page = new PageRequest { Index = 1, Size = 0 };
+                return posted;
+            }, InteractiveReportHttpRequest.Context(http), download: true, ct);
+        }
+        catch (BadHttpRequestException ex) when (ex.StatusCode == StatusCodes.Status413PayloadTooLarge)
+        {
+            return InteractiveReportHttpResult.Error(InteractiveReportErrorCodes.ReportDocumentTooLarge, ex.StatusCode);
         }
         catch (JsonException ex) when (IrJson.ParameterShapeError(ex, "$") is { } validation)
         {
@@ -176,12 +184,6 @@ public static class InteractiveReportFileDownloadExtensions
                 ex.Message);
         }
 
-        // This adapter owns the deserialized request. The executor validates and copies it
-        // after authorization, including malformed table entries and case-colliding names.
-        posted.Page = new PageRequest { Index = 1, Size = 0 };
-
-        var request = InteractiveReportHttpRequest.Context(http);
-        var queried = await server.QueryForDownload(name, posted, request, ct);
         if (queried.Failure is not null)
             return Failure(queried.Failure, http);
 

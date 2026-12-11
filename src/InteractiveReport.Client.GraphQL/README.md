@@ -21,7 +21,7 @@ app.MapInteractiveReportGraphQL("/graphql");
 app.Run();
 ```
 
-The endpoint accepts queries over HTTP GET and POST. Its schema has no mutation or subscription type, and the package contains no GraphQL IDE.
+The endpoint accepts queries over HTTP POST. Its schema has no mutation or subscription type, and the package contains no GraphQL IDE.
 
 The endpoint runs saved reports, so the application needs saved-report storage (`InteractiveReport:SavedReports`) and saved reports to run. Users create them in the report UI of [AurorisNet.InteractiveReports](https://www.nuget.org/packages/AurorisNet.InteractiveReports/), or the application ships them as JSON files. In an application that already uses that package, add the two GraphQL lines and call `AddInteractiveReports` once.
 
