@@ -102,8 +102,7 @@ internal static class SavedReportEndpoints
     {
         var saved = await EndpointExtensions.Server(ctx).SaveDocument(
             name,
-            token => JsonSerializer.DeserializeAsync<SaveReportRequest>(
-                ctx.Request.Body, IrJson.Options, token).AsTask(),
+            token => InteractiveReportHttpRequest.ReadNullableDocument<SaveReportRequest>(ctx, token),
             EndpointExtensions.Context(ctx),
             ct);
         return saved.Failure is not null
@@ -166,8 +165,7 @@ internal static class SavedReportEndpoints
     {
         var updated = await EndpointExtensions.Server(ctx).UpdateDocument(
             id,
-            token => JsonSerializer.DeserializeAsync<UpdateSavedReportRequest>(
-                ctx.Request.Body, IrJson.Options, token).AsTask(),
+            token => InteractiveReportHttpRequest.ReadNullableDocument<UpdateSavedReportRequest>(ctx, token),
             EndpointExtensions.Context(ctx),
             ct);
         return updated.Failure is not null
@@ -236,8 +234,7 @@ internal static class SavedReportEndpoints
     {
         var imported = await EndpointExtensions.Server(ctx).ImportDocument(
             name,
-            token => JsonSerializer.DeserializeAsync<ReportDocumentFile>(
-                ctx.Request.Body, IrJson.Options, token).AsTask(),
+            token => InteractiveReportHttpRequest.ReadNullableDocument<ReportDocumentFile>(ctx, token),
             EndpointExtensions.Context(ctx),
             ct);
         return imported.Failure is not null

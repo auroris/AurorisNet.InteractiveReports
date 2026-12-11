@@ -263,14 +263,13 @@ internal sealed class InteractiveReportResultGraphType : ObjectGraphType<ReportR
     /// type declares number semantics and their magnitudes fit a double exactly.
     /// </summary>
     /// <param name="rows">The report rows to project, aggregate, or serialize.</param>
-    /// <returns>New row dictionaries whose 64-bit integer and decimal values are invariant strings.</returns>
+    /// <returns>Rows whose 64-bit integer and decimal values are invariant strings.</returns>
     private static IReadOnlyList<IReadOnlyDictionary<string, object?>> WireRows(
         IReadOnlyList<IReadOnlyDictionary<string, object?>> rows)
         => rows
-            .Select(row => (IReadOnlyDictionary<string, object?>)row.ToDictionary(
-                pair => pair.Key,
-                pair => WireValue(pair.Value),
-                StringComparer.OrdinalIgnoreCase))
+            .Select(row => row.Values.Any(value => value is long or ulong or decimal)
+                ? row.ToDictionary(pair => pair.Key, pair => WireValue(pair.Value), StringComparer.OrdinalIgnoreCase)
+                : row)
             .ToList();
 
     /// <summary>

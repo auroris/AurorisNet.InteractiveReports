@@ -28,13 +28,19 @@ internal static class AdministratorEndpoints
     /// </summary>
     internal static async Task<IResult> Set(HttpContext context, CancellationToken ct)
     {
-        var replaced = await EndpointExtensions.Server(context).SetAdministrators(
-            async token => (await JsonSerializer.DeserializeAsync<AuthorizationIdentitiesRequest>(
-                context.Request.Body, IrJson.Options, token))?.Identities,
-            EndpointExtensions.Context(context),
-            ct);
-        return replaced.Failure is not null
-            ? EndpointExtensions.Failure(replaced.Failure, context)
-            : Results.NoContent();
+        try
+        {
+            var replaced = await EndpointExtensions.Server(context).SetAdministrators(
+                async token => (await InteractiveReportHttpRequest.ReadNullableDocument<AuthorizationIdentitiesRequest>(context, token))?.Identities,
+                EndpointExtensions.Context(context),
+                ct);
+            return replaced.Failure is not null
+                ? EndpointExtensions.Failure(replaced.Failure, context)
+                : Results.NoContent();
+        }
+        catch (BadHttpRequestException ex)
+        {
+            return Results.StatusCode(ex.StatusCode);
+        }
     }
 }

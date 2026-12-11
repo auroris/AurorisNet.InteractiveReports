@@ -238,7 +238,7 @@ public sealed class ReportParametersTests(SqliteE2EFixture database) : IClassFix
     public void Binds_seconds_as_null_without_a_period_and_caps_the_end_like_periodEnd()
     {
         var def = Definition();
-        def.Sql = "SELECT :periodStart, :periodEnd, :periodStartSeconds, :periodEndSeconds, :asOf, :asOfSeconds";
+        def.Sql = "SELECT :periodStart, :periodEnd, :periodStartSeconds, :periodEndSeconds, :periodEndMs, :asOf, :asOfSeconds";
         def.Parameters!["period"] = Spec(ReportParameterType.Period);
         var (_, empty) = ReportParameters.Bind(def, new(), Now, Context);
         Assert.Equal(new ReportParameters.BoundValue(DbType.Int64, null), empty["periodStartSeconds"]);
@@ -253,6 +253,7 @@ public sealed class ReportParametersTests(SqliteE2EFixture database) : IClassFix
         Assert.Equal(DateTimeOffset.Parse("2024-11-04T06:59:59.999Z"), Value("periodEnd"));
         Assert.Equal(1730613600L, Value("periodStartSeconds"));
         Assert.Equal(1730703599L, Value("periodEndSeconds"));
+        Assert.Equal(((DateTimeOffset)Value("periodEnd")!).ToUnixTimeMilliseconds(), Value("periodEndMs"));
         Assert.Equal(1730703599L, Value("asOfSeconds"));
         Assert.Equal(((DateTimeOffset)Value("periodEnd")!).ToUnixTimeSeconds(), Value("periodEndSeconds"));
     }

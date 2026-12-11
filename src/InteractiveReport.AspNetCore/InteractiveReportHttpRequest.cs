@@ -54,6 +54,9 @@ public static class InteractiveReportHttpRequest
 
     /// <summary>Bounds a posted report document, including requests sent without Content-Length.</summary>
     internal static async Task<T> ReadDocument<T>(HttpContext http, CancellationToken ct) where T : new()
+        => await ReadNullableDocument<T>(http, ct) ?? new T();
+
+    internal static async Task<T?> ReadNullableDocument<T>(HttpContext http, CancellationToken ct)
     {
         const int limit = 1024 * 1024;
         static BadHttpRequestException TooLarge() => new("Report documents may contain at most 1 MiB.", StatusCodes.Status413PayloadTooLarge);
@@ -69,7 +72,7 @@ public static class InteractiveReportHttpRequest
                 document.Write(buffer, 0, read);
             }
             document.Position = 0;
-            return System.Text.Json.JsonSerializer.Deserialize<T>(document, IrJson.Options) ?? new T();
+            return System.Text.Json.JsonSerializer.Deserialize<T>(document, IrJson.Options);
         }
         finally { System.Buffers.ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
     }

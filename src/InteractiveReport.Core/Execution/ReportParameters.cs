@@ -13,7 +13,7 @@ internal static partial class ReportParameters
 {
     private static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
     private static readonly JsonElement Null = JsonSerializer.SerializeToElement<object?>(null);
-    private static readonly string[] PeriodSuffixes = ["From", "To", "Start", "End", "StartSeconds", "EndSeconds"];
+    private static readonly string[] PeriodSuffixes = ["From", "To", "Start", "End", "StartSeconds", "EndSeconds", "EndMs"];
 
     [GeneratedRegex(@"\A[A-Za-z][A-Za-z0-9_]{0,29}\z", RegexOptions.CultureInvariant)]
     private static partial Regex NamePattern();
@@ -256,6 +256,7 @@ internal static partial class ReportParameters
                 }
                 binds[name + "End"] = new(DbType.DateTimeOffset, end);
                 binds[name + "EndSeconds"] = new(DbType.Int64, end?.ToUnixTimeSeconds());
+                binds[name + "EndMs"] = new(DbType.Int64, end?.ToUnixTimeMilliseconds());
                 return from.HasValue && to.HasValue ? Period(from.Value, to.Value) : Null;
             default: throw new InvalidOperationException($"Unknown report parameter type for '{name}'.");
         }

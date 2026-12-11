@@ -101,12 +101,19 @@ internal sealed class EmitContext(
     /// <summary>Gets the SQL dialect used by this emission.</summary>
     public ReportDialect Dialect { get; } = dialect;
     /// <summary>Gets the evaluation time normalized to a UTC <see cref="DateTime"/>.</summary>
-    public DateTime EvaluationUtcNow { get; } = evaluationUtcNow.Kind switch
+    public DateTime EvaluationUtcNow { get; } = EvaluationTime(evaluationUtcNow, dialect);
+
+    private static DateTime EvaluationTime(DateTime value, ReportDialect dialect)
     {
-        DateTimeKind.Utc => evaluationUtcNow,
-        DateTimeKind.Local => evaluationUtcNow.ToUniversalTime(),
-        _ => DateTime.SpecifyKind(evaluationUtcNow, DateTimeKind.Utc),
-    };
+        var utc = value.Kind switch
+        {
+            DateTimeKind.Utc => value,
+            DateTimeKind.Local => value.ToUniversalTime(),
+            _ => DateTime.SpecifyKind(value, DateTimeKind.Utc),
+        };
+        return dialect == ReportDialect.Sqlite ? utc.AddTicks(-(utc.Ticks % TimeSpan.TicksPerSecond)) : utc;
+    }
+
     /// <summary>Gets the SQL accumulated so far.</summary>
     public string Sql => _sb.ToString();
     /// <summary>Gets positional values in the same order as emitted <c>?</c> placeholders.</summary>

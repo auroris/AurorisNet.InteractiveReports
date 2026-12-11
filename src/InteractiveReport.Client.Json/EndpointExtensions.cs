@@ -262,6 +262,10 @@ public static class EndpointExtensions
             {
                 throw;
             }
+            catch (BadHttpRequestException ex)
+            {
+                return Results.StatusCode(ex.StatusCode);
+            }
             catch (Exception ex)
             {
                 var reportName = invocation.HttpContext.Request.RouteValues["name"]?.ToString()

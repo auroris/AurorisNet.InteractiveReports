@@ -1036,6 +1036,14 @@ public sealed class SqliteEndToEndTests : IClassFixture<SqliteE2EFixture>
     }
 
     [Fact]
+    public void Sqlite_now_matches_the_second_precision_of_datetime()
+    {
+        var instant = new DateTime(2026, 1, 1, 12, 0, 0, 987, DateTimeKind.Utc);
+        var context = new InteractiveReport.Core.Expressions.EmitContext(ReportDialect.Sqlite, instant);
+        Assert.Equal(instant.AddMilliseconds(-987), context.EvaluationUtcNow);
+    }
+
+    [Fact]
     public async Task Now_sits_inside_a_sane_window_on_every_row()
     {
         var result = await _executor.Query(DateDefinition, Doc(source: new StageLayer

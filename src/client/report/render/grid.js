@@ -84,7 +84,13 @@ export function renderGrid(w, table) {
     });
 
     // Body: data rows with break groups, per-group aggregate rows, highlights.
-    const keyOf = source => JSON.stringify(breaks.map(b => source[b] ?? null));
+    // Exact integers arrive as strings. Keep their digits intact when matching SQLite real values.
+    const numericBreaks = new Set(result.columns.filter(c => c.type === "number").map(c => c.name));
+    const keyOf = source => JSON.stringify(breaks.map(name => {
+        const value = source[name];
+        if (!numericBreaks.has(name) || typeof value !== "number") return value ?? null;
+        return Number.isInteger(value) ? BigInt(value).toString() : String(value);
+    }));
     const totalsByKey = new Map((result.breakTotals ?? []).map(bt => [keyOf(bt.key), bt]));
 
     // Protocol contract: columns whose page values include fractions format uniformly as

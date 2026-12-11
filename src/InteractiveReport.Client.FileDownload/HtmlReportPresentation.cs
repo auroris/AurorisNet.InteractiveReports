@@ -109,7 +109,7 @@ public static class HtmlReportPresentation
         for (var index = 0; index < table.Rows.Count; index++)
         {
             var source = index < result.Rows.Count ? result.Rows[index] : null;
-            var group = source is null ? null : result.BreakTotals.FirstOrDefault(b => b.Key.All(k => source.TryGetValue(k.Key, out var value) && Text(value) == Text(k.Value)));
+            var group = source is null ? null : result.BreakTotals.FirstOrDefault(b => b.Key.All(k => source.TryGetValue(k.Key, out var value) && SameBreakValue(value, k.Value)));
             if (group != previous)
             {
                 if (previous is not null) Totals(previous.Aggregates, "Subtotal");
@@ -163,6 +163,14 @@ public static class HtmlReportPresentation
     }
 
     private static string E(string text) => WebUtility.HtmlEncode(text);
+    private static bool SameBreakValue(object? left, object? right)
+    {
+        if (left is long integer && right is double real)
+            return double.IsInteger(real) && new System.Numerics.BigInteger(real) == integer;
+        if (right is long && left is double) return SameBreakValue(right, left);
+        return Equals(left, right);
+    }
+
     private static string Text(object? value) => value switch {
         null => "", CsvFormattedValue formatted => formatted.Text,
         DateTime date => date.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),

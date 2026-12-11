@@ -693,6 +693,13 @@ test("control breaks own their columns and defer subtotal and grand total to log
 
     assert.equal(table.querySelectorAll("tr.ir-break-total").length, 1);
     assert.equal(table.querySelectorAll("tr.ir-grand-total").length, 1);
+
+    columns[0].type = "number";
+    w.lastResult.rows[0].REGION = "1";
+    w.lastResult.rows[1].REGION = 1;
+    w.lastResult.breakTotals[0].key.REGION = "1";
+    renderGrid(w, table);
+    assert.equal(table.querySelectorAll("tr.ir-break-total").length, 1, "integer and real keys share a subtotal");
 });
 
 test("highlight rendering normalizes precedence and excludes disabled rules", () => {

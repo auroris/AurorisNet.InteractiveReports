@@ -210,13 +210,12 @@ public class ExprEmitterTests
     [Fact]
     public void Date_parts_on_iso_text_get_explicit_conversions_where_extract_is_strict()
     {
-        // EXTRACT rejects text on Oracle and Postgres; SQL Server converts ISO text
-        // implicitly and SQLite's strftime takes text natively.
+        // SQLite's strftime accepts text directly. Other dialects get an explicit conversion.
         Assert.Equal("EXTRACT(YEAR FROM TO_DATE(SUBSTR([NOTES], 1, 10), 'YYYY-MM-DD'))",
             Emit("YEAR(NOTES)", ReportDialect.Oracle).Sql);
         Assert.Equal("EXTRACT(MONTH FROM CAST([NOTES] AS TIMESTAMP))",
             Emit("MONTH(NOTES)", ReportDialect.Postgres).Sql);
-        Assert.Equal("YEAR([NOTES])", Emit("YEAR(NOTES)", ReportDialect.SqlServer).Sql);
+        Assert.Equal("YEAR(CAST([NOTES] AS DATETIME2))", Emit("YEAR(NOTES)", ReportDialect.SqlServer).Sql);
         Assert.Equal("CAST(strftime('%Y', [NOTES]) AS INTEGER)", Emit("YEAR(NOTES)", ReportDialect.Sqlite).Sql);
     }
 

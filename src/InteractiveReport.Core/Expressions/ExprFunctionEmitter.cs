@@ -542,7 +542,9 @@ internal static class ExprFunctionEmitter
         switch (context.Dialect)
         {
             case ReportDialect.SqlServer:
-                EmitPlain(context, part, arguments);
+                context.Append(part).Append('(');
+                EmitToDate(context, arguments);
+                context.Append(')');
                 break;
             case ReportDialect.Oracle or ReportDialect.Oracle11g:
                 context.Append("EXTRACT(").Append(part).Append(" FROM ");

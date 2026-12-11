@@ -270,6 +270,14 @@ public sealed class ConfiguredReportDocumentHttpTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Saving_an_oversized_document_returns_payload_too_large()
+    {
+        using var content = JsonContent.Create(new { title = new string('a', 1024 * 1024) });
+        using var response = await _client.PostAsync($"/api/reports/{ReportName}/saved", content, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
+    }
+
+    [Fact]
     public async Task A_configured_default_cannot_be_replaced_through_the_api()
     {
         using var saveResponse = await _client.PostAsync($"/api/reports/{ReportName}/saved", JsonContent.Create(new { title = "Candidate", state = new { v = 3 } }), TestContext.Current.CancellationToken);

@@ -326,9 +326,12 @@ internal static class CommandBuilder
                 };
             }
         }
+        else if (dialect == ReportDialect.SqlServer && value is DateTime)
+            p.DbType = DbType.DateTime2;
+
         // Microsoft.Data.Sqlite otherwise binds decimals as text, which breaks numeric comparisons.
         if (dialect == ReportDialect.Sqlite && value is decimal dec)
-            value = (double)dec;
+            value = dec is >= long.MinValue and <= long.MaxValue && decimal.IsInteger(dec) ? (object)(long)dec : (double)dec;
 
         p.ParameterName = name;
         p.Value = value ?? DBNull.Value;

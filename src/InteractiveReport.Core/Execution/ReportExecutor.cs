@@ -776,7 +776,7 @@ public sealed class ReportExecutor
         IReadOnlyDictionary<string, object?> left,
         IReadOnlyDictionary<string, object?> right,
         IReadOnlyList<ColumnModel> breaks)
-        => breaks.All(column => Equals(left[column.Name], right[column.Name]));
+        => breaks.All(column => Equals(NumericSeriesKey(left[column.Name]), NumericSeriesKey(right[column.Name])));
 
     /// <summary>
     /// Creates a query reader bound to the active connection, transaction, and request context.

@@ -78,6 +78,7 @@ Placeholders use the provider's own syntax, exactly as [context parameters](../A
 | | `nameEnd` | The earlier of the UTC instant of the midnight after `nameTo` in the report's zone, and `asOf` |
 | | `nameStartSeconds` | `nameStart` as whole seconds since 1970-01-01 UTC, an `Int64`, or `NULL` |
 | | `nameEndSeconds` | `nameEnd` as whole seconds since 1970-01-01 UTC, an `Int64`, or `NULL` |
+| | `nameEndMs` | `nameEnd` as whole milliseconds since 1970-01-01 UTC, an `Int64`, or `NULL` |
 | (every report with `parameters`) | `asOf` | The cutoff, a UTC instant |
 | | `asOfSeconds` | `asOf` as whole seconds since 1970-01-01 UTC, an `Int64` |
 

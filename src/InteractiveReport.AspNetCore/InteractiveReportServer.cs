@@ -511,7 +511,11 @@ internal sealed class InteractiveReportServer(
             try
             {
                 var state = saved is null ? ReportDocumentDefaults.Create(definition) : ReadDocumentState(saved);
-                configure?.Invoke(state);
+                try { configure?.Invoke(state); }
+                catch (ReportValidationException ex)
+                {
+                    return InteractiveReportServerResult<InteractiveReportLoadedDocument>.Failed(Validation(ex));
+                }
                 hydrated = await ExecuteQuery(definition, state, InteractiveReportAction.Query, context, ct);
             }
             catch (InteractiveReportAuthorizationDeniedException)
