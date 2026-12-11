@@ -52,6 +52,28 @@ public static class InteractiveReportHttpRequest
         };
     }
 
+    /// <summary>Bounds a posted report document, including requests sent without Content-Length.</summary>
+    internal static async Task<T> ReadDocument<T>(HttpContext http, CancellationToken ct) where T : new()
+    {
+        const int limit = 1024 * 1024;
+        static BadHttpRequestException TooLarge() => new("Report documents may contain at most 1 MiB.", StatusCodes.Status413PayloadTooLarge);
+        if (http.Request.ContentLength > limit) throw TooLarge();
+        using var document = new MemoryStream();
+        var buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(16 * 1024);
+        try
+        {
+            int read;
+            while ((read = await http.Request.Body.ReadAsync(buffer.AsMemory(), ct)) > 0)
+            {
+                if (document.Length + read > limit) throw TooLarge();
+                document.Write(buffer, 0, read);
+            }
+            document.Position = 0;
+            return System.Text.Json.JsonSerializer.Deserialize<T>(document, IrJson.Options) ?? new T();
+        }
+        finally { System.Buffers.ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
+    }
+
     /// <summary>The most characters <see cref="SafeFileName"/> keeps of a stem, before the extension.</summary>
     public const int MaxFileStem = 120;
 

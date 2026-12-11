@@ -126,6 +126,7 @@ internal static class ViewerPageEndpoints
     {
         // Trivially regenerated, and a stale shell across package upgrades would point at
         // mismatched bundles — nothing here is worth caching.
+        ctx.Response.Headers.Append("Content-Security-Policy", "img-src 'self' data:");
         ctx.Response.Headers.CacheControl = "no-store";
         return Results.Content(html, "text/html; charset=utf-8");
     }

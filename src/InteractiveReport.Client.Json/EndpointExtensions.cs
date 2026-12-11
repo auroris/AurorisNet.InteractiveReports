@@ -341,11 +341,15 @@ public static class EndpointExtensions
     /// <remarks>Consumes the JSON request body and may execute database commands.</remarks>
     private static async Task<IResult> PostQuery(string name, HttpContext ctx, CancellationToken ct)
     {
-        ReportState state;
+        InteractiveReportServerResult<ReportResult> queried;
         try
         {
-            state = await JsonSerializer.DeserializeAsync<ReportState>(ctx.Request.Body, IrJson.Options, ct)
-                ?? new ReportState();
+            queried = await Server(ctx).QueryPosted(name, token => InteractiveReportHttpRequest.ReadDocument<ReportState>(ctx, token),
+                Context(ctx), download: false, ct);
+        }
+        catch (BadHttpRequestException ex) when (ex.StatusCode == StatusCodes.Status413PayloadTooLarge)
+        {
+            return InteractiveReportHttpResult.Error(InteractiveReportErrorCodes.ReportDocumentTooLarge, ex.StatusCode);
         }
         catch (JsonException ex) when (IrJson.ParameterShapeError(ex, "$") is { } validation)
         {
@@ -360,7 +364,6 @@ public static class EndpointExtensions
                 ex.Message);
         }
 
-        var queried = await Server(ctx).Query(name, state, Context(ctx), ct);
         return queried.Failure is not null
             ? Failure(queried.Failure, ctx)
             : Results.Json(queried.Value, IrJson.Options);
@@ -376,13 +379,15 @@ public static class EndpointExtensions
     /// <returns>The bounded LOV JSON or a standardized access, validation, or server-error result.</returns>
     private static async Task<IResult> PostLov(string name, HttpContext ctx, CancellationToken ct)
     {
-        ReportLovRequest request;
+        InteractiveReportServerResult<ReportLovResult> resolved;
         try
         {
-            request = await JsonSerializer.DeserializeAsync<ReportLovRequest>(
-                ctx.Request.Body,
-                IrJson.Options,
-                ct) ?? new ReportLovRequest();
+            resolved = await Server(ctx).LovPosted(name, token => InteractiveReportHttpRequest.ReadDocument<ReportLovRequest>(ctx, token),
+                Context(ctx), ct);
+        }
+        catch (BadHttpRequestException ex) when (ex.StatusCode == StatusCodes.Status413PayloadTooLarge)
+        {
+            return InteractiveReportHttpResult.Error(InteractiveReportErrorCodes.ReportDocumentTooLarge, ex.StatusCode);
         }
         catch (JsonException ex) when (IrJson.ParameterShapeError(ex, "$.document") is { } validation)
         {
@@ -396,7 +401,6 @@ public static class EndpointExtensions
                 ex.Message);
         }
 
-        var resolved = await Server(ctx).Lov(name, request, Context(ctx), ct);
         return resolved.Failure is not null
             ? Failure(resolved.Failure, ctx)
             : Results.Json(resolved.Value, IrJson.Options);

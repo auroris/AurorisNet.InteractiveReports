@@ -40,14 +40,15 @@ public static class CsvReportPresentation
                 ? column with { Label = label }
                 : column)
             .ToArray();
-        var sourceRows = AppendPivotTotals(result, columns, presentation.Pivot);
+        var totals = PivotTotals(result, columns, presentation.Pivot);
+        var sourceRows = result.Rows.Concat(totals);
         var decimalColumns = columns
             .Where(column => IsNumber(column)
                 && sourceRows.Any(row => row.TryGetValue(column.Name, out var value) && HasFraction(value)))
             .Select(column => column.Name)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        var rows = sourceRows.Select(row =>
+        var rows = new ProjectedRows(result.Rows, totals, row =>
         {
             var rendered = new Dictionary<string, object?>(columns.Length, StringComparer.OrdinalIgnoreCase);
             foreach (var column in columns)
@@ -64,7 +65,7 @@ public static class CsvReportPresentation
                     decimalColumns.Contains(column.Name));
             }
             return (IReadOnlyDictionary<string, object?>)rendered;
-        }).ToArray();
+        });
 
         return new CsvReportTable(columns, rows);
     }
@@ -286,7 +287,7 @@ public static class CsvReportPresentation
         return column.Name;
     }
 
-    private static IReadOnlyList<IReadOnlyDictionary<string, object?>> AppendPivotTotals(
+    private static IReadOnlyList<IReadOnlyDictionary<string, object?>> PivotTotals(
         ReportResult result,
         IReadOnlyList<ColumnInfo> columns,
         TableComposable? lastShape)
@@ -295,7 +296,7 @@ public static class CsvReportPresentation
             || !lastShape.Kind.Trim().Equals("pivot", StringComparison.OrdinalIgnoreCase)
             || lastShape.Totals is not true
             || result.Aggregates.Count == 0)
-            return result.Rows;
+            return [];
 
         var visible = columns.Select(column => column.Name)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -309,7 +310,7 @@ public static class CsvReportPresentation
                 metric => JsonNamingPolicy.CamelCase.ConvertName(metric.Fn!.Value.ToString()),
                 StringComparer.OrdinalIgnoreCase);
 
-        var rows = result.Rows.ToList();
+        var totals = new List<IReadOnlyDictionary<string, object?>>();
         foreach (var function in TotalFunctionOrder)
         {
             var total = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
@@ -334,9 +335,9 @@ public static class CsvReportPresentation
                 total[column.Name] = value;
                 hasValue = true;
             }
-            if (hasValue) rows.Add(total);
+            if (hasValue) totals.Add(total);
         }
-        return rows;
+        return totals;
     }
 
     private static IReadOnlyList<ReportTable> TableChain(ReportState? document)
@@ -469,6 +470,25 @@ public static class CsvReportPresentation
             CultureInfo.InvariantCulture,
             DateTimeStyles.AllowWhiteSpaces,
             out date);
+    }
+
+    // Preserve indexed access for presentation clients while formatting one row at a time.
+    private sealed class ProjectedRows(
+        IReadOnlyList<IReadOnlyDictionary<string, object?>> values,
+        IReadOnlyList<IReadOnlyDictionary<string, object?>> totals,
+        Func<IReadOnlyDictionary<string, object?>, IReadOnlyDictionary<string, object?>> format)
+        : IReadOnlyList<IReadOnlyDictionary<string, object?>>
+    {
+        public int Count => values.Count + totals.Count;
+        public IReadOnlyDictionary<string, object?> this[int index]
+            => format(index < values.Count ? values[index] : totals[index - values.Count]);
+
+        public IEnumerator<IReadOnlyDictionary<string, object?>> GetEnumerator()
+        {
+            for (var index = 0; index < Count; index++) yield return this[index];
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
     private sealed record Presentation(

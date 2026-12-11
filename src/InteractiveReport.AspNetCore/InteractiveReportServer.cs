@@ -113,6 +113,16 @@ public interface IInteractiveReportServer
         InteractiveReportRequestContext context,
         CancellationToken ct = default);
 
+    /// <summary>Reads posted state after query or export authorization.</summary>
+    Task<InteractiveReportServerResult<ReportResult>> QueryPosted(
+        string reportName, Func<CancellationToken, Task<ReportState>> readState,
+        InteractiveReportRequestContext context, bool download, CancellationToken ct = default);
+
+    /// <summary>Reads a posted list-of-values request after authorization.</summary>
+    Task<InteractiveReportServerResult<ReportLovResult>> LovPosted(
+        string reportName, Func<CancellationToken, Task<ReportLovRequest>> readRequest,
+        InteractiveReportRequestContext context, CancellationToken ct = default);
+
     /// <summary>Hydrates the submitted document directly, without saved-document lookup or fallback.</summary>
     Task<InteractiveReportServerResult<ReportResult>> Query(
         string reportName,
@@ -560,13 +570,13 @@ internal sealed class InteractiveReportServer(
         ReportState state,
         InteractiveReportRequestContext context,
         CancellationToken ct = default)
-        => Query(reportName, state, savedReport: null, InteractiveReportAction.Query, requireDownload: false, context, ct);
+        => QueryPosted(reportName, _ => Task.FromResult(state), context, download: false, ct);
     public Task<InteractiveReportServerResult<ReportResult>> QueryForDownload(
         string reportName,
         ReportState state,
         InteractiveReportRequestContext context,
         CancellationToken ct = default)
-        => Query(reportName, state, savedReport: null, InteractiveReportAction.Export, requireDownload: true, context, ct);
+        => QueryPosted(reportName, _ => Task.FromResult(state), context, download: true, ct);
 
     public async Task<InteractiveReportServerResult<InteractiveReportSchema>> GetSchema(
         string reportName,
@@ -716,14 +726,18 @@ internal sealed class InteractiveReportServer(
         return result.Count > 0 ? result : null;
     }
 
-    public async Task<InteractiveReportServerResult<ReportLovResult>> Lov(
+    public Task<InteractiveReportServerResult<ReportLovResult>> Lov(
+        string reportName, ReportLovRequest request, InteractiveReportRequestContext context, CancellationToken ct = default)
+        => LovPosted(reportName, _ => Task.FromResult(request), context, ct);
+
+    public async Task<InteractiveReportServerResult<ReportLovResult>> LovPosted(
         string reportName,
-        ReportLovRequest request,
+        Func<CancellationToken, Task<ReportLovRequest>> readRequest,
         InteractiveReportRequestContext context,
         CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(reportName);
-        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(readRequest);
         ArgumentNullException.ThrowIfNull(context);
 
         var authorized = await AuthorizeQuery(
@@ -731,6 +745,7 @@ internal sealed class InteractiveReportServer(
         if (authorized.Failure is not null)
             return InteractiveReportServerResult<ReportLovResult>.Failed(authorized.Failure);
         var definition = authorized.Definition!;
+        var request = await readRequest(ct);
 
         try
         {
@@ -1815,28 +1830,27 @@ internal sealed class InteractiveReportServer(
 
     private static string NormalizeTitle(string title) => title.Trim().ToUpperInvariant();
 
-    private async Task<InteractiveReportServerResult<ReportResult>> Query(
+    public async Task<InteractiveReportServerResult<ReportResult>> QueryPosted(
         string reportName,
-        ReportState state,
-        SavedReportMetadata? savedReport,
-        InteractiveReportAction action,
-        bool requireDownload,
+        Func<CancellationToken, Task<ReportState>> readState,
         InteractiveReportRequestContext context,
+        bool download,
         CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(reportName);
-        ArgumentNullException.ThrowIfNull(state);
+        ArgumentNullException.ThrowIfNull(readState);
         ArgumentNullException.ThrowIfNull(context);
 
-        var authorized = await AuthorizeQuery(reportName, action, savedReport, context, ct);
+        var action = download ? InteractiveReportAction.Export : InteractiveReportAction.Query;
+        var authorized = await AuthorizeQuery(reportName, action, savedReport: null, context, ct);
         if (authorized.Failure is not null)
             return InteractiveReportServerResult<ReportResult>.Failed(authorized.Failure);
         var definition = authorized.Definition!;
 
-        if (requireDownload && authorization.CheckFeature(definition, ReportFeatures.Download) is { } disabled)
+        if (download && authorization.CheckFeature(definition, ReportFeatures.Download) is { } disabled)
             return InteractiveReportServerResult<ReportResult>.Failed(Failure(disabled));
 
-        return await ExecuteQuery(definition, state, action, context, ct);
+        return await ExecuteQuery(definition, await readState(ct), action, context, ct);
     }
 
     private async Task<InteractiveReportServerResult<ReportResult>> ExecuteQuery(

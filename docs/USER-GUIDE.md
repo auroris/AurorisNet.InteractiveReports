@@ -227,7 +227,7 @@ with the current settings.
 | Setting | Meaning |
 |---|---|
 | **Visible** | Same as showing or hiding the column in **Columns…**. A column shown again is added at the end. |
-| **Display As** | *Text (Default)*, *Link*, or *Image*. For a link, **URL Column** is the column holding the address and **Link Text Column** the column holding the text to show. For an image, **URL Column** holds the image address. Only `http`, `https`, `mailto`, and `tel` addresses become links, and only `http` and `https` addresses become images. |
+| **Display As** | *Text (Default)*, *Link*, or *Image*. For a link, **URL Column** is the column holding the address and **Link Text Column** the column holding the text to show. For an image, **URL Column** holds the image address. Only `http`, `https`, `mailto`, and `tel` addresses become links, and images must use `http` or `https` on the viewer’s own origin. |
 | **Alignment** | Left, Center, Right, or the default (numbers right, everything else left). |
 | **Format Mask** | An Excel-style format code for number and date columns, typed by hand or chosen from the **Preset** list, which copies the code into the box and shows an example beside each choice. See [Format masks](#format-masks). |
 | **Bold / Italic** | Text style for the column's cells. |
