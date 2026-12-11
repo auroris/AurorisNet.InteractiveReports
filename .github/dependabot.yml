@@ -61,9 +61,13 @@ updates:
           - minor
           - patch
     ignore:
+      # Patch and minor updates only. A new major version is rarely compatible (a package's next major usually needs the
+      # next .NET), so it waits for a deliberate upgrade.
+      - dependency-name: "*"
+        update-types:
+          - "version-update:semver-major"
       # Stay on the .NET major the libraries are written against (a new major means a new
-      # .NET release and a deliberate target-framework upgrade). Major updates of other
-      # packages still open pull requests, but CI leaves them for manual review.
+      # .NET release and a deliberate target-framework upgrade).
       - dependency-name: "Microsoft.Extensions.*"
         update-types:
           - "version-update:semver-major"
@@ -85,6 +89,12 @@ updates:
       interval: weekly
       day: monday
     open-pull-requests-limit: 5
+    ignore:
+      # Patch and minor updates only. A new major version is rarely compatible (a package's next major usually needs the
+      # next .NET), so it waits for a deliberate upgrade.
+      - dependency-name: "*"
+        update-types:
+          - "version-update:semver-major"
     groups:
       # Playwright drives the browser suite and the documentation screenshots; happy-dom
       # hosts the DOM unit tests. Neither is part of a package.
@@ -121,6 +131,12 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    ignore:
+      # Patch and minor updates only. A new major version is rarely compatible (a package's next major usually needs the
+      # next .NET), so it waits for a deliberate upgrade.
+      - dependency-name: "*"
+        update-types:
+          - "version-update:semver-major"
     groups:
       github-actions:
         patterns:
