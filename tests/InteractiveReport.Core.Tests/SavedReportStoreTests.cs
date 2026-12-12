@@ -21,6 +21,22 @@ public sealed class SqliteSavedReportStoreTests : SavedReportStoreCorpus
         new FixedConnectionFactory(() => new SqliteConnection(_cs)));
 
     [Fact]
+    public async Task Explicit_setup_recreates_a_dropped_table_on_the_same_store()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        ISavedReportStore store = CreateStore();
+        var setup = Assert.IsAssignableFrom<IReportStoreSetup<SavedReportStoreConfig>>(store.Setup);
+        await setup.InitializeAsync(ct);
+        await using var drop = _keepAlive.CreateCommand();
+        drop.CommandText = "DROP TABLE IR_SAVED_REPORTS";
+        await drop.ExecuteNonQueryAsync(ct);
+
+        await setup.InitializeAsync(ct);
+
+        Assert.Empty(await store.ListAll(ct));
+    }
+
+    [Fact]
     public async Task Configuration_change_initializes_and_uses_the_new_target_atomically()
     {
         var tableName = "IR_SAVED_A";

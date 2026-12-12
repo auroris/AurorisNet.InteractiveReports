@@ -73,7 +73,7 @@ public sealed class SqlSavedReportStore : ISavedReportStore, IReportStoreSetup<S
     async Task IReportStoreSetup<SavedReportStoreConfig>.InitializeAsync(CancellationToken ct)
     {
         var config = Configuration;
-        await using var connection = await OpenConnection(config, ct);
+        await using var connection = await OpenConnection(config, ct, verifySchema: true);
         if (!config.AutoCreate && !await TableIsUsable(connection, config, ct))
             throw new InvalidOperationException("The saved-report table is unavailable.");
     }
@@ -729,9 +729,10 @@ public sealed class SqlSavedReportStore : ISavedReportStore, IReportStoreSetup<S
     /// </summary>
     /// <param name="cfg">The validated connection, dialect, table, and auto-create settings.</param>
     /// <param name="ct">Signals that the operation should be canceled.</param>
+    /// <param name="verifySchema">Recheck the auto-created table during explicit setup.</param>
     /// <returns>A task whose result is the open database connection.</returns>
     /// <remarks>The caller owns the returned connection. A connection that fails to open or initialize is disposed here.</remarks>
-    private async Task<DbConnection> OpenConnection(SavedReportStoreConfig cfg, CancellationToken ct)
+    private async Task<DbConnection> OpenConnection(SavedReportStoreConfig cfg, CancellationToken ct, bool verifySchema = false)
     {
         var conn = _connections.CreateConnection(cfg.ConnectionName);
         try
@@ -750,7 +751,7 @@ public sealed class SqlSavedReportStore : ISavedReportStore, IReportStoreSetup<S
                 }
             }
             if (cfg.AutoCreate)
-                await EnsureCreated(conn, cfg, ct);
+                await EnsureCreated(conn, cfg, ct, verifySchema);
             return conn;
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
@@ -767,20 +768,25 @@ public sealed class SqlSavedReportStore : ISavedReportStore, IReportStoreSetup<S
     }
 
     /// <summary>
-    /// Creates an auto-managed saved-report table once per process and store target.
+    /// Creates an auto-managed saved-report table and rechecks it on explicit setup.
     /// </summary>
     /// <param name="conn">The open connection on which to run DDL.</param>
     /// <param name="cfg">The validated dialect and physical table settings.</param>
     /// <param name="ct">Signals that the operation should be canceled.</param>
+    /// <param name="verifySchema">Check table usability even when this target was created previously.</param>
     /// <returns>A task that completes after the table and unique indexes are ready.</returns>
     /// <remarks>Serializes initialization through <c>_createLock</c>, executes database writes, and caches successful targets in <c>_createdTargets</c>.</remarks>
-    private async Task EnsureCreated(DbConnection conn, SavedReportStoreConfig cfg, CancellationToken ct)
+    private async Task EnsureCreated(DbConnection conn, SavedReportStoreConfig cfg, CancellationToken ct, bool verifySchema)
     {
         var target = new StoreTarget(cfg.ConnectionName, cfg.Dialect, cfg.TableName);
         await _createLock.WaitAsync(ct);
         try
         {
-            if (_createdTargets.Contains(target)) return;
+            if (_createdTargets.Contains(target))
+            {
+                if (!verifySchema || await TableIsUsable(conn, cfg, ct)) return;
+                _createdTargets.Remove(target);
+            }
             await using var cmd = conn.CreateCommand();
             try
             {
@@ -805,6 +811,8 @@ public sealed class SqlSavedReportStore : ISavedReportStore, IReportStoreSetup<S
                 LogStoreError(cfg, ex, "schema initialization");
                 throw;
             }
+            if (verifySchema && !await TableIsUsable(conn, cfg, ct))
+                throw new InvalidOperationException("The saved-report table is unavailable.");
             _createdTargets.Add(target);
         }
         finally
@@ -816,7 +824,7 @@ public sealed class SqlSavedReportStore : ISavedReportStore, IReportStoreSetup<S
     /// <summary>
     /// Determines whether this account can already read every column the store uses, without writing anything.
     /// </summary>
-    /// <param name="conn">The open connection whose DDL was refused.</param>
+    /// <param name="conn">The open connection to the saved-report database.</param>
     /// <param name="cfg">The validated dialect and physical table settings.</param>
     /// <param name="ct">Signals that the operation should be canceled.</param>
     /// <returns><see langword="true"/> when an empty read of the table succeeds; otherwise, <see langword="false"/>.</returns>
