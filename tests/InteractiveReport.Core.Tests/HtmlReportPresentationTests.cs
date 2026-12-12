@@ -22,6 +22,9 @@ public sealed class HtmlReportPresentationTests
             } },
         };
         var html = HtmlReportPresentation.Render("<Title>", result, "all", "A4", true);
+        var tabloid = HtmlReportPresentation.Render("Print", result, "all", "Tabloid", true, "<unsafe> & cutoff");
+        Assert.Contains("size:17in 11in;", tabloid);
+        Assert.Contains("&lt;unsafe&gt; &amp; cutoff</p></header>", tabloid);
         Assert.DoesNotContain("<script>", html);
         Assert.Contains("&lt;Title&gt;", html);
         Assert.Contains("Subtotal", html);

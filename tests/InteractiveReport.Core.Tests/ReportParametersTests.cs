@@ -433,7 +433,7 @@ public sealed class ReportParametersTests(SqliteE2EFixture database) : IClassFix
         var saved = await executor.PrepareSavedState(def, state, Context, ct);
         Assert.Null(saved.AsOf);
         Assert.Equal("2", saved.Parameters!["p0"].GetRawText());
-        Assert.Equal(3L, Assert.Single((await executor.Query(def, state, Context, forDownload: true, ct)).Rows)["id"]);
+        Assert.Equal(3L, Assert.Single((await executor.Query(def, state, Context, ReportDelivery.Download, ct)).Rows)["id"]);
         Assert.Same(schema, await executor.GetSchema(def, Context, ct, Now.AddDays(2)));
         def.Parameters["p0"].Type = ReportParameterType.Text;
         Assert.NotSame(schema, await executor.GetSchema(def, Context, ct));

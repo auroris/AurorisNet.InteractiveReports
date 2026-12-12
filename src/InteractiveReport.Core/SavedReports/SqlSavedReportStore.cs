@@ -22,7 +22,7 @@ namespace InteractiveReport.Core.SavedReports;
 /// Provider-independent representations keep timestamps as round-trip UTC text, Boolean flags as
 /// <c>0</c>/<c>1</c>, and origins as stable text tokens.
 /// </summary>
-public sealed class SqlSavedReportStore : ISavedReportStore
+public sealed class SqlSavedReportStore : ISavedReportStore, IReportStoreSetup<SavedReportStoreConfig>
 {
     private const int TimeoutSeconds = 30;
     private static readonly IReadOnlyDictionary<string, object?> NoParams = new Dictionary<string, object?>();
@@ -67,6 +67,16 @@ public sealed class SqlSavedReportStore : ISavedReportStore
     /// </summary>
     /// <exception cref="InvalidOperationException">Thrown when saved-report storage is not configured or names an invalid table.</exception>
     public SavedReportStoreConfig Configuration => Validated(_config());
+
+    IReadOnlyList<string> IReportStoreSetup<SavedReportStoreConfig>.SchemaStatements(SavedReportStoreConfig config) => SchemaStatements(config);
+
+    async Task IReportStoreSetup<SavedReportStoreConfig>.InitializeAsync(CancellationToken ct)
+    {
+        var config = Configuration;
+        await using var connection = await OpenConnection(config, ct);
+        if (!config.AutoCreate && !await TableIsUsable(connection, config, ct))
+            throw new InvalidOperationException("The saved-report table is unavailable.");
+    }
 
     /// <summary>
     /// Gets the statements auto-create runs, in order, for an administrator who creates the objects

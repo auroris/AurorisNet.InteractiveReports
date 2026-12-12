@@ -78,7 +78,7 @@ public static partial class DemoHost
                 case "csv":
                     var state = Read<ReportState>(json);
                     state.Page = new PageRequest { Index = 1, Size = 0 };
-                    var result = await Executor.Query(definition, state, Context, forDownload: true, default);
+                    var result = await Executor.Query(definition, state, Context, ReportDelivery.Download, default);
                     var truncated = result.TotalRows > result.Rows.Count;
                     if (operation == "html")
                     {

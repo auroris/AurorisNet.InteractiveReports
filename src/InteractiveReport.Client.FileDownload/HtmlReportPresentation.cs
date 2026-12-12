@@ -70,22 +70,34 @@ public static class HtmlReportPresentation
 
     /// <summary>Applies labels, masks, visible columns, breaks and totals. Charts are rendered as data tables.</summary>
     public static string Render(string title, ReportResult result, string scope = "all", string pageSize = "A4", bool landscape = false)
+        => Render(title, result, scope, pageSize, landscape, null);
+
+    /// <summary>Renders a report with a plain-text line beneath the row counts.</summary>
+    public static string Render(string title, ReportResult result, string scope, string pageSize, bool landscape, string? metadata)
     {
         ArgumentNullException.ThrowIfNull(title);
         ArgumentNullException.ThrowIfNull(result);
         if (scope is not ("all" or "page")) throw new ArgumentOutOfRangeException(nameof(scope));
-        if (pageSize is not ("A4" or "Letter" or "Legal")) throw new ArgumentOutOfRangeException(nameof(pageSize));
+        var paper = pageSize switch
+        {
+            "Tabloid" => landscape ? "17in 11in" : "11in 17in",
+            "A3" or "A4" or "A5" or "Letter" or "Legal" => pageSize + (landscape ? " landscape" : " portrait"),
+            _ => throw new ArgumentOutOfRangeException(nameof(pageSize)),
+        };
         var table = CsvReportPresentation.Render(result);
         var hasTotals = result.Aggregates.Values.Any(v => v.Count > 0)
             || result.BreakTotals.Any(b => b.Aggregates.Values.Any(v => v.Count > 0));
         var columnCount = Math.Max(1, table.Columns.Count + (hasTotals ? 1 : 0));
         var html = new StringBuilder("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>")
             .Append(E(title)).Append("</title><style>")
-            .Append("@page{size:").Append(pageSize).Append(landscape ? " landscape" : " portrait")
+            .Append("@page{size:").Append(paper)
             .Append(";margin:20mm 15mm}").Append(Styles)
             .Append("</style></head><body><main class=\"report\"><header class=\"report-header\"><h1 id=\"report-title\">").Append(E(title)).Append("</h1><p class=\"report-meta\">")
             .Append(scope == "all" ? "All matching rows" : $"Current page ({result.Page.Index})")
-            .Append(" · ").Append(result.Rows.Count).Append(" of ").Append(result.TotalRows).Append(" rows</p></header>");
+            .Append(" · ").Append(result.Rows.Count).Append(" of ").Append(result.TotalRows).Append(" rows</p>");
+        if (!string.IsNullOrEmpty(metadata))
+            html.Append("<p class=\"report-meta\">").Append(E(metadata)).Append("</p>");
+        html.Append("</header>");
         if (result.Ignored.Count > 0)
             html.Append("<p class=\"notice\">Some saved settings no longer apply: ").Append(E(string.Join("; ", result.Ignored.Select(x => x.Detail)))).Append("</p>");
         var isChart = false;

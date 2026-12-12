@@ -357,7 +357,7 @@ public static class EndpointExtensions
         }
         catch (JsonException ex) when (IrJson.ParameterShapeError(ex, "$") is { } validation)
         {
-            return Failure(InteractiveReportServer.Validation(validation), ctx);
+            return Failure(InteractiveReportFailure.FromValidation(validation), ctx);
         }
         catch (JsonException ex)
         {
@@ -395,7 +395,7 @@ public static class EndpointExtensions
         }
         catch (JsonException ex) when (IrJson.ParameterShapeError(ex, "$.document") is { } validation)
         {
-            return Failure(InteractiveReportServer.Validation(validation), ctx);
+            return Failure(InteractiveReportFailure.FromValidation(validation), ctx);
         }
         catch (JsonException ex)
         {

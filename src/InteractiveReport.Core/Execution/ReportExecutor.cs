@@ -15,6 +15,8 @@ using SqlKata.Compilers;
 
 namespace InteractiveReport.Core.Execution;
 
+internal enum ReportDelivery { Query, Download, Print }
+
 /// <summary>
 /// ReportExecutor orchestrates one report request by discovering its schema, validating state, composing,
 /// executing, and shaping the result. Each request runs sequentially on one prepared
@@ -167,16 +169,17 @@ public sealed class ReportExecutor
         ReportState state,
         IReadOnlyDictionary<string, object?> contextParams,
         CancellationToken ct = default)
-        => Query(definition, state, contextParams, forDownload: false, ct);
+        => Query(definition, state, contextParams, ReportDelivery.Query, ct);
 
     /// <summary>Executes the same authorized query pipeline with the file writer's calendar delivery limit.</summary>
     internal async Task<ReportResult> Query(
         ReportDefinition definition,
         ReportState state,
         IReadOnlyDictionary<string, object?> contextParams,
-        bool forDownload,
+        ReportDelivery delivery,
         CancellationToken ct)
     {
+        if (delivery == ReportDelivery.Download) definition = definition.ForExport();
         var evaluationUtcNow = _clock.GetUtcNow().UtcDateTime;
         var refreshed = await RefreshSchemaCachesCore(
             definition,
@@ -184,7 +187,7 @@ public sealed class ReportExecutor
             contextParams,
             evaluationUtcNow,
             ct,
-            forDownload ? QueryPurpose.Download : QueryPurpose.Query);
+            delivery == ReportDelivery.Query ? QueryPurpose.Query : QueryPurpose.Download);
         var target = refreshed.Document.Tables is { Count: > 0 }
             ? refreshed.Document.ActiveTable!
             : "definition";

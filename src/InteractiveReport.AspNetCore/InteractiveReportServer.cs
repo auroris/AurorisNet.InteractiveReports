@@ -31,7 +31,24 @@ public sealed record InteractiveReportFailure(
     string Code,
     string? Details = null,
     string? TraceIdentifier = null,
-    IReadOnlyDictionary<string, string[]>? Validation = null);
+    IReadOnlyDictionary<string, string[]>? Validation = null)
+{
+    /// <summary>Flattens structured report-state validation errors into one transport-neutral failure.</summary>
+    public static InteractiveReportFailure FromValidation(ReportValidationException ex)
+        => new(
+            InteractiveReportFailureKind.Invalid,
+            InteractiveReportErrorCodes.ReportStateInvalid,
+            string.Join(
+                Environment.NewLine,
+                ex.Errors.Select(error => string.IsNullOrWhiteSpace(error.Path)
+                    ? error.Message
+                    : $"{error.Path}: {error.Message}")),
+            Validation: ex.Errors
+                .GroupBy(error => error.Path)
+                .ToDictionary(
+                    group => group.Key,
+                    group => group.Select(error => error.Message).ToArray()));
+}
 
 /// <summary>Contains either a successful server value or a transport-neutral failure.</summary>
 /// <param name="Value">The value, when the call succeeded.</param>
@@ -133,6 +150,11 @@ public interface IInteractiveReportServer
         ReportState state,
         InteractiveReportRequestContext context,
         CancellationToken ct = default);
+
+    /// <summary>Authorizes an export and renders all dates, retaining the normal row cap for print previews.</summary>
+    Task<InteractiveReportServerResult<ReportResult>> QueryForPrint(
+        string reportName, ReportState state, InteractiveReportRequestContext context, CancellationToken ct = default)
+        => QueryForDownload(reportName, state, context, ct);
 
     /// <summary>
     /// Discovers the authorized schema for a report: its columns, edit link, per-column overrides,
@@ -514,9 +536,9 @@ internal sealed class InteractiveReportServer(
                 try { configure?.Invoke(state); }
                 catch (ReportValidationException ex)
                 {
-                    return InteractiveReportServerResult<InteractiveReportLoadedDocument>.Failed(Validation(ex));
+                    return InteractiveReportServerResult<InteractiveReportLoadedDocument>.Failed(InteractiveReportFailure.FromValidation(ex));
                 }
-                hydrated = await ExecuteQuery(definition, state, InteractiveReportAction.Query, context, ct);
+                hydrated = await ExecuteQuery(definition, state, ReportDelivery.Query, context, ct);
             }
             catch (InteractiveReportAuthorizationDeniedException)
             {
@@ -529,7 +551,7 @@ internal sealed class InteractiveReportServer(
             }
             catch (ReportValidationException ex)
             {
-                hydrated = InteractiveReportServerResult<ReportResult>.Failed(Validation(ex));
+                hydrated = InteractiveReportServerResult<ReportResult>.Failed(InteractiveReportFailure.FromValidation(ex));
             }
             catch (Exception ex)
             {
@@ -580,6 +602,10 @@ internal sealed class InteractiveReportServer(
         InteractiveReportRequestContext context,
         CancellationToken ct = default)
         => QueryPosted(reportName, _ => Task.FromResult(state), context, download: true, ct);
+
+    public Task<InteractiveReportServerResult<ReportResult>> QueryForPrint(
+        string reportName, ReportState state, InteractiveReportRequestContext context, CancellationToken ct = default)
+        => QueryPostedCore(reportName, _ => Task.FromResult(state), context, ReportDelivery.Print, ct);
 
     public async Task<InteractiveReportServerResult<InteractiveReportSchema>> GetSchema(
         string reportName,
@@ -657,7 +683,7 @@ internal sealed class InteractiveReportServer(
         }
         catch (ReportValidationException ex)
         {
-            return InteractiveReportServerResult<ReportLovResult>.Failed(Validation(ex));
+            return InteractiveReportServerResult<ReportLovResult>.Failed(InteractiveReportFailure.FromValidation(ex));
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -1112,7 +1138,7 @@ internal sealed class InteractiveReportServer(
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (ReportValidationException ex)
         {
-            return InteractiveReportServerResult<InteractiveReportDocumentExport>.Failed(Validation(ex));
+            return InteractiveReportServerResult<InteractiveReportDocumentExport>.Failed(InteractiveReportFailure.FromValidation(ex));
         }
         catch (JsonException)
         {
@@ -1261,7 +1287,7 @@ internal sealed class InteractiveReportServer(
         }
         catch (JsonException ex) when (IrJson.ParameterShapeError(ex, "$.state") is { } validation)
         {
-            return InteractiveReportServerResult<SavedReportSummary>.Failed(Validation(validation));
+            return InteractiveReportServerResult<SavedReportSummary>.Failed(InteractiveReportFailure.FromValidation(validation));
         }
         catch (JsonException ex)
         {
@@ -1424,7 +1450,7 @@ internal sealed class InteractiveReportServer(
         }
         catch (JsonException ex) when (IrJson.ParameterShapeError(ex, "$.state") is { } validation)
         {
-            return InteractiveReportServerResult<SavedReportSummary>.Failed(Validation(validation));
+            return InteractiveReportServerResult<SavedReportSummary>.Failed(InteractiveReportFailure.FromValidation(validation));
         }
         catch (JsonException ex)
         {
@@ -1662,7 +1688,7 @@ internal sealed class InteractiveReportServer(
                 operation,
                 ex.Errors.Count,
                 context.TraceIdentifier);
-            return Validation(ex);
+            return InteractiveReportFailure.FromValidation(ex);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -1726,33 +1752,38 @@ internal sealed class InteractiveReportServer(
 
     private static string NormalizeTitle(string title) => title.Trim().ToUpperInvariant();
 
-    public async Task<InteractiveReportServerResult<ReportResult>> QueryPosted(
+    public Task<InteractiveReportServerResult<ReportResult>> QueryPosted(
         string reportName,
         Func<CancellationToken, Task<ReportState>> readState,
         InteractiveReportRequestContext context,
         bool download,
         CancellationToken ct)
+        => QueryPostedCore(reportName, readState, context, download ? ReportDelivery.Download : ReportDelivery.Query, ct);
+
+    private async Task<InteractiveReportServerResult<ReportResult>> QueryPostedCore(
+        string reportName, Func<CancellationToken, Task<ReportState>> readState,
+        InteractiveReportRequestContext context, ReportDelivery delivery, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(reportName);
         ArgumentNullException.ThrowIfNull(readState);
         ArgumentNullException.ThrowIfNull(context);
 
-        var action = download ? InteractiveReportAction.Export : InteractiveReportAction.Query;
+        var action = delivery == ReportDelivery.Query ? InteractiveReportAction.Query : InteractiveReportAction.Export;
         var authorized = await AuthorizeQuery(reportName, action, savedReport: null, context, ct);
         if (authorized.Failure is not null)
             return InteractiveReportServerResult<ReportResult>.Failed(authorized.Failure);
         var definition = authorized.Definition!;
 
-        if (download && authorization.CheckFeature(definition, ReportFeatures.Download) is { } disabled)
+        if (action == InteractiveReportAction.Export && authorization.CheckFeature(definition, ReportFeatures.Download) is { } disabled)
             return InteractiveReportServerResult<ReportResult>.Failed(Failure(disabled));
 
-        return await ExecuteQuery(definition, await readState(ct), action, context, ct);
+        return await ExecuteQuery(definition, await readState(ct), delivery, context, ct);
     }
 
     private async Task<InteractiveReportServerResult<ReportResult>> ExecuteQuery(
         ReportDefinition definition,
         ReportState state,
-        InteractiveReportAction action,
+        ReportDelivery delivery,
         InteractiveReportRequestContext context,
         CancellationToken ct)
     {
@@ -1761,7 +1792,7 @@ internal sealed class InteractiveReportServer(
             var prepared = await PrepareQuery(definition, context, ct);
             definition = prepared.Definition;
             var contextParameters = prepared.Parameters;
-            var result = await executor.Query(definition, state, contextParameters, action == InteractiveReportAction.Export, ct);
+            var result = await executor.Query(definition, state, contextParameters, delivery, ct);
             var truncated = result.Page.Size == 0 && result.TotalRows > result.Rows.Count;
             return InteractiveReportServerResult<ReportResult>.Success(result, truncated, definition.Title);
         }
@@ -1771,7 +1802,7 @@ internal sealed class InteractiveReportServer(
         }
         catch (ReportValidationException ex)
         {
-            return InteractiveReportServerResult<ReportResult>.Failed(Validation(ex));
+            return InteractiveReportServerResult<ReportResult>.Failed(InteractiveReportFailure.FromValidation(ex));
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -1780,7 +1811,7 @@ internal sealed class InteractiveReportServer(
         catch (Exception ex)
         {
             return InteractiveReportServerResult<ReportResult>.Failed(
-                Internal(definition.Name, action == InteractiveReportAction.Export ? "export query" : "query", context, ex));
+                Internal(definition.Name, delivery != ReportDelivery.Query ? "export query" : "query", context, ex));
         }
     }
 
@@ -1908,22 +1939,6 @@ internal sealed class InteractiveReportServer(
             context.TraceIdentifier);
         return denied;
     }
-
-    /// <summary>Flattens structured report-state validation errors into one transport-neutral failure.</summary>
-    public static InteractiveReportFailure Validation(ReportValidationException ex)
-        => new(
-            InteractiveReportFailureKind.Invalid,
-            InteractiveReportErrorCodes.ReportStateInvalid,
-            string.Join(
-                Environment.NewLine,
-                ex.Errors.Select(error => string.IsNullOrWhiteSpace(error.Path)
-                    ? error.Message
-                    : $"{error.Path}: {error.Message}")),
-            Validation: ex.Errors
-                .GroupBy(error => error.Path)
-                .ToDictionary(
-                    group => group.Key,
-                    group => group.Select(error => error.Message).ToArray()));
 
     private InteractiveReportFailure Internal(
         string reportName,

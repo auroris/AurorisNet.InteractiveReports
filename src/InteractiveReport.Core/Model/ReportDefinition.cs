@@ -157,6 +157,17 @@ public sealed class ReportDefinition
     /// </summary>
     public int MaxRows { get; set; } = 100_000;
 
+    /// <summary>Optional file export limit. Null inherits MaxRows, and a nonpositive value exports all rows.</summary>
+    public int? MaxExportRows { get; set; }
+
+    internal ReportDefinition ForExport()
+    {
+        if (MaxExportRows is not { } limit || limit == MaxRows) return this;
+        var copy = (ReportDefinition)MemberwiseClone();
+        copy.MaxRows = limit;
+        return copy;
+    }
+
     /// <summary>Gets or sets the positive page size used when a request does not supply paging.</summary>
     public int DefaultPageSize { get; set; } = 50;
 

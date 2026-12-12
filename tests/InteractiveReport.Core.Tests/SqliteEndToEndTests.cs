@@ -508,6 +508,22 @@ public sealed class SqliteEndToEndTests : IClassFixture<SqliteE2EFixture>
     }
 
     [Fact]
+    public async Task Export_limits_are_independent_of_unpaged_queries_on_the_same_definition()
+    {
+        var definition = Definition;
+        definition.MaxRows = 2;
+        definition.MaxExportRows = 0;
+        var state = Doc(page: new PageRequest { Index = 1, Size = 0 });
+        var ct = TestContext.Current.CancellationToken;
+
+        Assert.Equal(10, (await _executor.Query(definition, state, NoParams, ReportDelivery.Download, ct)).Rows.Count);
+        Assert.Equal(2, (await _executor.Query(definition, state, NoParams, ct)).Rows.Count);
+        Assert.Equal(2, (await _executor.Query(definition, state, NoParams, ReportDelivery.Print, ct)).Rows.Count);
+        definition.MaxExportRows = 3;
+        Assert.Equal(3, (await _executor.Query(definition, state, NoParams, ReportDelivery.Download, ct)).Rows.Count);
+    }
+
+    [Fact]
     public async Task Search_is_case_insensitive_across_text_columns()
     {
         var result = await _executor.Query(Definition, Doc(search: "ACME"), NoParams, TestContext.Current.CancellationToken);

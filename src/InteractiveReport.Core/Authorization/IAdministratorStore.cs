@@ -10,6 +10,9 @@ namespace InteractiveReport.Core.Authorization;
 /// </summary>
 public interface IAdministratorStore
 {
+    /// <summary>Optional database setup supplied by the store.</summary>
+    IReportStoreSetup<AdministratorStoreConfig>? Setup => this as IReportStoreSetup<AdministratorStoreConfig>;
+
     /// <summary>
     /// Lists every granted identity.
     /// </summary>

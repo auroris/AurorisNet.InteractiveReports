@@ -14,7 +14,7 @@ namespace InteractiveReport.Core.Authorization;
 /// connection. The identity is the key, compared ordinally, and optional table creation is
 /// serialized per target.
 /// </summary>
-public sealed class SqlAdministratorStore : IAdministratorStore
+public sealed class SqlAdministratorStore : IAdministratorStore, IReportStoreSetup<AdministratorStoreConfig>
 {
     private const int TimeoutSeconds = 30;
     private static readonly IReadOnlyDictionary<string, object?> NoParams =
@@ -61,6 +61,14 @@ public sealed class SqlAdministratorStore : IAdministratorStore
     /// </summary>
     /// <exception cref="InvalidOperationException">Thrown when saved-report storage is not configured or names an invalid table.</exception>
     public AdministratorStoreConfig Configuration => Validated(_config());
+
+    IReadOnlyList<string> IReportStoreSetup<AdministratorStoreConfig>.SchemaStatements(AdministratorStoreConfig config) => SchemaStatements(config);
+
+    async Task IReportStoreSetup<AdministratorStoreConfig>.InitializeAsync(CancellationToken ct)
+    {
+        var config = Configuration;
+        await using var connection = await OpenConnection(config, ct);
+    }
 
     /// <summary>
     /// Gets the statement auto-create runs, for an administrator who creates the table by hand.

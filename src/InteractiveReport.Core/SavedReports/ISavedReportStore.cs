@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using InteractiveReport.Core.Model;
 
 namespace InteractiveReport.Core.SavedReports;
 
@@ -8,6 +9,9 @@ namespace InteractiveReport.Core.SavedReports;
 /// </summary>
 public interface ISavedReportStore
 {
+    /// <summary>Optional database setup supplied by the store. Decorators forward their inner store's setup.</summary>
+    IReportStoreSetup<SavedReportStoreConfig>? Setup => this as IReportStoreSetup<SavedReportStoreConfig>;
+
     /// <summary>
     /// Returns one detached, coherent version of the complete row. Metadata and <c>StateJson</c> must come
     /// from the same authoritative version, and later store mutations must not mutate the returned instance.

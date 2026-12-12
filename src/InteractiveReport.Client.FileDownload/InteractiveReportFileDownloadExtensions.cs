@@ -174,7 +174,7 @@ public static class InteractiveReportFileDownloadExtensions
         }
         catch (JsonException ex) when (IrJson.ParameterShapeError(ex, "$") is { } validation)
         {
-            return Failure(InteractiveReportServer.Validation(validation), http);
+            return Failure(InteractiveReportFailure.FromValidation(validation), http);
         }
         catch (JsonException ex)
         {
