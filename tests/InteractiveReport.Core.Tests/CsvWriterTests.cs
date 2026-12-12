@@ -48,6 +48,17 @@ public class CsvWriterTests
     }
 
     [Fact]
+    public void An_event_and_its_exclusive_cutoff_remain_distinct_down_to_a_tick()
+    {
+        var at = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
+        var offset = new DateTimeOffset(at).ToOffset(TimeSpan.FromHours(-7));
+        var csv = WriteString(Row(at, at.AddMilliseconds(1)), Row(offset, offset.AddTicks(1)));
+
+        Assert.Contains("2026-12-01 00:00:00,2026-12-01 00:00:00.001\r\n", csv);
+        Assert.Contains("2026-11-30 17:00:00 -07:00,2026-11-30 17:00:00.0000001 -07:00\r\n", csv);
+    }
+
+    [Fact]
     public void Decimal_formatting_is_invariant_culture()
     {
         var csv = WriteString(Row("x", 1234.56m));

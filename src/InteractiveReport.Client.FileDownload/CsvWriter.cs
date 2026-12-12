@@ -174,8 +174,8 @@ public static class CsvWriter
         // "-$1,234.50" is a number. Anything else at the front of masked text came from the
         // mask, and masks are document-authored.
         CsvFormattedValue formatted => (formatted.Text, !RenderedNegativeNumber(formatted.Text)),
-        DateTime date => (date.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture), false),
-        DateTimeOffset date => (date.ToString("yyyy-MM-dd HH:mm:ss zzz", CultureInfo.InvariantCulture), false),
+        DateTime date => (date.ToString("yyyy-MM-dd HH:mm:ss.FFFFFFF", CultureInfo.InvariantCulture), false),
+        DateTimeOffset date => (date.ToString("yyyy-MM-dd HH:mm:ss.FFFFFFF zzz", CultureInfo.InvariantCulture), false),
         DateOnly date => (date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), false),
         TimeOnly time => (time.ToString("HH:mm:ss", CultureInfo.InvariantCulture), false),
         bool boolean => (boolean ? "true" : "false", false),
