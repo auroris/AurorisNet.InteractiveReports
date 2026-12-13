@@ -13,6 +13,28 @@ async function openPeriodReport(page, language = "en") {
     return { schema: await (await schema).json(), result: (await load.json()).result };
 }
 
+async function expectCutoff(page, bar, asOf, timeZone) {
+    const cutoff = await page.evaluate(({ asOf, timeZone }) => new Intl.DateTimeFormat("en", {
+        dateStyle: "medium", timeStyle: "short", timeZone,
+    }).format(new Date(asOf)), { asOf, timeZone });
+    await expect(bar.getByText(`Data through ${cutoff} (${timeZone})`, { exact: true })).toBeVisible();
+}
+
+test("an unsupported server time zone falls back to UTC only for the cutoff", async ({ page }) => {
+    await page.route("**/api/reports/ordersByPeriod/schema", async route => {
+        const response = await route.fetch();
+        const schema = await response.json();
+        await route.fulfill({ response, json: { ...schema, timeZone: "Alberta Standard Time", today: "2025-03-01" } });
+    });
+    const { result } = await openPeriodReport(page);
+    const bar = page.getByRole("group", { name: "Report parameters", exact: true });
+    await expectCutoff(page, bar, result.document.asOf, "UTC");
+
+    const applied = await waitForQuery(page, () => bar.getByRole("button", { name: "Last month" }).click());
+    expect(applied.request().postDataJSON().parameters.period).toEqual({ from: "2025-02-01", to: "2025-02-28" });
+    await expectCutoff(page, bar, (await applied.json()).document.asOf, "UTC");
+});
+
 test("edits stay pending until Apply, then the Workbench shows matching orders and their cutoff", async ({ page }) => {
     const { schema, result: initial } = await openPeriodReport(page);
     const bar = page.getByRole("group", { name: "Report parameters", exact: true });
@@ -54,10 +76,7 @@ test("edits stay pending until Apply, then the Workbench shows matching orders a
         await expect(rows.nth(index).getByRole("cell", { name: String(order.ORDER_ID), exact: true })).toBeVisible();
         await expect(rows.nth(index).getByRole("cell", { name: order.REGION, exact: true })).toBeVisible();
     }
-    const cutoff = await page.evaluate(({ asOf, timeZone }) => new Intl.DateTimeFormat("en", {
-        dateStyle: "medium", timeStyle: "short", timeZone,
-    }).format(new Date(asOf)), { asOf: result.document.asOf, timeZone: schema.timeZone });
-    await expect(bar.getByText(`Data through ${cutoff} (${schema.timeZone})`, { exact: true })).toBeVisible();
+    await expectCutoff(page, bar, result.document.asOf, schema.timeZone);
     await expect(bar.getByRole("status")).not.toContainText(/changed/i);
 
     const reset = await waitForQuery(page, () => bar.getByRole("button", { name: "Reset", exact: true }).click());
@@ -187,7 +206,7 @@ test("the embedding page sends one period and cutoff to its grouped summary, det
     const exported = await exportResponse;
     expect(exported.request().postDataJSON()).toMatchObject(shared);
     const file = await savedFile;
-    expect(file.suggestedFilename()).toMatch(/^ordersByPeriod\.csv$/i);
+    expect(file.suggestedFilename()).toBe(`Orders-by-period-${period.from}-${period.to}.csv`);
     expect(await file.failure()).toBeNull();
     expect(await exported.text()).toContain("NORTH");
 });

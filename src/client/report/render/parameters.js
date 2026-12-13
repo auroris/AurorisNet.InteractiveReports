@@ -31,9 +31,23 @@ function fillFields(form, specs, values) {
     }
 }
 
+/** A server-local Windows zone can be unknown to Intl. Only the cutoff display falls back to UTC. */
+function cutoffText(w, cutoff) {
+    const options = { timeZone: w.schema.timeZone, dateStyle: "medium", timeStyle: "short" };
+    let formatter;
+    try {
+        formatter = new Intl.DateTimeFormat(w.locale, options);
+    } catch (error) {
+        if (!(error instanceof RangeError)) throw error;
+        options.timeZone = "UTC";
+        formatter = new Intl.DateTimeFormat(w.locale, options);
+    }
+    return w.t("parameters.cutoff", { asOf: formatter.format(new Date(cutoff)), timeZone: options.timeZone });
+}
+
 /** Owns the parameter fields until the next accepted query replaces their values and cutoff. */
 function ParameterBar({ w }) {
-    const { parameters, timeZone, today } = w.schema;
+    const { parameters, today } = w.schema;
     const accepted = w.downloadOnly ? w.doc : w.lastResult?.document;
     const form = useRef(null);
     const errorId = useId();
@@ -119,9 +133,7 @@ function ParameterBar({ w }) {
             } }, w.t("menu.reset")))),
     h("div", { role: "status", class: styles.status }, dirty ? w.t("parameters.changed") : ""),
     error && h("p", { id: errorId, class: styles.error, role: "alert" }, error.message),
-    cutoff && parameters.some(spec => spec.type === "period") && h("p", { class: styles.cutoff },
-        w.t("parameters.cutoff", { asOf: new Intl.DateTimeFormat(w.locale, { timeZone, dateStyle: "medium", timeStyle: "short" })
-            .format(new Date(cutoff)), timeZone })));
+    cutoff && parameters.some(spec => spec.type === "period") && h("p", { class: styles.cutoff }, cutoffText(w, cutoff)));
 }
 
 /** Mounts or updates the parameter group above the toolbar when the schema declares reader inputs. */

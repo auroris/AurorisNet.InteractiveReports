@@ -329,7 +329,7 @@ test("exports the current report state as CSV", async ({ page }) => {
     const downloadPromise = page.waitForEvent("download");
     await clickAction(page, "Download", "CSV");
     const download = await downloadPromise;
-    expect(download.suggestedFilename()).toBe("orders.csv");
+    expect(download.suggestedFilename()).toBe("Orders.csv");
 
     const path = await download.path();
     const csv = await readFile(path, "utf8");
@@ -912,7 +912,7 @@ test("a feature-whitelisted report pares the UI down and the server enforces the
 
     const downloadPromise = page.waitForEvent("download");
     await clickAction(page, "Download", "CSV");
-    expect((await downloadPromise).suggestedFilename()).toBe("orders-kiosk.csv");
+    expect((await downloadPromise).suggestedFilename()).toBe("Orders-Kiosk-feature-whitelist.csv");
 });
 
 test("column settings restyle a column from the header menu", async ({ page }) => {
@@ -1002,7 +1002,7 @@ test("a definition edit link and per-column overrides shape the managed report",
     const downloadPromise = page.waitForEvent("download");
     await clickAction(page, "Download", "CSV");
     const download = await downloadPromise;
-    expect(download.suggestedFilename()).toBe("orders-managed.csv");
+    expect(download.suggestedFilename()).toBe("Orders-managed-columns.csv");
     const lines = (await readFile(await download.path(), "utf8")).trim().split(/\r?\n/);
     expect(lines[0]).toBe("Order #,Customer,Region,Status,Amount,Order Date,Notes");
 

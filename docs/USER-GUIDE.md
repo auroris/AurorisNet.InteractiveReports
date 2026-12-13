@@ -58,7 +58,9 @@ Some reports show a **Report parameters** bar above the toolbar. It lets you cho
 
 Enter the values, then select **Apply** or press Enter in a field. While you edit, the rows still show the last applied values. Fill in any required fields. For a period, enter both **From** and **To**, including the first and last day you want.
 
-**This month**, **Last month** and **Last quarter** fill in both dates and apply them immediately. **Reset** restores the report author's defaults and applies them. The **Data through** line shows the cutoff for the displayed results in the report's time zone. Downloads use the same applied values and cutoff.
+**This month**, **Last month** and **Last quarter** fill in both dates and apply them immediately. **Reset** restores the report author's defaults and applies them.
+
+**Data through** shows the cutoff for the displayed results in the report's time zone. If your browser doesn't recognize that time zone, this line shows the same instant in UTC. Date presets still use the report's time zone. Downloads use the same applied values and cutoff.
 
 ---
 

@@ -394,7 +394,7 @@ test("a scalar mask follows immediate lineage through two Shapes without rendere
             };
         });
         expect(exported.contentType).toContain("text/csv");
-        expect(exported.filename).toBe("orders.csv");
+        expect(exported.filename).toBe("Orders.csv");
         expect(exported.text).toContain("sum(sum(Amount))");
         expect(exported.text).not.toContain("<a");
         expect(exported.text).not.toContain("ir-cell-link");
