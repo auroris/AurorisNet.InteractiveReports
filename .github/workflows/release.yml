@@ -48,8 +48,31 @@ env:
   DOTNET_NOLOGO: '1'
 
 jobs:
+  # A release of a commit that a CI run started by hand has already passed packs without running the same tests again.
+  # Only a run started by hand counts, the way the release is started.
+  passed:
+    name: Find a passing CI run of this commit
+    if: ${{ inputs.test }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      run: ${{ steps.find.outputs.run }}
+    steps:
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $run = gh api "repos/$env:GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$env:GITHUB_SHA&event=workflow_dispatch&status=success&per_page=1" --jq '.workflow_runs[0].html_url // empty'
+          if ($LASTEXITCODE -ne 0) { throw 'Could not list the CI runs of this commit.' }
+          if ($run) { "Tested by $run" >> $env:GITHUB_STEP_SUMMARY } else { 'No CI run started by hand has passed on this commit, so the release runs the tests.' >> $env:GITHUB_STEP_SUMMARY }
+          "run=$run" >> $env:GITHUB_OUTPUT
+
   release:
     name: Build and publish
+    needs: passed
+    if: ${{ !cancelled() && needs.passed.result != 'failure' }}
     runs-on: windows-latest
     timeout-minutes: 30
     permissions:
@@ -93,11 +116,11 @@ jobs:
       - name: Build, test and pack
         env:
           RELEASE_VERSION: ${{ steps.version.outputs.version }}
-          RUN_TESTS: ${{ inputs.test }}
+          RUN_TESTS: ${{ inputs.test && !needs.passed.outputs.run }}
         run: ./scripts/release.ps1 -Version $env:RELEASE_VERSION -SkipInstall -SkipTests:($env:RUN_TESTS -ne 'true')
 
       - name: Check the documentation
-        if: ${{ inputs.test }}
+        if: ${{ inputs.test && !needs.passed.outputs.run }}
         run: npm run test:docs
 
       - name: Publish
