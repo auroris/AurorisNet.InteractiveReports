@@ -193,6 +193,7 @@ public sealed class ReportExecutor
             : "definition";
         var result = refreshed.Results[target];
         result.Document = refreshed.Document;
+        result.AsOfOffsetMinutes = ReportParameters.CutoffOffsetMinutes(definition, result.Document);
         if (result.Document.Page is null)
         {
             // The client can edit paging directly after a stored load. Materialize the

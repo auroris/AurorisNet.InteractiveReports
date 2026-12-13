@@ -20,12 +20,43 @@ async function expectCutoff(page, bar, asOf, timeZone) {
     await expect(bar.getByText(`Data through ${cutoff} (${timeZone})`, { exact: true })).toBeVisible();
 }
 
-test("an unsupported server time zone falls back to UTC only for the cutoff", async ({ page }) => {
-    await page.route("**/api/reports/ordersByPeriod/schema", async route => {
+async function expectShiftedCutoff(page, bar, result, timeZone) {
+    expect(Number.isInteger(result.asOfOffsetMinutes)).toBe(true);
+    const cutoff = await page.evaluate(({ asOf, minutes }) => new Intl.DateTimeFormat("en", {
+        dateStyle: "medium", timeStyle: "short", timeZone: "UTC",
+    }).format(new Date(new Date(asOf).getTime() + minutes * 60000)), { asOf: result.document.asOf, minutes: result.asOfOffsetMinutes });
+    await expect(bar.getByText(`Data through ${cutoff} (${timeZone})`, { exact: true })).toBeVisible();
+}
+
+function rejectedZone(page) {
+    return page.route("**/api/reports/ordersByPeriod/schema", async route => {
         const response = await route.fetch();
         const schema = await response.json();
         await route.fulfill({ response, json: { ...schema, timeZone: "Alberta Standard Time", today: "2025-03-01" } });
     });
+}
+
+test("a zone the browser rejects still shows the cutoff on the report's clock", async ({ page }) => {
+    await rejectedZone(page);
+    const { result } = await openPeriodReport(page);
+    const bar = page.getByRole("group", { name: "Report parameters", exact: true });
+    await expectShiftedCutoff(page, bar, result, "Alberta Standard Time");
+
+    const applied = await waitForQuery(page, () => bar.getByRole("button", { name: "Last month" }).click());
+    expect(applied.request().postDataJSON().parameters.period).toEqual({ from: "2025-02-01", to: "2025-02-28" });
+    await expectShiftedCutoff(page, bar, await applied.json(), "Alberta Standard Time");
+});
+
+test("without the server's offset, a zone the browser rejects falls back to UTC only for the cutoff", async ({ page }) => {
+    await rejectedZone(page);
+    const strip = async route => {
+        const response = await route.fetch();
+        const body = await response.json();
+        if (body.result) delete body.result.asOfOffsetMinutes;
+        delete body.asOfOffsetMinutes;
+        await route.fulfill({ response, json: body });
+    };
+    await page.route(url => /^\/api\/reports\/ordersByPeriod\/(default|query)$/.test(url.pathname), strip);
     const { result } = await openPeriodReport(page);
     const bar = page.getByRole("group", { name: "Report parameters", exact: true });
     await expectCutoff(page, bar, result.document.asOf, "UTC");

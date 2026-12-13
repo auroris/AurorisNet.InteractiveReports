@@ -203,7 +203,7 @@ On Oracle, `timeZone` sets the session's zone with `ALTER SESSION`. Pooled conne
 
 Post chosen values as the document's `parameters` object. The result document echoes the resolved values and UTC `asOf`. Omit `asOf` for a fresh cutoff, or pass an earlier instant ending in `Z` to reuse it across queries and downloads. A future instant resolves to the server's current time. A saved report stores its parameters and receives a fresh cutoff when opened.
 
-The schema response includes the ordered `parameters` list. Each entry describes its `name`, `type`, `label`, `required`, resolved `default` and `choices`. It also includes the effective IANA `timeZone` and `today` in that zone. The server uses its local zone when the definition omits one. Reports with no parameters return an empty list and both date fields.
+The schema response includes the ordered `parameters` list. Each entry describes its `name`, `type`, `label`, `required`, resolved `default` and `choices`. It also includes the effective IANA `timeZone` and `today` in that zone. The server uses its local zone when the definition omits one, and names a Windows zone by its IANA id, so `Alberta Standard Time` becomes `America/Edmonton`. A definition's own `timeZone` must already be an IANA id. Reports with no parameters return an empty list and both date fields.
 
 ### Row and time limits
 
@@ -488,7 +488,7 @@ A document may hold at most 64 tables and 512 composables, with 20 computed colu
 
 Use the `document` of a successful response as the new state. The server adds a `schema` list to each table for editors, and moves settings that no longer apply, such as a sort on a removed column, into the result's `ignored` list instead of failing. A table's `schema` in a posted document is never trusted.
 
-A result holds `columns`, `availableColumns`, `rows`, `page`, `totalRows`, `aggregates`, `breakTotals`, `breakContinues`, `highlights`, `ignored`, `configuredLabels`, `elapsedMs` and `document`. `configuredLabels` is the definition's label map; a client applies the document's `labels` over it.
+A result holds `columns`, `availableColumns`, `rows`, `page`, `totalRows`, `aggregates`, `breakTotals`, `breakContinues`, `highlights`, `ignored`, `configuredLabels`, `elapsedMs`, `asOfOffsetMinutes` and `document`. `configuredLabels` is the definition's label map; a client applies the document's `labels` over it. `asOfOffsetMinutes` is the report zone's offset from UTC at the cutoff, in minutes, or `null` when the document has no cutoff. A client can show the cutoff on the report's clock by adding it to the UTC instant, without asking the browser to know the zone.
 
 ### Numbers in JSON
 

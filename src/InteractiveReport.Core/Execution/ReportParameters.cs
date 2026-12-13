@@ -88,15 +88,24 @@ internal static partial class ReportParameters
         var parameters = (definition.Parameters ?? []).Select(pair => new ReportParameterInfo(pair.Key,
             pair.Value.Type!.Value.ToString().ToLowerInvariant(), pair.Value.Label!, pair.Value.Required,
             pair.Value.Default is null ? null : Default(pair.Value, today), pair.Value.Choices)).ToArray();
-        var id = zone.Id;
-        if (!zone.HasIanaId && TimeZoneInfo.TryConvertWindowsIdToIanaId(id, out var iana)) id = iana;
-        return (parameters, id, Iso(today));
+        return (parameters, ReportTimeZones.DisplayId(zone), Iso(today));
     }
+
+    /// <summary>
+    /// The report zone's UTC offset in whole minutes at the document's cutoff, or null without one.
+    /// Clients shift the cutoff by it to show local time without recognizing the zone's name.
+    /// </summary>
+    internal static int? CutoffOffsetMinutes(ReportDefinition definition, ReportState document) =>
+        document.AsOf is { } text && DateTimeOffset.TryParse(text, Invariant,
+            DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var cutoff)
+            ? (int)Math.Round(Zone(definition).GetUtcOffset(cutoff).TotalMinutes)
+            : null;
 
     private static TimeZoneInfo Zone(ReportDefinition definition)
     {
         if (definition.TimeZone is null) return TimeZoneInfo.Local;
-        if (TimeZoneInfo.TryFindSystemTimeZoneById(definition.TimeZone, out var zone) &&
+        if (ReportTimeZones.IsIana(definition.TimeZone) &&
+            TimeZoneInfo.TryFindSystemTimeZoneById(definition.TimeZone, out var zone) &&
             (zone.HasIanaId || definition.TimeZone == "UTC")) return zone;
         throw new InvalidOperationException($"Report '{definition.Name}': timeZone: timeZone must be a recognized IANA zone");
     }

@@ -427,6 +427,7 @@ public sealed class ReportParametersTests(SqliteE2EFixture database) : IClassFix
         var result = await executor.Query(def, state, Context, ct);
         Assert.Equal(3L, Assert.Single(result.Rows)["id"]);
         Assert.Equal("2024-11-03T08:00:00.000Z", result.Document!.AsOf);
+        Assert.Equal(-300, result.AsOfOffsetMinutes);
         Assert.Equal("2024-11-03T08:00:00Z", state.AsOf);
         var lov = await executor.Lov(def, new() { Document = state, Table = "base", Column = "id" }, Context, ct);
         Assert.Equal(3L, Assert.Single(lov.Items));
@@ -437,6 +438,53 @@ public sealed class ReportParametersTests(SqliteE2EFixture database) : IClassFix
         Assert.Same(schema, await executor.GetSchema(def, Context, ct, Now.AddDays(2)));
         def.Parameters["p0"].Type = ReportParameterType.Text;
         Assert.NotSame(schema, await executor.GetSchema(def, Context, ct));
+    }
+
+    [Theory]
+    [InlineData("Factory")]
+    [InlineData("posixrules")]
+    [InlineData("localtime")]
+    [InlineData("right/America/Edmonton")]
+    [InlineData("Mountain Standard Time")]
+    [InlineData("Alberta Standard Time")]
+    public void Refuses_zones_that_browsers_do_not_recognize(string zone)
+    {
+        var def = Definition();
+        def.TimeZone = zone;
+        var error = Assert.Throws<InvalidOperationException>(() => ReportParameters.ValidateDefinition(def));
+        Assert.Contains("timeZone must be a recognized IANA zone", error.Message);
+    }
+
+    [Theory]
+    [InlineData("Mountain Standard Time", "CA", "America/Edmonton")]
+    [InlineData("Mountain Standard Time", "US", "America/Denver")]
+    [InlineData("America/Edmonton", "US", "America/Edmonton")]
+    [InlineData("UTC", "CA", "UTC")]
+    public void Names_a_server_zone_by_its_iana_id(string id, string region, string expected) =>
+        Assert.Equal(expected, ReportTimeZones.DisplayId(TimeZoneInfo.FindSystemTimeZoneById(id), region));
+
+    [Theory]
+    [InlineData("Alberta Standard Time", -6, "America/Edmonton")]
+    [InlineData("British Columbia Standard Time", -7, "America/Vancouver")]
+    [InlineData("Manitoba Standard Time", -5, "America/Winnipeg")]
+    [InlineData("Local", 5.75, "Local")]
+    public void Names_windows_zones_newer_than_the_conversion_table(string id, double hours, string expected)
+    {
+        var zone = TimeZoneInfo.CreateCustomTimeZone(id, TimeSpan.FromHours(hours), id, id);
+        Assert.Equal(expected, ReportTimeZones.DisplayId(zone, "CA"));
+    }
+
+    [Theory]
+    [InlineData("America/Edmonton", "2025-12-15T00:00:00.000Z", -420)]
+    [InlineData("America/Edmonton", "2026-07-01T00:00:00Z", -360)]
+    [InlineData("Asia/Kathmandu", "2026-07-01T00:00:00Z", 345)]
+    [InlineData("UTC", "2026-07-01T00:00:00Z", 0)]
+    [InlineData("America/Edmonton", null, null)]
+    public void Gives_the_zone_offset_at_the_cutoff(string zone, string? asOf, int? minutes)
+    {
+        var def = Definition();
+        def.TimeZone = zone;
+        Assert.Equal(minutes, ReportParameters.CutoffOffsetMinutes(def, new ReportState { AsOf = asOf }));
     }
 
     private sealed class FrozenClock(DateTimeOffset now) : TimeProvider

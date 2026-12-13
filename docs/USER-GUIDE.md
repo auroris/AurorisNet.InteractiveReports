@@ -60,7 +60,7 @@ Enter the values, then select **Apply** or press Enter in a field. While you edi
 
 **This month**, **Last month** and **Last quarter** fill in both dates and apply them immediately. **Reset** restores the report author's defaults and applies them.
 
-**Data through** shows the cutoff for the displayed results in the report's time zone. If your browser doesn't recognize that time zone, this line shows the same instant in UTC. Date presets still use the report's time zone. Downloads use the same applied values and cutoff.
+**Data through** shows the cutoff for the displayed results in the report's time zone, whether or not your browser recognizes that zone. Date presets still use the report's time zone. Downloads use the same applied values and cutoff.
 
 ---
 

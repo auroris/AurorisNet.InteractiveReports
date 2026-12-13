@@ -3,7 +3,7 @@ import test from "node:test";
 import { Window } from "happy-dom";
 import { parameterNumberText, parseParameterNumber, parseReportJson, stringifyReportJson } from "../../src/shared/report-json.js";
 import { translate } from "../../src/client/core/localization.js";
-import { periodPreset, renderParameters } from "../../src/client/report/render/parameters.js";
+import { cutoffParts, periodPreset, renderParameters } from "../../src/client/report/render/parameters.js";
 import { reportControlNames } from "../../src/client/report/schema.js";
 import { invalidateChangedSchemas } from "../../src/client/report/state.js";
 import { hydratedResult, reportState } from "./report-state-fixture.js";
@@ -32,6 +32,19 @@ test("presets use inclusive civil months across leap years and all four quarter 
         ["2026-02-11", "2025-10-01", "2025-12-31"], ["2026-04-01", "2026-01-01", "2026-03-31"],
         ["2026-09-30", "2026-04-01", "2026-06-30"], ["2026-11-15", "2026-07-01", "2026-09-30"],
     ]) assert.deepEqual(periodPreset(day, "lastQuarter"), { from, to });
+});
+
+test("the cutoff uses the server's offset, so the browser never needs the zone's name", () => {
+    const local = (instant, timeZone) => new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short", timeZone })
+        .format(new Date(instant));
+    assert.deepEqual(cutoffParts("en", "2026-12-13T04:00:00Z", "Alberta Standard Time", -360),
+        { asOf: local("2026-12-12T22:00:00Z", "UTC"), timeZone: "Alberta Standard Time" });
+    assert.deepEqual(cutoffParts("en", "2026-07-01T00:00:00Z", "Asia/Kathmandu", 345),
+        { asOf: local("2026-07-01T05:45:00Z", "UTC"), timeZone: "Asia/Kathmandu" });
+    assert.deepEqual(cutoffParts("en", "2026-07-01T06:00:00Z", "America/Edmonton", undefined),
+        { asOf: local("2026-07-01T06:00:00Z", "America/Edmonton"), timeZone: "America/Edmonton" });
+    assert.deepEqual(cutoffParts("en", "2026-12-13T04:00:00Z", "Alberta Standard Time", null),
+        { asOf: local("2026-12-13T04:00:00Z", "UTC"), timeZone: "UTC" });
 });
 
 test("native fields retain pending edits, validate locally, and adopt server values and localized cutoff", async t => {

@@ -57,6 +57,13 @@ public sealed class ReportResult
 
     /// <summary>Gets the measured query execution time in milliseconds.</summary>
     public long ElapsedMs { get; init; }
+
+    /// <summary>
+    /// Gets the report time zone's UTC offset in minutes at the document's <c>asOf</c> cutoff, or null
+    /// when the document has no cutoff. A browser adds it to the cutoff and formats the result as UTC,
+    /// so it never needs to recognize the zone's name.
+    /// </summary>
+    public int? AsOfOffsetMinutes { get; set; }
 }
 
 /// <summary>Describes one public result column and its presentation lineage.</summary>

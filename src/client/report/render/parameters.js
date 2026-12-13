@@ -31,18 +31,22 @@ function fillFields(form, specs, values) {
     }
 }
 
-/** A server-local Windows zone can be unknown to Intl. Only the cutoff display falls back to UTC. */
-function cutoffText(w, cutoff) {
-    const options = { timeZone: w.schema.timeZone, dateStyle: "medium", timeStyle: "short" };
-    let formatter;
+/**
+ * Formats the cutoff on the report zone's clock. With the server's offset at the cutoff, the shifted
+ * instant is formatted as UTC, so the browser never needs to recognize the zone's name. Without it,
+ * the zone goes to Intl, and a zone the browser rejects shows the cutoff in UTC, labeled UTC.
+ */
+export function cutoffParts(locale, cutoff, timeZone, offsetMinutes) {
+    const options = { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" };
+    const instant = new Date(cutoff);
+    if (Number.isInteger(offsetMinutes))
+        return { asOf: new Intl.DateTimeFormat(locale, options).format(new Date(instant.getTime() + offsetMinutes * 60000)), timeZone };
     try {
-        formatter = new Intl.DateTimeFormat(w.locale, options);
+        return { asOf: new Intl.DateTimeFormat(locale, { ...options, timeZone }).format(instant), timeZone };
     } catch (error) {
         if (!(error instanceof RangeError)) throw error;
-        options.timeZone = "UTC";
-        formatter = new Intl.DateTimeFormat(w.locale, options);
+        return { asOf: new Intl.DateTimeFormat(locale, options).format(instant), timeZone: "UTC" };
     }
-    return w.t("parameters.cutoff", { asOf: formatter.format(new Date(cutoff)), timeZone: options.timeZone });
 }
 
 /** Owns the parameter fields until the next accepted query replaces their values and cutoff. */
@@ -133,7 +137,8 @@ function ParameterBar({ w }) {
             } }, w.t("menu.reset")))),
     h("div", { role: "status", class: styles.status }, dirty ? w.t("parameters.changed") : ""),
     error && h("p", { id: errorId, class: styles.error, role: "alert" }, error.message),
-    cutoff && parameters.some(spec => spec.type === "period") && h("p", { class: styles.cutoff }, cutoffText(w, cutoff)));
+    cutoff && parameters.some(spec => spec.type === "period") && h("p", { class: styles.cutoff },
+        w.t("parameters.cutoff", cutoffParts(w.locale, cutoff, w.schema.timeZone, w.downloadOnly ? null : w.lastResult?.asOfOffsetMinutes))));
 }
 
 /** Mounts or updates the parameter group above the toolbar when the schema declares reader inputs. */
