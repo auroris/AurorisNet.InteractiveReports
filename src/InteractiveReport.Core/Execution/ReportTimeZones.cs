@@ -22,7 +22,18 @@ internal static class ReportTimeZones
     /// tzdata files such as <c>Factory</c>, <c>posixrules</c>, <c>localtime</c> and <c>right/…</c>,
     /// which no browser accepts.
     /// </summary>
-    internal static bool IsIana(string id) => id == "UTC" || TimeZoneInfo.TryConvertIanaIdToWindowsId(id, out _);
+    internal static bool IsIana(string id) =>
+        id == "UTC" || TimeZoneInfo.TryConvertIanaIdToWindowsId(id, out _) || (!HasConversionTable && !IsTzdataFile(id));
+
+    /// <summary>
+    /// Whether this runtime can convert IANA ids to Windows ids. Browser WebAssembly ships no such
+    /// table, so every conversion fails there and only the tzdata pseudo-zones can be ruled out by name.
+    /// </summary>
+    private static readonly bool HasConversionTable = TimeZoneInfo.TryConvertIanaIdToWindowsId("America/New_York", out _);
+
+    private static bool IsTzdataFile(string id) =>
+        id is "Factory" or "posixrules" or "localtime" ||
+        id.StartsWith("right/", StringComparison.Ordinal) || id.StartsWith("posix/", StringComparison.Ordinal);
 
     /// <summary>
     /// Returns an IANA id for <paramref name="zone"/>: its own when it has one, otherwise its Windows id
