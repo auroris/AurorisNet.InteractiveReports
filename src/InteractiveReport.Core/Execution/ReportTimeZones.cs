@@ -2,7 +2,7 @@ using System.Globalization;
 
 namespace InteractiveReport.Core.Execution;
 
-/// <summary>Names report time zones in the IANA form that browsers and other clients recognize.</summary>
+/// <summary>Resolves report clock rules and names zones in the IANA form that clients recognize.</summary>
 internal static class ReportTimeZones
 {
     /// <summary>
@@ -16,6 +16,20 @@ internal static class ReportTimeZones
         ["British Columbia Standard Time"] = "America/Vancouver",
         ["Manitoba Standard Time"] = "America/Winnipeg",
     };
+
+    // Older IANA tables still map Edmonton to the US Mountain rules. Alberta stayed at UTC-6
+    // on 1 November 2026. Resolve each boundary separately so earlier winters keep UTC-7.
+    private static readonly DateTime AlbertaChange = new(2026, 11, 1);
+    private static readonly DateTime AlbertaWinter = new(2026, 12, 1, 12, 0, 0, DateTimeKind.Utc);
+    private static readonly TimeZoneInfo Alberta = TimeZoneInfo.TryFindSystemTimeZoneById("Alberta Standard Time", out var zone)
+        ? zone : TimeZoneInfo.CreateCustomTimeZone("Alberta Standard Time", TimeSpan.FromHours(-6), "Alberta", "Alberta");
+
+    internal static TimeZoneInfo RulesFor(TimeZoneInfo zone, DateTime date)
+    {
+        if (date < AlbertaChange || zone.Id is not ("America/Edmonton" or "Canada/Mountain" or "America/Yellowknife"))
+            return zone;
+        return zone.GetUtcOffset(AlbertaWinter) == TimeSpan.FromHours(-7) ? Alberta : zone;
+    }
 
     /// <summary>
     /// Whether <paramref name="id"/> is in the IANA list that browsers read. On Linux .NET also finds

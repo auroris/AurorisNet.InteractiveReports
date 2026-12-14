@@ -477,6 +477,11 @@ public sealed class ReportParametersTests(SqliteE2EFixture database) : IClassFix
     [Theory]
     [InlineData("America/Edmonton", "2025-12-15T00:00:00.000Z", -420)]
     [InlineData("America/Edmonton", "2026-07-01T00:00:00Z", -360)]
+    [InlineData("America/Edmonton", "2026-11-01T08:00:00Z", -360)]
+    [InlineData("America/Edmonton", "2026-12-01T06:30:00Z", -360)]
+    [InlineData("Canada/Mountain", "2026-12-01T06:30:00Z", -360)]
+    [InlineData("America/Yellowknife", "2026-12-01T06:30:00Z", -360)]
+    [InlineData("America/Denver", "2026-12-01T06:30:00Z", -420)]
     [InlineData("Asia/Kathmandu", "2026-07-01T00:00:00Z", 345)]
     [InlineData("UTC", "2026-07-01T00:00:00Z", 0)]
     [InlineData("America/Edmonton", null, null)]
@@ -485,6 +490,28 @@ public sealed class ReportParametersTests(SqliteE2EFixture database) : IClassFix
         var def = Definition();
         def.TimeZone = zone;
         Assert.Equal(minutes, ReportParameters.CutoffOffsetMinutes(def, new ReportState { AsOf = asOf }));
+    }
+
+    [Fact]
+    public void Edmonton_uses_the_same_midnight_for_the_default_month_and_both_period_boundaries()
+    {
+        var def = Definition();
+        def.Sql = "SELECT :periodStart, :periodEnd";
+        def.Parameters!["period"] = Spec(ReportParameterType.Period, "\"thisMonth\"");
+        var now = new DateTimeOffset(2026, 12, 1, 6, 30, 0, TimeSpan.Zero);
+        var (parameters, zone, today) = ReportParameters.Describe(def, now);
+        Assert.Equal(("America/Edmonton", "2026-12-01"), (zone, today));
+        Assert.Equal(today, parameters.Single().Default!.Value.GetProperty("from").GetString());
+
+        var (_, current) = ReportParameters.Bind(def, new(), now, Context);
+        Assert.Equal(now.AddMinutes(-30), Assert.IsType<ReportParameters.BoundValue>(current["periodStart"]).Value);
+        Assert.Equal(now, Assert.IsType<ReportParameters.BoundValue>(current["periodEnd"]).Value);
+
+        // The same report may span winters on opposite sides of the change.
+        var span = new ReportState { Parameters = new() { ["period"] = Json("""{"from":"2025-12-01","to":"2026-11-30"}""") } };
+        var (_, dates) = ReportParameters.Bind(def, span, now, Context);
+        Assert.Equal(new DateTimeOffset(2025, 12, 1, 7, 0, 0, TimeSpan.Zero), Assert.IsType<ReportParameters.BoundValue>(dates["periodStart"]).Value);
+        Assert.Equal(current["periodStart"], dates["periodEnd"]);
     }
 
     private sealed class FrozenClock(DateTimeOffset now) : TimeProvider

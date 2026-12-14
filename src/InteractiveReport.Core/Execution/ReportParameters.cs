@@ -98,7 +98,7 @@ internal static partial class ReportParameters
     internal static int? CutoffOffsetMinutes(ReportDefinition definition, ReportState document) =>
         document.AsOf is { } text && DateTimeOffset.TryParse(text, Invariant,
             DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var cutoff)
-            ? (int)Math.Round(Zone(definition).GetUtcOffset(cutoff).TotalMinutes)
+            ? (int)Math.Round(ReportTimeZones.RulesFor(Zone(definition), cutoff.UtcDateTime).GetUtcOffset(cutoff).TotalMinutes)
             : null;
 
     private static TimeZoneInfo Zone(ReportDefinition definition)
@@ -111,7 +111,7 @@ internal static partial class ReportParameters
     }
 
     private static DateOnly Today(TimeZoneInfo zone, DateTimeOffset now) =>
-        DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone).DateTime);
+        DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, ReportTimeZones.RulesFor(zone, now.UtcDateTime)).DateTime);
     private static bool Date(string? text, out DateOnly value) =>
         DateOnly.TryParseExact(text, "yyyy-MM-dd", Invariant, DateTimeStyles.None, out value);
     private static bool DecimalValue(JsonElement value, out decimal number)
@@ -283,6 +283,7 @@ internal static partial class ReportParameters
     private static DateTimeOffset Midnight(DateOnly day, TimeZoneInfo zone)
     {
         var local = day.ToDateTime(TimeOnly.MinValue);
+        zone = ReportTimeZones.RulesFor(zone, local);
         while (zone.IsInvalidTime(local)) local = local.AddMinutes(30);
         return new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(local, zone));
     }
