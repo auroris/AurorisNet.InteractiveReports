@@ -35,16 +35,18 @@ test("presets use inclusive civil months across leap years and all four quarter 
 });
 
 test("the cutoff uses the server's offset, so the browser never needs the zone's name", () => {
-    const local = (instant, timeZone) => new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short", timeZone })
+    const utc = instant => new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })
         .format(new Date(instant));
-    assert.deepEqual(cutoffParts("en", "2026-12-13T04:00:00Z", "Alberta Standard Time", -360),
-        { asOf: local("2026-12-12T22:00:00Z", "UTC"), timeZone: "Alberta Standard Time" });
+    assert.deepEqual(cutoffParts("en", "2026-12-13T04:00:00Z", "Office Time", -360),
+        { asOf: utc("2026-12-12T22:00:00Z"), timeZone: "Office Time" });
     assert.deepEqual(cutoffParts("en", "2026-07-01T00:00:00Z", "Asia/Kathmandu", 345),
-        { asOf: local("2026-07-01T05:45:00Z", "UTC"), timeZone: "Asia/Kathmandu" });
+        { asOf: utc("2026-07-01T05:45:00Z"), timeZone: "Asia/Kathmandu" });
+    assert.deepEqual(cutoffParts("en", "2026-07-01T06:00:00Z", "Asia/Tokyo", 0),
+        { asOf: utc("2026-07-01T06:00:00Z"), timeZone: "Asia/Tokyo" });
     assert.deepEqual(cutoffParts("en", "2026-07-01T06:00:00Z", "America/Edmonton", undefined),
-        { asOf: local("2026-07-01T06:00:00Z", "America/Edmonton"), timeZone: "America/Edmonton" });
-    assert.deepEqual(cutoffParts("en", "2026-12-13T04:00:00Z", "Alberta Standard Time", null),
-        { asOf: local("2026-12-13T04:00:00Z", "UTC"), timeZone: "UTC" });
+        { asOf: utc("2026-07-01T06:00:00Z"), timeZone: "UTC" });
+    assert.deepEqual(cutoffParts("en", "2026-12-13T04:00:00Z", "Office Time", null),
+        { asOf: utc("2026-12-13T04:00:00Z"), timeZone: "UTC" });
 });
 
 test("native fields retain pending edits, validate locally, and adopt server values and localized cutoff", async t => {
@@ -65,7 +67,7 @@ test("native fields retain pending edits, validate locally, and adopt server val
     const sent = [];
     const w = { locale: "fr-CA", t: (key, args) => translate("fr-CA", key, args), applyParameters: values => sent.push(values),
         schema: { parameters: specs, timeZone: "America/Edmonton", today: "2026-02-03" },
-        lastResult: { document: { parameters: { region: null }, asOf: "2026-02-03T05:12:00Z" } } };
+        lastResult: { asOfOffsetMinutes: -420, document: { parameters: { region: null }, asOf: "2026-02-03T05:12:00Z" } } };
     renderParameters(w, slot);
     const bar = root.querySelector("[part=parameters]");
     assert.equal(bar.getAttribute("aria-label"), "Paramètres du rapport");
@@ -78,8 +80,8 @@ test("native fields retain pending edits, validate locally, and adopt server val
     assert.deepEqual([...region.options].map(el => el.value), ["", "W", "E"]);
     assert.deepEqual([...requiredRegion.options].map(el => el.value), ["W", "E"]);
     assert.deepEqual([from.type, customer.type, units.type, visit.type], ["date", "text", "number", "date"]);
-    const formatted = new Intl.DateTimeFormat(w.locale, { dateStyle: "medium", timeStyle: "short", timeZone: w.schema.timeZone })
-        .format(new Date(w.lastResult.document.asOf));
+    const formatted = new Intl.DateTimeFormat(w.locale, { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })
+        .format(new Date("2026-02-02T22:12:00Z"));
     assert.ok(bar.textContent.includes("Données en date du " + formatted + " (America/Edmonton)"));
     const button = key => [...bar.querySelectorAll("button")].find(b => b.textContent === w.t(key));
     const status = bar.querySelector("[role=status]");

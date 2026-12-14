@@ -31,22 +31,12 @@ function fillFields(form, specs, values) {
     }
 }
 
-/**
- * Formats the cutoff on the report zone's clock. With the server's offset at the cutoff, the shifted
- * instant is formatted as UTC, so the browser never needs to recognize the zone's name. Without it,
- * the zone goes to Intl, and a zone the browser rejects shows the cutoff in UTC, labeled UTC.
- */
+/** The server supplies the offset at the cutoff. The zone name is only a label. */
 export function cutoffParts(locale, cutoff, timeZone, offsetMinutes) {
     const options = { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" };
-    const instant = new Date(cutoff);
-    if (Number.isInteger(offsetMinutes))
-        return { asOf: new Intl.DateTimeFormat(locale, options).format(new Date(instant.getTime() + offsetMinutes * 60000)), timeZone };
-    try {
-        return { asOf: new Intl.DateTimeFormat(locale, { ...options, timeZone }).format(instant), timeZone };
-    } catch (error) {
-        if (!(error instanceof RangeError)) throw error;
-        return { asOf: new Intl.DateTimeFormat(locale, options).format(instant), timeZone: "UTC" };
-    }
+    const hasOffset = Number.isInteger(offsetMinutes);
+    const clock = Date.parse(cutoff) + (hasOffset ? offsetMinutes * 60000 : 0);
+    return { asOf: new Intl.DateTimeFormat(locale, options).format(clock), timeZone: hasOffset ? timeZone : "UTC" };
 }
 
 /** Owns the parameter fields until the next accepted query replaces their values and cutoff. */

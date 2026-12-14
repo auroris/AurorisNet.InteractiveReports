@@ -176,7 +176,6 @@ Use report parameters when a reader needs to choose values inside the base SQL. 
 ```json
 {
   "sql": "SELECT * FROM ORDERS WHERE ORDERED_AT >= @periodStart AND ORDERED_AT < @periodEnd AND (@region IS NULL OR REGION = @region)",
-  "timeZone": "America/Edmonton",
   "parameters": {
     "period": { "type": "period", "label": "Reporting period", "required": true, "default": "thisMonth" },
     "region": { "type": "text", "label": "Region", "choices": [
@@ -203,7 +202,11 @@ On Oracle, `timeZone` sets the session's zone with `ALTER SESSION`. Pooled conne
 
 Post chosen values as the document's `parameters` object. The result document echoes the resolved values and UTC `asOf`. Omit `asOf` for a fresh cutoff, or pass an earlier instant ending in `Z` to reuse it across queries and downloads. A future instant resolves to the server's current time. A saved report stores its parameters and receives a fresh cutoff when opened.
 
-The schema response includes the ordered `parameters` list. Each entry describes its `name`, `type`, `label`, `required`, resolved `default` and `choices`. It also includes the effective IANA `timeZone` and `today` in that zone. The server uses its local zone when the definition omits one, and names a Windows zone by its IANA id, so `Alberta Standard Time` becomes `America/Edmonton`. A definition's own `timeZone` must already be an IANA id. Reports with no parameters return an empty list and both date fields.
+The schema response includes the ordered `parameters` list. Each entry describes its `name`, `type`, `label`, `required`, resolved `default` and `choices`. Reports with no parameters return an empty list.
+
+The schema also includes `timeZone` and `today` in that zone. The example uses the server's local zone. To override it, set `timeZone` on the definition to an IANA id. For example, `Etc/GMT+6` means UTC−6 for every date.
+
+.NET applies the zone's rules at each period boundary and at the cutoff. The server returns an IANA label when available and keeps the system id otherwise. The viewer uses `asOfOffsetMinutes` to display the cutoff. If the offset is absent, it displays and labels the cutoff in UTC.
 
 ### Row and time limits
 

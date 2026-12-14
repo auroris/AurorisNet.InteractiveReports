@@ -446,8 +446,7 @@ public sealed class ReportParametersTests(SqliteE2EFixture database) : IClassFix
     [InlineData("localtime")]
     [InlineData("right/America/Edmonton")]
     [InlineData("Mountain Standard Time")]
-    [InlineData("Alberta Standard Time")]
-    public void Refuses_zones_that_browsers_do_not_recognize(string zone)
+    public void Refuses_non_iana_configuration(string zone)
     {
         var def = Definition();
         def.TimeZone = zone;
@@ -463,24 +462,17 @@ public sealed class ReportParametersTests(SqliteE2EFixture database) : IClassFix
     public void Names_a_server_zone_by_its_iana_id(string id, string region, string expected) =>
         Assert.Equal(expected, ReportTimeZones.DisplayId(TimeZoneInfo.FindSystemTimeZoneById(id), region));
 
-    [Theory]
-    [InlineData("Alberta Standard Time", -6, "America/Edmonton")]
-    [InlineData("British Columbia Standard Time", -7, "America/Vancouver")]
-    [InlineData("Manitoba Standard Time", -5, "America/Winnipeg")]
-    [InlineData("Local", 5.75, "Local")]
-    public void Names_windows_zones_newer_than_the_conversion_table(string id, double hours, string expected)
+    [Fact]
+    public void Keeps_the_server_label_when_dotnet_has_no_iana_mapping()
     {
-        var zone = TimeZoneInfo.CreateCustomTimeZone(id, TimeSpan.FromHours(hours), id, id);
-        Assert.Equal(expected, ReportTimeZones.DisplayId(zone, "CA"));
+        var zone = TimeZoneInfo.CreateCustomTimeZone("Office Time", TimeSpan.FromHours(5.75), "Office", "Office");
+        Assert.Equal(zone.Id, ReportTimeZones.DisplayId(zone));
     }
 
     [Theory]
     [InlineData("America/Edmonton", "2025-12-15T00:00:00.000Z", -420)]
     [InlineData("America/Edmonton", "2026-07-01T00:00:00Z", -360)]
-    [InlineData("America/Edmonton", "2026-11-01T08:00:00Z", -360)]
-    [InlineData("America/Edmonton", "2026-12-01T06:30:00Z", -360)]
-    [InlineData("Canada/Mountain", "2026-12-01T06:30:00Z", -360)]
-    [InlineData("America/Yellowknife", "2026-12-01T06:30:00Z", -360)]
+    [InlineData("Etc/GMT+6", "2026-12-01T06:30:00Z", -360)]
     [InlineData("America/Denver", "2026-12-01T06:30:00Z", -420)]
     [InlineData("Asia/Kathmandu", "2026-07-01T00:00:00Z", 345)]
     [InlineData("UTC", "2026-07-01T00:00:00Z", 0)]
@@ -492,25 +484,34 @@ public sealed class ReportParametersTests(SqliteE2EFixture database) : IClassFix
         Assert.Equal(minutes, ReportParameters.CutoffOffsetMinutes(def, new ReportState { AsOf = asOf }));
     }
 
-    [Fact]
-    public void Edmonton_uses_the_same_midnight_for_the_default_month_and_both_period_boundaries()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("America/Edmonton")]
+    public void Defaults_cutoff_and_boundaries_follow_dotnet_for_the_local_or_configured_zone(string? id)
     {
         var def = Definition();
+        def.TimeZone = id;
+        var zone = id is null ? TimeZoneInfo.Local : TimeZoneInfo.FindSystemTimeZoneById(id);
         def.Sql = "SELECT :periodStart, :periodEnd";
         def.Parameters!["period"] = Spec(ReportParameterType.Period, "\"thisMonth\"");
-        var now = new DateTimeOffset(2026, 12, 1, 6, 30, 0, TimeSpan.Zero);
-        var (parameters, zone, today) = ReportParameters.Describe(def, now);
-        Assert.Equal(("America/Edmonton", "2026-12-01"), (zone, today));
+        var start = new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(new DateTime(2026, 12, 1), zone));
+        var now = start.AddMinutes(30);
+        var (parameters, _, today) = ReportParameters.Describe(def, now);
+        Assert.Equal("2026-11-30", ReportParameters.Describe(def, start.AddTicks(-1)).Today);
+        Assert.Equal("2026-12-01", today);
         Assert.Equal(today, parameters.Single().Default!.Value.GetProperty("from").GetString());
 
-        var (_, current) = ReportParameters.Bind(def, new(), now, Context);
-        Assert.Equal(now.AddMinutes(-30), Assert.IsType<ReportParameters.BoundValue>(current["periodStart"]).Value);
+        var doc = new ReportState();
+        var (_, current) = ReportParameters.Bind(def, doc, now, Context);
+        Assert.Equal((int)zone.GetUtcOffset(now).TotalMinutes, ReportParameters.CutoffOffsetMinutes(def, doc));
+        Assert.Equal(start, Assert.IsType<ReportParameters.BoundValue>(current["periodStart"]).Value);
         Assert.Equal(now, Assert.IsType<ReportParameters.BoundValue>(current["periodEnd"]).Value);
 
-        // The same report may span winters on opposite sides of the change.
+        // Each endpoint uses the offset in force on its own date.
         var span = new ReportState { Parameters = new() { ["period"] = Json("""{"from":"2025-12-01","to":"2026-11-30"}""") } };
         var (_, dates) = ReportParameters.Bind(def, span, now, Context);
-        Assert.Equal(new DateTimeOffset(2025, 12, 1, 7, 0, 0, TimeSpan.Zero), Assert.IsType<ReportParameters.BoundValue>(dates["periodStart"]).Value);
+        var earlier = new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(new DateTime(2025, 12, 1), zone));
+        Assert.Equal(earlier, Assert.IsType<ReportParameters.BoundValue>(dates["periodStart"]).Value);
         Assert.Equal(current["periodStart"], dates["periodEnd"]);
     }
 

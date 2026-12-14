@@ -2,6 +2,9 @@ import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { clickAction, visibleGridRows, waitForLoad, waitForQuery } from "./support.js";
 
+// Keep the browser on a different clock from the Workbench server.
+test.use({ timezoneId: "Pacific/Kiritimati" });
+
 async function openPeriodReport(page, language = "en") {
     await page.goto("/isolation.html");
     const schema = page.waitForResponse(response => new URL(response.url()).pathname === "/api/reports/ordersByPeriod/schema");
@@ -13,42 +16,36 @@ async function openPeriodReport(page, language = "en") {
     return { schema: await (await schema).json(), result: (await load.json()).result };
 }
 
-async function expectCutoff(page, bar, asOf, timeZone) {
-    const cutoff = await page.evaluate(({ asOf, timeZone }) => new Intl.DateTimeFormat("en", {
-        dateStyle: "medium", timeStyle: "short", timeZone,
-    }).format(new Date(asOf)), { asOf, timeZone });
-    await expect(bar.getByText(`Data through ${cutoff} (${timeZone})`, { exact: true })).toBeVisible();
-}
-
-async function expectShiftedCutoff(page, bar, result, timeZone) {
-    expect(Number.isInteger(result.asOfOffsetMinutes)).toBe(true);
+async function expectCutoff(page, bar, result, timeZone) {
+    if (timeZone !== undefined) expect(Number.isInteger(result.asOfOffsetMinutes)).toBe(true);
+    else expect(result.asOfOffsetMinutes).toBeUndefined();
     const cutoff = await page.evaluate(({ asOf, minutes }) => new Intl.DateTimeFormat("en", {
         dateStyle: "medium", timeStyle: "short", timeZone: "UTC",
-    }).format(new Date(new Date(asOf).getTime() + minutes * 60000)), { asOf: result.document.asOf, minutes: result.asOfOffsetMinutes });
-    await expect(bar.getByText(`Data through ${cutoff} (${timeZone})`, { exact: true })).toBeVisible();
+    }).format(new Date(new Date(asOf).getTime() + minutes * 60000)), { asOf: result.document.asOf, minutes: result.asOfOffsetMinutes ?? 0 });
+    await expect(bar.getByText(`Data through ${cutoff} (${timeZone ?? "UTC"})`, { exact: true })).toBeVisible();
 }
 
-function rejectedZone(page) {
+function overrideSchemaZone(page, timeZone) {
     return page.route("**/api/reports/ordersByPeriod/schema", async route => {
         const response = await route.fetch();
         const schema = await response.json();
-        await route.fulfill({ response, json: { ...schema, timeZone: "Alberta Standard Time", today: "2025-03-01" } });
+        await route.fulfill({ response, json: { ...schema, timeZone, today: "2025-03-01" } });
     });
 }
 
 test("a zone the browser rejects still shows the cutoff on the report's clock", async ({ page }) => {
-    await rejectedZone(page);
+    await overrideSchemaZone(page, "Office Time");
     const { result } = await openPeriodReport(page);
     const bar = page.getByRole("group", { name: "Report parameters", exact: true });
-    await expectShiftedCutoff(page, bar, result, "Alberta Standard Time");
+    await expectCutoff(page, bar, result, "Office Time");
 
     const applied = await waitForQuery(page, () => bar.getByRole("button", { name: "Last month" }).click());
     expect(applied.request().postDataJSON().parameters.period).toEqual({ from: "2025-02-01", to: "2025-02-28" });
-    await expectShiftedCutoff(page, bar, await applied.json(), "Alberta Standard Time");
+    await expectCutoff(page, bar, await applied.json(), "Office Time");
 });
 
-test("without the server's offset, a zone the browser rejects falls back to UTC only for the cutoff", async ({ page }) => {
-    await rejectedZone(page);
+test("without the server's offset even a recognized zone shows the cutoff in UTC", async ({ page }) => {
+    await overrideSchemaZone(page, "Asia/Tokyo");
     const strip = async route => {
         const response = await route.fetch();
         const body = await response.json();
@@ -59,11 +56,11 @@ test("without the server's offset, a zone the browser rejects falls back to UTC 
     await page.route(url => /^\/api\/reports\/ordersByPeriod\/(default|query)$/.test(url.pathname), strip);
     const { result } = await openPeriodReport(page);
     const bar = page.getByRole("group", { name: "Report parameters", exact: true });
-    await expectCutoff(page, bar, result.document.asOf, "UTC");
+    await expectCutoff(page, bar, result);
 
     const applied = await waitForQuery(page, () => bar.getByRole("button", { name: "Last month" }).click());
     expect(applied.request().postDataJSON().parameters.period).toEqual({ from: "2025-02-01", to: "2025-02-28" });
-    await expectCutoff(page, bar, (await applied.json()).document.asOf, "UTC");
+    await expectCutoff(page, bar, await applied.json());
 });
 
 test("edits stay pending until Apply, then the Workbench shows matching orders and their cutoff", async ({ page }) => {
@@ -107,7 +104,7 @@ test("edits stay pending until Apply, then the Workbench shows matching orders a
         await expect(rows.nth(index).getByRole("cell", { name: String(order.ORDER_ID), exact: true })).toBeVisible();
         await expect(rows.nth(index).getByRole("cell", { name: order.REGION, exact: true })).toBeVisible();
     }
-    await expectCutoff(page, bar, result.document.asOf, schema.timeZone);
+    await expectCutoff(page, bar, result, schema.timeZone);
     await expect(bar.getByRole("status")).not.toContainText(/changed/i);
 
     const reset = await waitForQuery(page, () => bar.getByRole("button", { name: "Reset", exact: true }).click());
@@ -131,7 +128,7 @@ test("French period presets use the report date and Enter applies the edited dat
     expect(preset.request().postDataJSON().parameters.period).toEqual(period);
     await expect(from).toHaveValue(period.from);
     await expect(to).toHaveValue(period.to);
-    await expect(bar.getByText(/Données en date du .*\(America\/Edmonton\)/)).toBeVisible();
+    await expect(bar.getByText(/Données en date du /)).toContainText(`(${schema.timeZone})`);
 
     await from.fill("2025-01-13");
     await to.fill("2025-01-12");

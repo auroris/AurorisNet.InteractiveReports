@@ -126,7 +126,7 @@ The schema response gains:
 | Field | Value |
 |---|---|
 | `parameters` | The definition's parameters in order: `name`, `type`, `label`, `required`, `default` resolved for this request (a period default becomes `{ from, to }`), `choices` |
-| `timeZone` | The effective IANA zone id: the definition's, or the server's local zone named by its IANA id (a Windows id newer than .NET's conversion table, such as `Alberta Standard Time`, is mapped by the library) |
+| `timeZone` | The configured IANA id or the server's local zone label. The server uses its system id when .NET has no IANA mapping. |
 | `today` | Today's date in that zone, `yyyy-MM-dd` |
 
 A definition without `parameters` sends an empty list and the other two fields still.
@@ -144,7 +144,7 @@ The element shows the bar above the toolbar when the schema payload has paramete
 - **Apply** checks the fields in the browser (required values, `to` on or after `from`), then runs the document with the new `parameters` and no `asOf`, so the server sets the cutoff. Enter in any field applies. A preset sets From and To and applies.
 - **Reset** restores every parameter to its default and applies.
 - Editing a field runs nothing. A status line then says that the parameters changed and Apply updates the report, until the next query.
-- With a `period` parameter, a line under the bar reads "Data through {asOf} ({timeZone})", with `asOf` shifted by the result's `asOfOffsetMinutes` and formatted by `Intl.DateTimeFormat` in UTC, so the browser never needs to know the zone. Without an offset, as in a download-only element, the line formats in the payload's zone, and if the browser rejects that zone it uses UTC for both the time and its label.
+- With a `period` parameter, a line under the bar reads "Data through {asOf} ({timeZone})". The browser shifts `asOf` by the result's `asOfOffsetMinutes` and formats it with `Intl.DateTimeFormat` in UTC. The zone name is only a label. Without an offset, as in a standalone download-only element, the line uses UTC for both the time and its label.
 - A server validation error shows in the existing error banner.
 - The bar is a group named "Report parameters". The status line has `role="status"`. The bar has `part="parameters"`.
 
