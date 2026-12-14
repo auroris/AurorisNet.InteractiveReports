@@ -29,7 +29,7 @@
     "release:nuget": "pwsh scripts/release.ps1"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.2",
+    "@playwright/test": "^1.66.0",
     "chart.js": "^4.6.3",
     "esbuild": "^0.28.2",
     "happy-dom": "^21.0.4",
