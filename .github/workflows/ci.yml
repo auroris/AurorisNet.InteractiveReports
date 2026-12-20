@@ -56,6 +56,12 @@ jobs:
       - name: Build, test and pack
         run: ./scripts/pack.ps1 -SkipInstall
 
+      # No IR_TEST_* connection string is set here, so every test that needs a database server skips. What is left
+      # needs none and runs nowhere else: the Oracle command shapes, the Oracle 11g vocabulary guard, dialect sniffing
+      # of the real provider types, and the SQLite rows of the dialect theories.
+      - name: Run the server-free tests of the live-database project
+        run: dotnet test tests\InteractiveReport.Live.Tests -c Release --nologo -v q
+
       - name: Install WebAssembly build tools for the static demo
         working-directory: samples/BrowserDemo
         run: dotnet workload restore
