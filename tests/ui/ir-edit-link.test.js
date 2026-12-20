@@ -62,10 +62,8 @@ test("edit cells render icon-only anchors with accessible names and native navig
 
     const unnamed = renderEditCell({ urlTemplate: "/orders/{ID}/edit" }, { ID: 1 }, host());
     assert.equal(unnamed.getAttribute("aria-label"), "Edit", "the default accessible name");
-});
 
-test("withheld edit links render empty cells", () => {
-    assert.equal(renderEditCell({ urlTemplate: "/orders/{ID}/edit" }, { ID: null }, host()), "");
+    assert.equal(renderEditCell(editLink, { ID: null }, host()), "", "a row without its key gets an empty cell, not a link");
 });
 
 test("programmer-owned edit destinations and named targets preserve encoded row values", () => {
