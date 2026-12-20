@@ -7,6 +7,7 @@ import test from "node:test";
 import {
     columnPresentation, controlList, linkSettings, pageSize, presentColumn, validateEditProjection,
 } from "../../src/client/report/embedding.js";
+import { substituteEditUrl } from "../../src/client/report/render/edit-link.js";
 
 test("create links accept relative and http(s) URLs and reject script, data and malformed ones", () => {
     for (const link of [
@@ -66,6 +67,36 @@ test("edit links need a placeholder and cannot put one where the scheme goes", (
         [{ url: "/orders/{ID}" }, /Invalid link setting: url/],
         [{ mode: "event" }, /navigation URL is required/],
     ]) assert.throws(() => linkSettings(link, true), { name: "TypeError", message }, JSON.stringify(link));
+});
+
+test("an edit-link placeholder may name a column with spaces, and nothing outside a placeholder may hold one", () => {
+    for (const link of [
+        { urlTemplate: "/customers/{Customer Name}" },
+        { urlTemplate: "/customers/{Customer Name}/orders/{ID}?placed={Order Date}" },
+        { urlTemplate: "{Base Address}/edit/{ID}" },
+    ]) assert.deepEqual(linkSettings(link, true), link, JSON.stringify(link));
+
+    for (const [link, message] of [
+        [{ urlTemplate: "/customer list/{Customer Name}" }, /control characters/],
+        [{ urlTemplate: "/customers/{Customer Name} " }, /control characters/],
+        [{ urlTemplate: " /customers/{Customer Name}" }, /control characters/],
+        [{ urlTemplate: "/customers/{Customer Name}?q=a b" }, /control characters/],
+        [{ urlTemplate: "/customers/{Customer\tName}" }, /control characters/],
+        [{ urlTemplate: "/customers/{Customer\nName}" }, /control characters/],
+        [{ urlTemplate: "/customers/{Customer\\Name}" }, /control characters/],
+        [{ urlTemplate: "/customers/{ID}/{ }" }, /control characters/],
+        [{ urlTemplate: "/customers/{ }" }, /control characters/],
+        [{ urlTemplate: "/customers/{Customer Name" }, /control characters/],
+        [{ urlTemplate: "{Scheme Name}:alert(1)" }, /relative or HTTP\(S\)/],
+    ]) assert.throws(() => linkSettings(link, true), { name: "TypeError", message }, JSON.stringify(link));
+
+    assert.throws(() => linkSettings({ url: "/new/{Customer Name}" }), { name: "TypeError", message: /cannot contain column placeholders/ });
+
+    // The override reaches the row the same way the definition's own link does.
+    const schema = { editLink: { urlTemplate: "/orders/{Customer Name}" } };
+    const override = linkSettings({ urlTemplate: "/customers/{customer name}/edit" }, true);
+    assert.doesNotThrow(() => validateEditProjection({ schema, _editLink: override }));
+    assert.equal(substituteEditUrl(override.urlTemplate, { "Customer Name": "Ada & Co" }), "/customers/Ada%20%26%20Co/edit");
 });
 
 test("null and undefined pass through so a host can hide a definition's link or restore it", () => {

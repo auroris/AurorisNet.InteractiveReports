@@ -60,9 +60,12 @@ export function linkSettings(value, edit = false) {
     const url = edit ? copy.urlTemplate : copy.url;
     if ((edit || copy.mode !== "event") && !url?.trim()) throw new TypeError("A navigation URL is required.");
     if (url) {
-        const normalized = url.replace(/\{[^{}]+\}/g, "key");
+        // A column name may contain spaces, so a placeholder may too, and its value is encoded into
+        // the address. Outside a named placeholder a space is refused, and a control character or
+        // a backslash is refused anywhere.
+        const normalized = url.replace(/\{[^{}]*[^{}\s][^{}]*\}/g, "key");
         const parsed = new URL(normalized, "https://embedding.invalid/");
-        if (!/^https?:$/.test(parsed.protocol) || /[\u0000-\u0020\\]/.test(url))
+        if (!/^https?:$/.test(parsed.protocol) || /[\u0000-\u0020\\]/.test(normalized) || /[\u0000-\u001f\\]/.test(url))
             throw new TypeError("Component links must be relative or HTTP(S) URLs without control characters.");
     }
     if (edit && !/\{[^{}]+\}/.test(url)) throw new TypeError("An edit link must contain a column placeholder.");
