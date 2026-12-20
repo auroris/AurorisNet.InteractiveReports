@@ -493,6 +493,61 @@ test("generated labels resolve through the completed parent table", () => {
     ]);
 });
 
+test("every chart metric follows a renamed source column, with or without a label column", () => {
+    const base = {
+        from: "definition",
+        schema: [
+            { name: "STATUS", label: "Status", type: "text" },
+            { name: "REGION", label: "Region", type: "text" },
+            { name: "AMOUNT", label: "Amount", type: "number" },
+        ],
+        composables: [{ kind: "labels", labels: { AMOUNT: "Revenue" } }],
+    };
+    // The server's cached schema carries structural labels; the client lays the display names over them.
+    const values = [
+        { id: "ir1", col: "AMOUNT", fn: "sum" },
+        { id: "ir2", col: "AMOUNT", fn: "avg" },
+        { id: "ir3", col: "AMOUNT" },
+        { id: "ir4", fn: "count" },
+    ];
+    const metrics = [
+        { name: "ir1", label: "sum(Amount)", type: "number" },
+        { name: "ir2", label: "avg(Amount)", type: "number" },
+        { name: "ir3", label: "Amount", type: "number" },
+        { name: "ir4", label: "Count", type: "number" },
+    ];
+    const labelled = shape => terminalTableColumns({
+        doc: normalizeReportState({
+            activeTable: "chart",
+            tables: { base, chart: { from: "base", schema: shape.schema, composables: shape.composables } },
+        }, 25),
+    }).map(column => [column.name, column.label]);
+    const renamed = [["ir1", "sum(Revenue)"], ["ir2", "avg(Revenue)"], ["ir3", "Revenue"], ["ir4", "Count"]];
+
+    assert.deepEqual(labelled({
+        schema: [
+            { name: "STATUS", label: "Status", type: "text" },
+            { name: "REGION", label: "Region", type: "text" },
+            ...metrics,
+        ],
+        composables: [{ kind: "chart", type: "bar", label: "STATUS", series: "REGION", values }],
+    }), [["STATUS", "Status"], ["REGION", "Region"], ...renamed]);
+
+    assert.deepEqual(labelled({
+        schema: metrics,
+        composables: [{ kind: "chart", type: "kpi", values }],
+    }), renamed, "a KPI view has no label column");
+
+    assert.deepEqual(labelled({
+        schema: [{ name: "STATUS", label: "Status", type: "text" }, ...metrics],
+        composables: [
+            { kind: "chart", type: "bar", label: "STATUS", values },
+            { kind: "labels", labels: { ir2: "Typical order" } },
+        ],
+    }), [["STATUS", "Status"], ["ir1", "sum(Revenue)"], ["ir2", "Typical order"], ["ir3", "Revenue"], ["ir4", "Count"]],
+    "a metric's own heading still wins");
+});
+
 test("opaque Pivot cells rebuild multi-metric labels from explicit metric provenance", () => {
     const sumCell = "ir7400000000000000001";
     const avgCell = "ir7400000000000000002";

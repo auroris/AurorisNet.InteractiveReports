@@ -187,29 +187,34 @@ const applyGroupLabels = (shape, input, labels) => {
 };
 
 /**
- * Builds chart-result columns and records the generated metric label.
+ * Builds chart-result columns and records a label for every generated metric.
  *
- * @param {object} shape - The chart declaration containing label, value, and optional aggregation.
+ * @param {object} shape - The chart declaration containing optional label and series roles and the metric rules.
  * @param {Array<object>} input - The pre-chart schema columns.
- * @param {object} labels - The mutable effective-label map to extend for the generated metric.
- * @returns {Array<object>} The chart result-schema columns.
+ * @param {object} labels - The mutable effective-label map to extend for the generated metrics.
+ * @returns {Array<object>} The chart result-schema columns in role order: label, series, metrics.
  *
  * Side effects: mutates the supplied label map.
  */
 const applyChartLabels = (shape, input, labels) => {
-    const label = columnFrom(input, shape.label);
-    const rule = shape.values[0];
-    const value = columnFrom(input, rule.col);
-    if (!label) return input;
-
-    const display = value ? lookupValue(labels, value.name) ?? value.label : "Count";
-    const metric = {
-        name: rule.id,
-        label: value && rule.fn ? aggregateLabel(rule.fn, value.label) : value?.label ?? "Count",
-        type: "number",
-    };
-    setMapEntry(labels, rule.id, value && rule.fn ? aggregateLabel(rule.fn, display) : display);
-    return [label, metric];
+    // A KPI view has no label column and a chart may add a series; neither changes how a metric is named.
+    const dimensions = [shape.label, shape.series].map(name => columnFrom(input, name)).filter(Boolean);
+    const metrics = [];
+    for (const rule of shape.values ?? []) {
+        const id = String(rule?.id ?? "").trim();
+        const named = String(rule?.col ?? "").trim() !== "";
+        const value = named ? columnFrom(input, rule.col) : undefined;
+        // A metric over a column this schema does not know keeps the label the server gave it.
+        if (!id || (named && !value)) continue;
+        const display = value ? lookupValue(labels, value.name) ?? value.label : "Count";
+        setMapEntry(labels, id, value && rule.fn ? aggregateLabel(rule.fn, display) : display);
+        metrics.push({
+            name: id,
+            label: value && rule.fn ? aggregateLabel(rule.fn, value.label) : value?.label ?? "Count",
+            type: "number",
+        });
+    }
+    return [...dimensions, ...metrics];
 };
 
 /**
