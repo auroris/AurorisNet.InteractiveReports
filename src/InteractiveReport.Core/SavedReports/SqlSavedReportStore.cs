@@ -493,6 +493,11 @@ public sealed class SqlSavedReportStore : ISavedReportStore, IReportStoreSetup<S
     /// <summary>
     /// Builds an identifier name guaranteed to be &lt;= 30 characters for Oracle 11g / Oracle compatibility.
     /// </summary>
+    /// <exception cref="ArgumentException">
+    /// Thrown when the name must be shortened and <paramref name="suffix"/> leaves no room for one
+    /// character of the table name, an underscore and the four-character digest: a suffix of 25
+    /// characters or more.
+    /// </exception>
     internal static string OracleIdentifier(string tableName, string suffix)
     {
         const int maxLen = 30;
@@ -501,7 +506,13 @@ public sealed class SqlSavedReportStore : ISavedReportStore, IReportStoreSetup<S
         var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(tableName.ToUpperInvariant()));
         var hash = Convert.ToHexString(bytes, 0, 2);
         var prefixMax = maxLen - suffix.Length - hash.Length - 1;
-        var prefix = prefixMax > 0 ? tableName[..Math.Min(tableName.Length, prefixMax)] : "IR";
+        if (prefixMax < 1)
+            throw new ArgumentException(
+                $"The suffix '{suffix}' has {suffix.Length} characters, so '{tableName}' cannot be shortened "
+                + $"to an Oracle identifier of {maxLen} characters. A suffix may have at most "
+                + $"{maxLen - hash.Length - 2} characters.",
+                nameof(suffix));
+        var prefix = tableName[..Math.Min(tableName.Length, prefixMax)];
         return $"{prefix}_{hash}{suffix}";
     }
 

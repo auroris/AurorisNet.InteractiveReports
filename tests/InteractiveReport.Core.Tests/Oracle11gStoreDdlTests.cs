@@ -24,6 +24,26 @@ public sealed class Oracle11gStoreDdlTests
     }
 
     [Fact]
+    public void A_suffix_that_leaves_no_room_for_the_shortened_table_name_is_refused()
+    {
+        const string table = "INTERACTIVE_REPORT_SAVED";
+        var longest = "_" + new string('X', 23);
+        var tooLong = "_" + new string('X', 24);
+
+        // 24 characters leave one character of the table name, an underscore and the digest.
+        Assert.Equal("I_8E03" + longest, SqlSavedReportStore.OracleIdentifier(table, longest));
+        Assert.Equal(30, SqlSavedReportStore.OracleIdentifier(table, longest).Length);
+
+        // One more and the name was "IR_8E03" plus the suffix: 32 characters, which Oracle 11g refuses.
+        var error = Assert.Throws<ArgumentException>(() => SqlSavedReportStore.OracleIdentifier(table, tooLong));
+        Assert.Equal("suffix", error.ParamName);
+        Assert.Contains("at most 24 characters", error.Message);
+
+        // A name that fits whole is still returned as it is, whatever the suffix's length.
+        Assert.Equal("T" + tooLong, SqlSavedReportStore.OracleIdentifier("T", tooLong));
+    }
+
+    [Fact]
     public void Title_index_name_is_capped_on_oracle()
     {
         var longTable = "A_VERY_LONG_TABLE_NAME_THAT_WOULD_OVERFLOW_30_BYTES";
