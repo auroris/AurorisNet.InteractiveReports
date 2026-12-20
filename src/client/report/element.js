@@ -87,6 +87,17 @@ function copyReportResult({ document, ...result }) {
     return { ...structuredClone(result), document: cloneReportJson(document) };
 }
 
+// The attributes ir.css reads a theme from: on the host, and on any ancestor.
+const hostThemeMarkers = ["data-theme", "class", "dark", "light"];
+const ancestorThemeMarkers = ["data-theme", "data-bs-theme", "theme", "class"];
+const themeClasses = value => ["dark", "light"]
+    .filter(name => String(value ?? "").split(/\s+/).includes(name)).join(" ");
+/** Tells a real change of a theme marker from an unrelated class or a value written again. */
+const themeMarkerChanged = ({ target, attributeName, oldValue }) => {
+    const value = target.getAttribute(attributeName);
+    return attributeName === "class" ? themeClasses(oldValue) !== themeClasses(value) : oldValue !== value;
+};
+
 const defaultBase = defaultApiBase();
 const controllers = new WeakMap();
 
@@ -203,7 +214,7 @@ class ReportController {
      *
      * @returns {void} No value.
      *
-     * Side effects: advances the inherited lifecycle sequence, aborts the active request, and destroys the chart instance.
+     * Side effects: advances the inherited lifecycle sequence, aborts the active request, destroys the chart instance, and stops watching the theme.
      */
     disconnectedCallback() {
         ++this._seq;
@@ -211,6 +222,8 @@ class ReportController {
         this.beginStateTransition();
         this.disposeSurface();
         this.destroyChart();
+        this._unwatchChartTheme?.();
+        this._unwatchChartTheme = null;
     }
     /**
      * Reinitializes component state when a watched host attribute changes.
@@ -242,12 +255,7 @@ class ReportController {
             return;
         }
         if (name === "theme") {
-            // Chart colours are read from the theme tokens at render time, so the chart is
-            // rebuilt; the previous Chart.js instance goes first or it leaks with its canvas.
-            if (this._chart && this._chartModule) {
-                this.destroyChart();
-                this._chart = renderChartView(this, this.els.chartWrap, this._chartModule);
-            }
+            this.redrawChart();
             return;
         }
         if (this._initialized) this.scheduleInit();
@@ -1081,6 +1089,7 @@ class ReportController {
             this.destroyChart();
             this._chartModule = module;
             this._chart = renderChartView(this, this.els.chartWrap, module);
+            if (this._chart) this.watchChartTheme();
         } catch {
             // A failed chunk load may settle after the user has already switched views,
             // reports, or disconnected the element. Do not leak that stale failure into the
@@ -1089,6 +1098,56 @@ class ReportController {
             this.els.chartWrap.replaceChildren();
             this.showError(new Error(this.t("chart.loadFailed")));
         }
+    }
+
+    /**
+     * Draws the current chart again without a query.
+     *
+     * @returns {void} No value.
+     *
+     * Side effects: destroys the drawn chart and draws the same result on a new canvas; does nothing when no chart is drawn.
+     */
+    redrawChart() {
+        // Chart colours are read from the theme tokens at render time, so the chart is
+        // rebuilt; the previous Chart.js instance goes first or it leaks with its canvas.
+        if (!this._chart || !this._chartModule) return;
+        // This drawing reads the theme as it is now, so marker changes still waiting to be reported are spent.
+        this._chartThemeObserver?.takeRecords();
+        const dataOpen = this.els.chartWrap.querySelector("details")?.open;
+        this.destroyChart();
+        this._chart = renderChartView(this, this.els.chartWrap, this._chartModule);
+        if (dataOpen) this.els.chartWrap.querySelector("details").open = true;
+    }
+
+    /**
+     * Redraws a drawn chart whenever the theme the stylesheet resolves may have changed.
+     *
+     * @returns {void} No value.
+     *
+     * Side effects: observes the theme markers of the host and its ancestors and listens for the system colour scheme until the element leaves the document.
+     */
+    watchChartTheme() {
+        if (this._unwatchChartTheme) return;
+        const view = this.ownerDocument?.defaultView ?? globalThis;
+        const redraw = () => this.redrawChart();
+        const observer = view.MutationObserver
+            ? new view.MutationObserver(records => { if (records.some(themeMarkerChanged)) redraw(); })
+            : null;
+        if (observer) {
+            // The host's own theme attribute is answered by attributeChangedCallback.
+            observer.observe(this.host, { attributeOldValue: true, attributeFilter: hostThemeMarkers });
+            // Ancestors are the ones at connection: moving the element disconnects it first.
+            for (let node = this.host.parentNode; node; node = node.parentNode ?? node.host)
+                if (node.nodeType === 1) observer.observe(node, { attributeOldValue: true, attributeFilter: ancestorThemeMarkers });
+        }
+        const scheme = view.matchMedia?.("(prefers-color-scheme: dark)");
+        scheme?.addEventListener?.("change", redraw);
+        this._chartThemeObserver = observer;
+        this._unwatchChartTheme = () => {
+            observer?.disconnect();
+            this._chartThemeObserver = null;
+            scheme?.removeEventListener?.("change", redraw);
+        };
     }
 
     /**

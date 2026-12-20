@@ -458,6 +458,38 @@ test("configures an aggregate chart and returns to the data grid", async ({ page
     await expect(page.getByRole("columnheader")).toHaveCount(8);
 });
 
+test("a drawn chart follows a theme set on the page and the system colour scheme", async ({ page }) => {
+    await page.emulateMedia({ colorScheme: "light" });
+    // A host page that sets no theme on the element, unlike the Workbench's own pages.
+    await page.goto("/isolation.html");
+    await page.evaluate(async () => {
+        document.querySelector("interactive-report").initialDocument = { activeTable: "byStatus", tables: {
+            base: { from: "definition", composables: [] },
+            byStatus: { from: "base", composables: [
+                { kind: "chart", type: "bar", label: "STATUS", values: [{ id: "ir1", fn: "count" }] },
+            ] },
+        } };
+        await import("/api/reports/ui/ir.js");
+    });
+    const chart = page.getByRole("img", { name: /^Bar chart of / });
+    // Chart.js paints fixed colours and each drawing uses a new canvas, so a mark left on the
+    // canvas is gone once the chart has been drawn again.
+    const redrawnBy = async change => {
+        await expect(chart).toBeVisible();
+        await chart.evaluate(canvas => canvas.setAttribute("data-drawn", "before"));
+        await change();
+        await expect(chart).not.toHaveAttribute("data-drawn", "before");
+        await expect(chart).toBeVisible();
+    };
+
+    await redrawnBy(() => page.evaluate(() => document.body.setAttribute("data-theme", "dark")));
+    await expect(chart).toHaveCSS("color-scheme", "dark");
+    await redrawnBy(() => page.evaluate(() => document.body.removeAttribute("data-theme")));
+    await expect(chart).toHaveCSS("color-scheme", "light");
+    await redrawnBy(() => page.emulateMedia({ colorScheme: "dark" }));
+    await expect(chart).toHaveCSS("color-scheme", "dark");
+});
+
 test("creates a row count chart and reloads its saved metric", async ({ page, request }) => {
     const base = await createSavedState(request, {
         activeTable: "grid", tables: { grid: { from: "definition", composables: [] } },

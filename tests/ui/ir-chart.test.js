@@ -202,6 +202,96 @@ test("a theme change redraws the chart on a new canvas and releases the one it r
     assert.equal(observed.size, 0);
 });
 
+test("a theme set on an ancestor or by the system redraws the chart, and nothing watches after removal", async t => {
+    // Chart.js observes each canvas it draws on once, which counts the drawings.
+    let drawings = 0;
+    const previousResize = globalThis.ResizeObserver, previousMutation = globalThis.MutationObserver;
+    globalThis.ResizeObserver = class { observe() { drawings++; } disconnect() {} };
+    globalThis.MutationObserver = window.MutationObserver;
+    t.after(() => { globalThis.ResizeObserver = previousResize; globalThis.MutationObserver = previousMutation; });
+    t.mock.method(window.HTMLCanvasElement.prototype, "getContext", function () {
+        return new Proxy({ canvas: this, measureText: () => ({ width: 10 }) }, {
+            get: (target, key) => key in target ? target[key] : () => {},
+        });
+    });
+    // Counts the element's own observers apart from the ones Chart.js keeps on its canvas.
+    const watching = new Set();
+    const Observer = window.MutationObserver;
+    window.MutationObserver = class extends Observer {
+        observe(target, options) {
+            if (options.attributeFilter?.includes("data-theme")) watching.add(this);
+            return super.observe(target, options);
+        }
+        disconnect() { watching.delete(this); return super.disconnect(); }
+    };
+    t.after(() => { window.MutationObserver = Observer; });
+    // The system colour scheme, as one media query the test can flip.
+    const scheme = new window.EventTarget();
+    const listening = new Set();
+    scheme.addEventListener = (type, listener) => { if (type === "change") listening.add(listener); };
+    scheme.removeEventListener = (type, listener) => { if (type === "change") listening.delete(listener); };
+    const matchMedia = window.matchMedia.bind(window);
+    t.mock.method(window, "matchMedia", query => query === "(prefers-color-scheme: dark)" ? scheme : matchMedia(query));
+
+    const page = document.createElement("main"), section = document.createElement("section");
+    page.append(section);
+    document.body.append(page);
+    t.after(() => page.remove());
+    const report = document.createElement("interactive-report");
+    report.setAttribute("report", "orders");
+    report.setAttribute("api-base", "/api");
+    report.initialDocument = reportState({}, { kind: "chart", type: "bar", label: "STATUS", values: [{ id: "ir1", fn: "count" }] });
+    section.append(report);
+    const canvas = () => report.shadowRoot.querySelector("canvas.ir-chart-canvas");
+    await until(() => canvas() && listening.size === 1, "the drawn chart");
+    assert.equal(watching.size, 1, "one observer covers the element and its ancestors");
+    const sent = requests.length;
+
+    // An observer reports after the script that made the change, so each step waits one task.
+    const redrawnBy = async change => {
+        const before = canvas();
+        change();
+        await new Promise(resolve => setTimeout(resolve, 0));
+        return canvas() !== before;
+    };
+    const markers = [
+        ["an ancestor's data-theme", () => page.setAttribute("data-theme", "dark")],
+        ["its new value", () => page.setAttribute("data-theme", "light")],
+        ["its removal", () => page.removeAttribute("data-theme")],
+        ["Bootstrap's data-bs-theme", () => section.setAttribute("data-bs-theme", "dark")],
+        ["an ancestor's theme attribute", () => section.setAttribute("theme", "dark")],
+        ["the dark class on the page", () => document.documentElement.classList.add("dark")],
+        ["the class taken away", () => document.documentElement.classList.remove("dark")],
+        ["the element's own data-theme", () => report.setAttribute("data-theme", "dark")],
+        ["the system colour scheme", () => listening.forEach(listener => listener({ matches: true }))],
+    ];
+    for (const [name, change] of markers)
+        assert.equal(await redrawnBy(change), true, `${name} redraws the chart`);
+
+    const unrelated = [
+        ["an unrelated class", () => page.classList.add("modal-open")],
+        ["the same value written again", () => section.setAttribute("data-bs-theme", "dark")],
+        ["another attribute", () => page.setAttribute("data-density", "compact")],
+    ];
+    for (const [name, change] of unrelated)
+        assert.equal(await redrawnBy(change), false, `${name} leaves the chart alone`);
+
+    // A page that marks itself and the element in one step, as the Workbench does, gets one drawing.
+    const drawn = drawings;
+    assert.equal(await redrawnBy(() => { page.setAttribute("data-theme", "light"); report.theme = "light"; }), true);
+    assert.equal(drawings, drawn + 1);
+
+    // The data table a reader opened stays open across a redraw.
+    report.shadowRoot.querySelector("details.ir-chart-data").open = true;
+    assert.equal(await redrawnBy(() => page.setAttribute("data-theme", "dark")), true);
+    assert.equal(report.shadowRoot.querySelector("details.ir-chart-data").open, true);
+    assert.equal(requests.length, sent, "a theme change needs no query");
+
+    report.remove();
+    assert.equal(watching.size, 0, "the observer is disconnected with the element");
+    assert.equal(listening.size, 0, "the colour-scheme listener is removed with the element");
+});
+
 test("chart view renders behind the dialog with an accessible data table, and grid returns intact", async () => {
     const report = document.createElement("interactive-report");
     report.setAttribute("report", "orders");
