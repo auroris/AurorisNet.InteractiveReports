@@ -652,12 +652,11 @@ public sealed class SqliteEndToEndTests : IClassFixture<SqliteE2EFixture>
     }
 
     [Fact]
-    public async Task A_long_flat_expression_within_the_length_limit_executes()
+    public async Task A_flat_chain_at_the_nesting_limit_executes()
     {
-        // 990 chained additions fit in 2,000 characters and never nest in the source text, so the
-        // parser's depth guard does not apply to them, while the emitted SQL nests once per operator.
-        var expression = "AMOUNT" + string.Concat(Enumerable.Repeat("+1", 990));
-        Assert.True(expression.Length <= 2000);
+        // A chain never nests in the source text, but the emitted SQL nests once per operator.
+        // 63 operators are what the 64-level limit allows, and the database runs them.
+        var expression = "AMOUNT" + string.Concat(Enumerable.Repeat("+1", 63));
 
         var result = await _executor.Query(Definition, Doc(
             source: new StageLayer
@@ -668,7 +667,28 @@ public sealed class SqliteEndToEndTests : IClassFixture<SqliteE2EFixture>
             page: new PageRequest { Index = 1, Size = 1 }), NoParams, TestContext.Current.CancellationToken);
 
         // ORDER_ID 1 is the 9000 order.
-        Assert.Equal(9990m, Convert.ToDecimal(Assert.Single(result.Rows)["ir1"]));
+        Assert.Equal(9063m, Convert.ToDecimal(Assert.Single(result.Rows)["ir1"]));
+    }
+
+    [Theory]
+    [InlineData(64)]
+    [InlineData(990)]
+    public async Task A_flat_chain_past_the_nesting_limit_is_a_validation_error_before_any_sql(int operators)
+    {
+        // 990 chained additions fit in 2,000 characters; unchecked, they reached the database
+        // as 990 nested parentheses.
+        var expression = "AMOUNT" + string.Concat(Enumerable.Repeat("+1", operators));
+        Assert.True(expression.Length <= 2000);
+
+        var error = await Assert.ThrowsAsync<ReportValidationException>(() => _executor.Query(Definition, Doc(
+            source: new StageLayer
+            {
+                Computed = [new ComputedColumn { Id = "ir1", Expr = expression }],
+                Sorts = [new SortRule { Col = "ORDER_ID" }],
+            },
+            page: new PageRequest { Index = 1, Size = 1 }), NoParams, TestContext.Current.CancellationToken));
+
+        Assert.Contains(error.Errors, item => item.Message.Contains("expression nesting exceeds 64 levels"));
     }
 
     [Fact]

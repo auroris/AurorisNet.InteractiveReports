@@ -342,6 +342,44 @@ public class ExprParserTests
         Assert.Contains("nesting exceeds", Error(expr));
     }
 
+    [Theory]
+    [InlineData("AMOUNT", " + 1", 63)]
+    [InlineData("AMOUNT", " * 2", 63)]
+    [InlineData("CUSTOMER", " || 'x'", 63)]
+    // A comparison is a level of its own under the chain, so one operator fewer fits.
+    [InlineData("AMOUNT > 0", " AND AMOUNT > 0", 62)]
+    [InlineData("AMOUNT > 0", " OR STATUS = 'x'", 62)]
+    public void A_flat_chain_is_limited_to_64_levels_by_its_operators(string head, string link, int most)
+    {
+        // The chain grows to the left without nesting in the source, one node per operator, and
+        // the emitted SQL nests once per node. 63 operators over one operand are 64 levels.
+        string Chain(int operators) => head + string.Concat(Enumerable.Repeat(link, operators));
+        string? Refusal(string expression) => head.Contains('>')
+            ? ExprParser.ParseCondition(expression, Schema).Error
+            : ExprParser.Parse(expression, Schema).Error;
+
+        Assert.Null(Refusal(Chain(most)));
+        Assert.Equal("expression nesting exceeds 64 levels", Refusal(Chain(most + 1)));
+    }
+
+    [Fact]
+    public void Chained_and_nested_levels_count_toward_one_nesting_limit()
+    {
+        // Ten calls, a chain of 53 operators and the column are 64 levels on one path.
+        string Nested(int operators)
+            => string.Concat(Enumerable.Repeat("ABS(", 10))
+               + "AMOUNT" + string.Concat(Enumerable.Repeat(" + 1", operators))
+               + new string(')', 10);
+
+        Parse(Nested(53));
+        Assert.Equal("expression nesting exceeds 64 levels", Error(Nested(54)));
+
+        // Parentheses add no level of their own, and a chain on the right of each operator is
+        // as deep as its longest side only.
+        Parse(new string('(', 40) + "AMOUNT" + string.Concat(Enumerable.Repeat(" + 1", 63)) + new string(')', 40));
+        Parse(string.Join(" + ", Enumerable.Repeat("(AMOUNT * 2 * 2 * 2)", 60)));
+    }
+
     // --- dates and BETWEEN (ARCHITECTURE §8 date vocabulary) ------------------
 
     [Fact]

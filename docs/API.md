@@ -487,7 +487,7 @@ A calendar table can also contain computed columns, filters, labels and formats.
 
 A calendar request may include `"range": { "from": "2026-11-29", "to": "2027-01-03" }` alongside `page`. The dates use `YYYY-MM-DD`. The interval includes `from`, excludes `to` and can span 1 to 400 days. The server returns events overlapping the interval. Omitting `range` includes all matching dates. Other active views ignore `range` and omit it from the returned document.
 
-A document may hold at most 64 tables and 512 composables, with 20 computed columns, 50 filters and 50 highlights. Search text is at most 200 characters.
+A document may hold at most 64 tables and 512 composables, with 20 computed columns, 50 filters and 50 highlights. Search text is at most 200 characters. An expression is at most 2,000 characters and 64 levels deep, where each operator in a chain such as `A + B + C` is one level.
 
 Use the `document` of a successful response as the new state. The server adds a `schema` list to each table for editors, and moves settings that no longer apply, such as a sort on a removed column, into the result's `ignored` list instead of failing. A table's `schema` in a posted document is never trusted.
 

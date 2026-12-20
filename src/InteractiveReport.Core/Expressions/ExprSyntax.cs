@@ -105,7 +105,62 @@ internal sealed class ExprSyntaxParser
         var node = parser.ParseExpr();
         if (parser._pos < parser._tokens.Count)
             throw new ExprError($"unexpected '{parser.Current.Text}' at position {parser.Current.Position + 1}");
+        EnsureTreeDepth(node);
         return node;
+    }
+
+    /// <summary>
+    /// Refuses a tree that is deeper than nested source could make it. The recursion guard counts
+    /// source nesting only, and the operator loop in <see cref="ParseBinary"/> grows a chain such as
+    /// <c>a + 1 + 1 + …</c> to the left without recursing, one node per operator. The emitter
+    /// parenthesizes every node, so the generated SQL nests as deeply as the tree, and a database
+    /// limits that depth. A path may hold <see cref="MaxDepth"/> nodes, which is what the guard
+    /// allows for nested source: a flat chain may have 63 operators.
+    /// </summary>
+    /// <param name="root">The parsed expression.</param>
+    /// <exception cref="ExprError">Thrown when a path from the root holds more than <see cref="MaxDepth"/> nodes.</exception>
+    /// <remarks>Walks with its own stack, so a long chain costs no call depth here.</remarks>
+    private static void EnsureTreeDepth(SyntaxNode root)
+    {
+        var pending = new Stack<(SyntaxNode Node, int Depth)>();
+        pending.Push((root, 1));
+        while (pending.TryPop(out var item))
+        {
+            if (item.Depth > MaxDepth)
+                throw new ExprError($"expression nesting exceeds {MaxDepth} levels");
+
+            var below = item.Depth + 1;
+            switch (item.Node)
+            {
+                case UnarySyntax unary:
+                    pending.Push((unary.Operand, below));
+                    break;
+                case BinarySyntax binary:
+                    pending.Push((binary.Left, below));
+                    pending.Push((binary.Right, below));
+                    break;
+                case NullTestSyntax test:
+                    pending.Push((test.Operand, below));
+                    break;
+                case BetweenSyntax between:
+                    pending.Push((between.Operand, below));
+                    pending.Push((between.Lower, below));
+                    pending.Push((between.Upper, below));
+                    break;
+                case CallSyntax call:
+                    foreach (var argument in call.Args) pending.Push((argument, below));
+                    break;
+                case CaseSyntax @case:
+                    if (@case.Operand is not null) pending.Push((@case.Operand, below));
+                    foreach (var when in @case.Whens)
+                    {
+                        pending.Push((when.When, below));
+                        pending.Push((when.Then, below));
+                    }
+                    if (@case.Else is not null) pending.Push((@case.Else, below));
+                    break;
+            }
+        }
     }
 
     // Lexical representation and scanner.
