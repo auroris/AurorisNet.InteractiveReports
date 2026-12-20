@@ -102,10 +102,13 @@ function chipRemove(w, kind, index, location, itemKey) {
         const found = mutableLocation(w.doc, location);
         const column = found?.composable?.computed?.[index]?.id;
         if (!column) return;
+        let dropped = [];
         w.apply(d => {
-            const dropped = found.source
+            dropped = found.source
                 ? removeInputComputedColumn(d, column)
                 : removeTerminalComputedColumn(d, column, found.tableId);
+        }).then(() => {
+            // Announced once the server has accepted the edit: a rejected one is rolled back, views included.
             if (dropped.length) {
                 w.notify(
                     w.t("chip.configurationRemoved", {
