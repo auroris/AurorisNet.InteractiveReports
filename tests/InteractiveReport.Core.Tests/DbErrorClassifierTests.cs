@@ -120,6 +120,67 @@ public class DbErrorClassifierTests
         Assert.NotEmpty(diagnosis.RemediationHint);
     }
 
+    [Theory]
+    [InlineData(ReportDialect.SqlServer, 2627, true)]
+    [InlineData(ReportDialect.SqlServer, 2601, true)]
+    [InlineData(ReportDialect.SqlServer, 547, false)]
+    [InlineData(ReportDialect.Oracle, 1, true)]
+    [InlineData(ReportDialect.Oracle11g, 1, true)]
+    [InlineData(ReportDialect.Oracle, 2291, false)]
+    [InlineData(ReportDialect.Postgres, 23505, true)]
+    [InlineData(ReportDialect.Postgres, 23503, false)]
+    [InlineData(ReportDialect.Sqlite, 1555, true)]
+    [InlineData(ReportDialect.Sqlite, 2067, true)]
+    [InlineData(ReportDialect.Sqlite, 787, false)]
+    public void Unique_violations_are_recognised_by_each_dialects_own_code(ReportDialect dialect, int code, bool expected)
+    {
+        // The saved-report stores treat exactly this failure as "the title is taken"; any other
+        // constraint failure (a foreign key, a check) must stay an error.
+        DbException exception = dialect switch
+        {
+            ReportDialect.SqlServer => new FakeSqlException(code, "simulated"),
+            ReportDialect.Oracle or ReportDialect.Oracle11g => new FakeOracleException(code, "simulated"),
+            ReportDialect.Postgres => new FakePostgresException(code.ToString(System.Globalization.CultureInfo.InvariantCulture), "simulated"),
+            _ => new FakeSqliteException(code, "simulated"),
+        };
+
+        Assert.Equal(expected, DbErrorClassifier.IsUniqueViolation(dialect, exception));
+    }
+
+    [Fact]
+    public void Unique_violation_codes_do_not_cross_dialects()
+    {
+        // 2627 is SQL Server's number; an Oracle error numbered 2627 is something else entirely.
+        Assert.False(DbErrorClassifier.IsUniqueViolation(ReportDialect.Oracle, new FakeOracleException(2627, "simulated")));
+        Assert.False(DbErrorClassifier.IsUniqueViolation(ReportDialect.SqlServer, new FakeSqlException(1, "simulated")));
+        Assert.False(DbErrorClassifier.IsUniqueViolation(ReportDialect.Sqlite, new FakeSqlException(2627, "simulated")));
+    }
+
+    [Fact]
+    public void The_provider_exception_type_outranks_the_callers_dialect()
+    {
+        // The saved-report store and a report may sit on different databases, so a caller can name
+        // the wrong dialect. A real provider exception is recognised by its type name.
+        var sqlServer = DbErrorClassifier.Classify(ReportDialect.Sqlite, new SqlException(18456, "simulated"));
+        Assert.Equal(DbErrorKind.AuthenticationFailed, sqlServer.Kind);
+        Assert.Equal("SQL Server 18456", sqlServer.ProviderCode);
+
+        var sqlite = DbErrorClassifier.Classify(ReportDialect.SqlServer, new SqliteException(5, "simulated"));
+        Assert.Equal(DbErrorKind.ConcurrencyConflict, sqlite.Kind);
+        Assert.StartsWith("SQLITE_BUSY", sqlite.ProviderCode);
+    }
+
+    // Named as the providers name theirs: the classifier tells providers apart by exception type name.
+    private sealed class SqlException(int number, string message) : DbException(message)
+    {
+        public int Number { get; } = number;
+    }
+
+    private sealed class SqliteException(int extendedErrorCode, string message) : DbException(message)
+    {
+        public int SqliteExtendedErrorCode { get; } = extendedErrorCode;
+    }
+
     [Fact]
     public void Classify_unwraps_aggregate_and_inner_exceptions()
     {

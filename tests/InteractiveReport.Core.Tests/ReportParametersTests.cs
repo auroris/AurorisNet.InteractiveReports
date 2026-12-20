@@ -196,6 +196,30 @@ public sealed class ReportParametersTests(SqliteE2EFixture database) : IClassFix
     }
 
     [Theory]
+    // January to March: the last quarter is the previous year's fourth.
+    [InlineData("2025-01-15T19:00:00Z", "lastQuarter", "2024-10-01", "2024-12-31")]
+    [InlineData("2025-02-10T19:00:00Z", "lastQuarter", "2024-10-01", "2024-12-31")]
+    [InlineData("2025-03-31T19:00:00Z", "lastQuarter", "2024-10-01", "2024-12-31")]
+    [InlineData("2025-04-01T19:00:00Z", "lastQuarter", "2025-01-01", "2025-03-31")]
+    [InlineData("2025-12-31T19:00:00Z", "lastQuarter", "2025-07-01", "2025-09-30")]
+    [InlineData("2025-01-15T19:00:00Z", "lastMonth", "2024-12-01", "2024-12-31")]
+    // A leap-year February ends on the 29th, the next year's on the 28th.
+    [InlineData("2024-03-31T19:00:00Z", "lastMonth", "2024-02-01", "2024-02-29")]
+    [InlineData("2025-03-31T19:00:00Z", "lastMonth", "2025-02-01", "2025-02-28")]
+    [InlineData("2024-02-10T19:00:00Z", "thisMonth", "2024-02-01", "2024-02-29")]
+    public void Relative_periods_cross_year_ends_and_leap_days(string now, string token, string from, string to)
+    {
+        var def = Definition();
+        def.Parameters!["p"] = Spec(ReportParameterType.Period, JsonSerializer.Serialize(token));
+        var doc = new ReportState();
+
+        ReportParameters.Resolve(def, doc, DateTimeOffset.Parse(now, System.Globalization.CultureInfo.InvariantCulture));
+
+        var period = doc.Parameters!["p"];
+        Assert.Equal((from, to), (period.GetProperty("from").GetString(), period.GetProperty("to").GetString()));
+    }
+
+    [Theory]
     [InlineData("2025-02-29T00:00:00Z")]
     [InlineData("2024-01-01T00:00:00+00:00")]
     [InlineData("2024-01-01T00:00:00.Z")]

@@ -140,6 +140,24 @@ public class CsvWriterTests
         Assert.Equal("Customer Name,Amount\r\n" + wide + ",1\r\nafter,2\r\n", csv);
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("a")]
+    public async Task A_surrogate_pair_split_across_a_streaming_slice_is_written_intact(string lead)
+    {
+        // Every character of the cell is a surrogate pair, so with one of the two leads a slice
+        // boundary falls between the halves of a pair whatever the slice size is. An encoder that
+        // did not carry the first half over would write two replacement characters instead.
+        var cell = lead + string.Concat(Enumerable.Repeat("\U0001F600", 20_000));
+        using var destination = new MemoryStream();
+
+        await CsvWriter.WriteToAsync(destination, Columns, [Row(cell, 1m)], ct: TestContext.Current.CancellationToken);
+
+        var strict = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+        var csv = strict.GetString(destination.ToArray(), 3, (int)destination.Length - 3);
+        Assert.Equal("Customer Name,Amount\r\n" + cell + ",1\r\n", csv);
+    }
+
     [Fact]
     public void Dangerous_header_labels_are_guarded_too()
     {

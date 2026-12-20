@@ -307,6 +307,44 @@ public sealed class ConsistentReadTests : IDisposable
         Assert.Equal(1, attempts);
     }
 
+    [Theory]
+    [InlineData(ReportDialect.Oracle, " America/Edmonton ", "ALTER SESSION SET TIME_ZONE = 'America/Edmonton'")]
+    [InlineData(ReportDialect.Oracle11g, "America/Edmonton", "ALTER SESSION SET TIME_ZONE = 'America/Edmonton'")]
+    [InlineData(ReportDialect.Postgres, " America/Edmonton ", "SET TIME ZONE 'America/Edmonton'")]
+    // The statements take no parameters, so a quote in the configured value is doubled.
+    [InlineData(ReportDialect.Oracle, "O'Zone", "ALTER SESSION SET TIME_ZONE = 'O''Zone'")]
+    [InlineData(ReportDialect.Postgres, "O'Zone", "SET TIME ZONE 'O''Zone'")]
+    [InlineData(ReportDialect.SqlServer, "America/Edmonton", null)]
+    [InlineData(ReportDialect.Sqlite, "America/Edmonton", null)]
+    [InlineData(ReportDialect.Oracle, "  ", null)]
+    [InlineData(ReportDialect.Postgres, null, null)]
+    public async Task Opening_sets_the_session_time_zone_only_where_the_dialect_has_one(
+        ReportDialect dialect,
+        string? timeZone,
+        string? statement)
+    {
+        var connection = new ControlStatementConnection();
+        var manager = new ReportConnectionManager(new FixedFactory(connection));
+        var definition = new ReportDefinition
+        {
+            Name = "zoned",
+            Connection = "unused",
+            Dialect = dialect,
+            TimeZone = timeZone,
+            Sql = "SELECT 1 AS ID",
+        };
+
+        await using var opened = await manager.Open(definition, CancellationToken.None);
+
+        var expected = new List<string>();
+        if (statement is not null) expected.Add(statement);
+        Assert.Same(connection, opened);
+        Assert.Equal(expected, connection.Commands);
+        // A session statement runs before, and outside, any read transaction.
+        Assert.All(connection.CommandTransactions, transaction => Assert.Null(transaction));
+        Assert.Empty(connection.IsolationLevels);
+    }
+
     private static ReportDefinition OracleDefinition(ReportConsistency consistency) => new()
     {
         Name = "oracle-snapshot",
@@ -326,6 +364,11 @@ public sealed class ConsistentReadTests : IDisposable
     {
         public DbConnection CreateConnection(string name)
             => new RecordingConnection(new SqliteConnection(owner._cs), owner._begun);
+    }
+
+    private sealed class FixedFactory(DbConnection connection) : IReportConnectionFactory
+    {
+        public DbConnection CreateConnection(string name) => connection;
     }
 
     private sealed class UnusedFactory : IReportConnectionFactory

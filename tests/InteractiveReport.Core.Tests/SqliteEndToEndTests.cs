@@ -597,6 +597,80 @@ public sealed class SqliteEndToEndTests : IClassFixture<SqliteE2EFixture>
         Assert.True(result.Truncated);
     }
 
+    [Theory]
+    [InlineData(null, "CUSTOMER", 0, "table")]
+    [InlineData("  ", "CUSTOMER", 0, "table")]
+    [InlineData("other", "CUSTOMER", 0, "table")]
+    [InlineData("source", null, 0, "column")]
+    [InlineData("source", " ", 0, "column")]
+    [InlineData("source", "NOPE", 0, "column")]
+    [InlineData("source", "CUSTOMER", 201, "search")]
+    public async Task Lov_rejects_a_request_that_does_not_name_one_active_table_column(
+        string? table,
+        string? column,
+        int searchLength,
+        string path)
+    {
+        var error = await Assert.ThrowsAsync<ReportValidationException>(() => _executor.Lov(Definition, new ReportLovRequest
+        {
+            Document = Doc(),
+            Table = table,
+            Column = column,
+            Search = searchLength == 0 ? null : new string('a', searchLength),
+        }, NoParams, TestContext.Current.CancellationToken));
+
+        Assert.Equal(path, Assert.Single(error.Errors).Path);
+    }
+
+    [Fact]
+    public async Task Lov_reads_only_the_active_table_of_the_submitted_document()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var document = Doc(tail: [Group(by: ["STATUS"])]);
+        Task<ReportLovResult> Lov(string table, string column, string? search = null)
+            => _executor.Lov(Definition, new ReportLovRequest
+            {
+                Document = document,
+                Table = table,
+                Column = column,
+                Search = search,
+            }, NoParams, ct);
+
+        // The parent table is in the document, but only the active table was authorized and compiled.
+        var parent = await Assert.ThrowsAsync<ReportValidationException>(() => Lov("source", "CUSTOMER"));
+        Assert.Equal("table", Assert.Single(parent.Errors).Path);
+        // A column of the parent that grouping dropped is not a column of the active table.
+        var dropped = await Assert.ThrowsAsync<ReportValidationException>(() => Lov("group1", "CUSTOMER"));
+        Assert.Equal("column", Assert.Single(dropped.Errors).Path);
+
+        var statuses = await Lov(" GROUP1 ", " status ");
+        Assert.Equal("group1", statuses.Table);
+        Assert.Equal("STATUS", statuses.Column);
+        Assert.Equal(["CANCELLED", "NEW", "PENDING", "SHIPPED"], statuses.Items);
+        // The longest search the request accepts runs; it simply matches nothing.
+        Assert.Empty((await Lov("group1", "STATUS", new string('z', 200))).Items);
+    }
+
+    [Fact]
+    public async Task A_long_flat_expression_within_the_length_limit_executes()
+    {
+        // 990 chained additions fit in 2,000 characters and never nest in the source text, so the
+        // parser's depth guard does not apply to them, while the emitted SQL nests once per operator.
+        var expression = "AMOUNT" + string.Concat(Enumerable.Repeat("+1", 990));
+        Assert.True(expression.Length <= 2000);
+
+        var result = await _executor.Query(Definition, Doc(
+            source: new StageLayer
+            {
+                Computed = [new ComputedColumn { Id = "ir1", Expr = expression }],
+                Sorts = [new SortRule { Col = "ORDER_ID" }],
+            },
+            page: new PageRequest { Index = 1, Size = 1 }), NoParams, TestContext.Current.CancellationToken);
+
+        // ORDER_ID 1 is the 9000 order.
+        Assert.Equal(9990m, Convert.ToDecimal(Assert.Single(result.Rows)["ir1"]));
+    }
+
     [Fact]
     public async Task Search_shapes_every_complete_set_but_export_ignores_request_paging()
     {
@@ -1684,6 +1758,27 @@ public sealed class SqliteEndToEndTests : IClassFixture<SqliteE2EFixture>
         Assert.Contains(ex.Errors, e => e.Path == "tables.pivot1.composables[0].cols" && e.Message.Contains("max 2"));
     }
 
+    [Theory]
+    [InlineData("row and column", "tables.pivot1.composables[0].cols", "pivot column 'STATUS' is already a row dimension")]
+    [InlineData("unknown rows", "tables.pivot1.composables[0].rows", "a pivot stage requires at least one valid row dimension")]
+    [InlineData("unknown cols", "tables.pivot1.composables[0].cols", "a pivot stage requires at least one valid column dimension")]
+    [InlineData("unknown group", "tables.group1.composables[0].by", "a group stage requires at least one valid group column")]
+    public async Task Pivot_and_group_dimension_errors_identify_the_authored_field(string scenario, string path, string message)
+    {
+        var table = scenario switch
+        {
+            "row and column" => Pivot(rows: ["STATUS"], cols: ["STATUS"]),
+            "unknown rows" => Pivot(rows: ["NOPE"], cols: ["STATUS"]),
+            "unknown cols" => Pivot(rows: ["STATUS"], cols: ["NOPE"]),
+            _ => Group(by: ["NOPE"]),
+        };
+
+        var error = await Assert.ThrowsAsync<ReportValidationException>(() =>
+            _executor.Query(Definition, Doc(tail: [table]), NoParams, TestContext.Current.CancellationToken));
+
+        Assert.Contains(error.Errors, e => e.Path == path && e.Message == message);
+    }
+
     [Fact]
     public async Task Export_grid_caps_rows_and_flags_truncation()
     {
@@ -1916,6 +2011,46 @@ public sealed class SqliteEndToEndTests : IClassFixture<SqliteE2EFixture>
         var error = await Assert.ThrowsAsync<ReportValidationException>(
             () => _executor.Query(Definition, state, NoParams, TestContext.Current.CancellationToken));
         Assert.Contains(error.Errors, e => e.Path == $"tables.chart1.composables[0].{field}" && e.Message == message);
+    }
+
+    [Theory]
+    [InlineData("week", "monday",
+        new[] { "2025-03-03", "2025-05-12", "2025-07-21", "2025-11-03", "2025-12-29", "2026-02-02", "2026-02-16", "2026-03-30", "2026-06-22" },
+        new long[] { 1, 1, 1, 1, 1, 1, 2, 1, 1 })]
+    [InlineData("week", "sunday",
+        new[] { "2025-03-09", "2025-05-11", "2025-07-20", "2025-11-02", "2025-12-28", "2026-02-08", "2026-02-15", "2026-03-29", "2026-06-21" },
+        new long[] { 1, 1, 1, 1, 1, 1, 2, 1, 1 })]
+    [InlineData("quarter", null,
+        new[] { "2025-01-01", "2025-04-01", "2025-07-01", "2025-10-01", "2026-01-01", "2026-04-01" },
+        new long[] { 1, 1, 1, 2, 3, 2 })]
+    public async Task Chart_week_and_quarter_buckets_group_the_seeded_days_by_calendar(
+        string bucket,
+        string? weekStart,
+        string[] firstDays,
+        long[] counts)
+    {
+        // The seed has a Sunday (2025-03-09, 2026-02-08), a Monday (2026-02-16) and a Thursday of the
+        // same week (2026-02-19), so a bucket that is off by a day or a week moves a row.
+        var def = Definition;
+        def.Sql = "SELECT ORDER_DATE FROM ORDERS";
+        var state = Doc(
+            new StageLayer
+            {
+                Computed = [new() { Id = "ir1", Expr = "TO_DATE(ORDER_DATE)" }],
+                Formats = new() { ["ir1"] = new() { Mask = "yyyy-mm-dd" } },
+            },
+            [ChartStage(s =>
+            {
+                s.Type = "line"; s.Label = "ir1"; s.Values = [new() { Id = "ir91", Fn = AggregateFn.Count }];
+                s.Bucket = bucket; s.WeekStart = weekStart; s.Sort = new ChartSortSpec { By = "label", Dir = SortDir.Asc };
+            })]);
+        var ct = TestContext.Current.CancellationToken;
+
+        var result = await _executor.Query(def, state, NoParams, ct);
+        var export = await _executor.Download(def, state, NoParams, ct: ct);
+
+        Assert.Equal(counts, result.Rows.Select(row => Convert.ToInt64(row["ir91"])));
+        Assert.Equal(firstDays, export.Rows.Select(row => Convert.ToString(row["ir1"])));
     }
 
     [Fact]

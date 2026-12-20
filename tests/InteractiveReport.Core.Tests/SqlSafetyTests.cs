@@ -106,6 +106,27 @@ public class SqlSafetyTests
         Assert.Contains("nesting exceeds", error);
     }
 
+    [Fact]
+    public void Expression_length_limit_is_exact_for_the_parser_and_for_a_document()
+    {
+        var schema = OrdersSchema.ToDictionary(c => c.Name, StringComparer.OrdinalIgnoreCase);
+        const string head = "CUSTOMER = '";
+        var text = new string('x', 2000 - head.Length - 1);
+        var atLimit = head + text + "'";
+        Assert.Equal(2000, atLimit.Length);
+
+        Assert.Null(ExprParser.ParseCondition(atLimit, schema).Error);
+        var (ast, error) = ExprParser.ParseCondition(atLimit + " ", schema);
+        Assert.Null(ast);
+        Assert.Equal("expression exceeds 2000 characters", error);
+
+        var (_, bindings) = Compile(Doc(source: new StageLayer { Filters = [Filter(atLimit)] }));
+        Assert.Contains(text, bindings.Cast<object>());
+        var refused = Assert.Throws<ReportValidationException>(() =>
+            CompileDocument(Doc(source: new StageLayer { Filters = [Filter(atLimit + " ")] })));
+        Assert.Contains(refused.Errors, e => e.Message == "expression exceeds 2000 characters");
+    }
+
     private static string TextLiteral(string value)
         => $"'{value.Replace("'", "''", StringComparison.Ordinal)}'";
 

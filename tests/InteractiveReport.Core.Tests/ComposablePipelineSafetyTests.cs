@@ -665,6 +665,56 @@ public sealed class ComposablePipelineSafetyTests : IClassFixture<SqliteE2EFixtu
     }
 
     [Fact]
+    public async Task Pivot_discovery_beyond_10000_groups_is_a_validation_error()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var groups = Enumerable.Range(0, ReportExecutor.MaxPivotGroups + 1)
+            .Select(index => new PivotGroup([$"row-{index}"], ["key"], 1, [10m]))
+            .ToList();
+
+        var error = await Assert.ThrowsAsync<ReportValidationException>(
+            () => PivotCompiler(PivotDefinition(), groups).Compile("pivot", ct));
+
+        var failure = Assert.Single(error.Errors);
+        Assert.Equal("tables.pivot.composables[0]", failure.Path);
+        Assert.StartsWith("pivot source exceeds 10000 groups", failure.Message, StringComparison.Ordinal);
+
+        // The limit itself is still a pivot: one column key, so one cell beside the row dimension.
+        groups.RemoveAt(0);
+        var compiler = PivotCompiler(PivotDefinition(), groups);
+        var plan = compiler.CompleteForTarget(await compiler.Compile("pivot", ct));
+        Assert.Equal(2, plan.Relation.Schema.Count);
+    }
+
+    [Fact]
+    public async Task Pivot_generated_column_and_binding_budgets_are_validation_errors()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var definition = PivotDefinition();
+        definition.MaxPivotColumns = 5_000;
+
+        // One row dimension and one cell per discovered key: 900 keys would be 901 columns.
+        var wide = PivotCompiler(definition, [.. Enumerable.Range(0, 900)
+            .Select(index => new PivotGroup(["row"], [$"key-{index}"], 1, [10m]))]);
+        var columns = await Assert.ThrowsAsync<ReportValidationException>(() => wide.Compile("pivot", ct));
+        Assert.Equal(
+            new ValidationError("tables.pivot.composables[0]", "pivot would expose 901 columns (max 900)"),
+            Assert.Single(columns.Errors));
+
+        // Every non-null part of a key is one bound predicate per cell: 601 three-part keys need
+        // 1803 bindings while staying far below the column budget.
+        var deep = PivotCompiler(
+            definition,
+            [.. Enumerable.Range(0, 601)
+                .Select(index => new PivotGroup(["row"], [$"a-{index}", "b", "c"], 1, [10m]))],
+            "KEY_NAME", "KEY_B", "KEY_C");
+        var bindings = await Assert.ThrowsAsync<ReportValidationException>(() => deep.Compile("pivot", ct));
+        Assert.Equal(
+            new ValidationError("tables.pivot.composables[0]", "pivot would require 1803 bound cell predicates (max 1800)"),
+            Assert.Single(bindings.Errors));
+    }
+
+    [Fact]
     public async Task Pivot_typed_key_collision_suffixes_do_not_depend_on_discovery_order()
     {
         var numericFirst = await PivotBindings(
@@ -706,8 +756,10 @@ public sealed class ComposablePipelineSafetyTests : IClassFixture<SqliteE2EFixtu
 
     private static ComposableTableCompiler PivotCompiler(
         ReportDefinition definition,
-        List<PivotGroup> groups)
+        List<PivotGroup> groups,
+        params string[] columnDimensions)
     {
+        if (columnDimensions.Length == 0) columnDimensions = ["KEY_NAME"];
         var state = new ReportState
         {
             ActiveTable = "pivot",
@@ -722,7 +774,7 @@ public sealed class ComposablePipelineSafetyTests : IClassFixture<SqliteE2EFixtu
                         {
                             Kind = "pivot",
                             Rows = ["ROW_NAME"],
-                            Cols = ["KEY_NAME"],
+                            Cols = [.. columnDimensions],
                             Values =
                             [
                                 new MetricRule
@@ -741,7 +793,7 @@ public sealed class ComposablePipelineSafetyTests : IClassFixture<SqliteE2EFixtu
             "pivot-safety",
             [
                 TestFixtures.Col("ROW_NAME", typeof(string)),
-                TestFixtures.Col("KEY_NAME", typeof(string)),
+                .. columnDimensions.Select(name => TestFixtures.Col(name, typeof(string))),
                 TestFixtures.Col("AMOUNT", typeof(decimal)),
             ]);
         return new ComposableTableCompiler(

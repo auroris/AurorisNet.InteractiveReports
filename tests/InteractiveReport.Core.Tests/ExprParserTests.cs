@@ -179,6 +179,15 @@ public class ExprParserTests
     [InlineData("COALESCE(NOTES, 5)", "same type")]
     [InlineData("-CUSTOMER", "unary '-' requires a number")]
     [InlineData("AMOUNT ? 2", "unexpected character '?'")]
+    [InlineData("`AMOUNT", "unterminated quoted identifier starting at position 1")]
+    [InlineData("AMOUNT + ``", "quoted identifier at position 10 cannot be empty")]
+    [InlineData("1.2.3", "'1.2.3' is not a valid number")]
+    [InlineData("AMOUNT ! 2", "use '<>' or '!=' for not-equal")]
+    [InlineData("AMOUNT 5", "unexpected '5' at position 8")]
+    [InlineData("COALESCE(NULL, NULL)", "every argument is NULL")]
+    [InlineData("IN_LIST(NULL, 1)", "cannot infer a type from a NULL first argument")]
+    [InlineData("IN_LIST(AMOUNT, 1, NULL)", "IN_LIST argument 3 cannot be NULL")]
+    [InlineData("WILDCARD_MATCH(CUSTOMER, STATUS)", "WILDCARD_MATCH argument 2 must be a text literal")]
     public void Errors_are_precise(string expr, string expectedFragment)
     {
         Assert.Contains(expectedFragment, Error(expr));
@@ -303,6 +312,14 @@ public class ExprParserTests
     [InlineData("(AMOUNT > 1) + 2", "'+' requires number operands (got condition and number)")]
     [InlineData("CASE WHEN NOT AMOUNT THEN 1 END", "NOT requires a condition")]
     [InlineData("CASE WHEN AMOUNT IS 5 THEN 1 END", "expected NULL")]
+    [InlineData("CASE AMOUNT END", "CASE at position 1 needs at least one WHEN")]
+    [InlineData("CASE WHEN AMOUNT AND STATUS = 'X' THEN 1 END", "AND requires conditions on both sides")]
+    [InlineData("CASE WHEN STATUS = 'X' OR AMOUNT THEN 1 END", "OR requires conditions on both sides")]
+    [InlineData("CASE WHEN (AMOUNT > 1) IS NULL THEN 1 END", "IS NULL tests a value, not a condition")]
+    [InlineData("CASE WHEN NULL IS NULL THEN 1 END", "not the NULL literal")]
+    [InlineData("CASE NULL WHEN 1 THEN 1 END", "CASE NULL never matches any WHEN")]
+    [InlineData("CASE (AMOUNT > 1) WHEN 1 THEN 1 END", "simple CASE compares values")]
+    [InlineData("CASE STATUS WHEN AMOUNT > 1 THEN 1 END", "simple CASE WHEN takes a value, not a condition")]
     public void Condition_and_case_errors_are_precise(string expr, string expectedFragment)
     {
         Assert.Contains(expectedFragment, Error(expr));

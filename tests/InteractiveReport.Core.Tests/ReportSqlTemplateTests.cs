@@ -118,6 +118,37 @@ public sealed class ReportSqlTemplateTests
     public void Misspelled_or_unclosed_slots_fail_explicitly(string sql)
         => Assert.Throws<InvalidOperationException>(() => ReportSqlTemplate.RequiresRowRestriction(sql));
 
+    [Theory]
+    [InlineData("SELECT ID FROM X WHERE {{RowRestriction}} AND NAME = 'abc", "Unterminated quoted text")]
+    [InlineData("SELECT ID FROM X WHERE {{RowRestriction}} AND \"NAME = 1", "Unterminated quoted text")]
+    [InlineData("SELECT ID FROM X WHERE {{RowRestriction}} /* open", "Unterminated block comment")]
+    [InlineData("SELECT ID FROM X WHERE {{RowRestriction}} /* outer /* inner */", "Unterminated block comment")]
+    [InlineData("SELECT ID FROM X WHERE {{RowRestriction}} AND NAME = q'[abc", "Unterminated Oracle quoted string")]
+    [InlineData("SELECT ID FROM X WHERE {{RowRestriction}} AND NAME = $t$abc", "Unterminated PostgreSQL dollar-quoted string")]
+    public void Unterminated_literals_and_comments_fail_explicitly(string sql, string reason)
+    {
+        // Text after an unclosed quote or comment cannot be told apart from executable SQL, so the
+        // scan stops with the reason instead of guessing which slots and placeholders are real.
+        var error = Assert.Throws<InvalidOperationException>(() => ReportSqlTemplate.RequiresRowRestriction(sql));
+
+        Assert.StartsWith(reason, error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_restriction_cannot_open_a_literal_or_carry_another_slot()
+    {
+        var definition = Definition("SELECT p.ID FROM X p WHERE {{RowRestriction}}");
+        var context = new Dictionary<string, object?>();
+
+        var unterminated = Assert.Throws<InvalidOperationException>(() =>
+            ReportSqlTemplate.Bind(definition, "p.NAME = 'abc AND p.ID = ?", [1], context));
+        Assert.StartsWith("Unterminated quoted text", unterminated.Message, StringComparison.Ordinal);
+
+        var nested = Assert.Throws<InvalidOperationException>(() =>
+            ReportSqlTemplate.Bind(definition, "p.CG = ? AND {{RowRestriction}}", [0], context));
+        Assert.Equal("A row restriction cannot contain another row-restriction slot.", nested.Message);
+    }
+
     [Fact]
     public void Core_composition_rejects_an_unresolved_slot()
     {
