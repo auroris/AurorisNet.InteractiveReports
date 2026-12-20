@@ -212,7 +212,9 @@ The schema also includes `timeZone` and `today` in that zone. The example uses t
 
 `maxRows` caps unpaged queries and downloads. A page size of `0` means all rows, up to `maxRows`. `maxPageSize` must not exceed a positive `maxRows`, and `defaultPageSize` must lie between 1 and `maxPageSize`.
 
-Calendar downloads ignore the visible date range and use `maxRows`. CSV and HTML list the calendar columns with their configured labels and formats.
+`maxExportRows` gives downloads their own cap. When it is not set, downloads use `maxRows`. `0` or a negative value downloads all rows. It does not change queries or printing.
+
+Calendar downloads ignore the visible date range and use the download cap. CSV and HTML list the calendar columns with their configured labels and formats.
 
 `maxChartSeries` caps the number of distinct series in a chart. The default is 12 and the allowed range is 1–50. `maxChartPoints` counts result rows, including each label and series pair in a grouped chart and repeated coordinates in an each-row chart.
 
@@ -303,7 +305,7 @@ app.MapInteractiveReportFileDownload("/api/download");
 
 1. Replaces the document's paging with all rows.
 2. Authorizes the `Export` action and requires the `download` feature.
-3. Runs the document as an ordinary query, capped at `maxRows`.
+3. Runs the document as an ordinary query, capped at `maxExportRows`, or at `maxRows` when that is not set.
 4. Sets the response header `X-IR-Truncated` to `true` when the cap cut the result.
 
 The file is named after the definition's `title`, or its name when it has none, followed by the first and last date of each period parameter, such as `Cases-2026-10-01-2026-10-31.csv`. Letters, digits, `.`, `-` and `_` are kept; every run of other characters, path separators and control characters included, becomes one `-`, and the name keeps at most 120 characters before its extension. A title with letters outside ASCII is sent in the header's UTF-8 `filename*`, which the browser element reads.
