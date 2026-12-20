@@ -54,7 +54,7 @@ public sealed class SqliteTextMatchingTests : IReportConnectionFactory, IDisposa
         Sql = sql,
     };
 
-    private async Task<long[]> Ids(ReportDefinition definition, string? filter = null, string? search = null)
+    private async Task<List<long>> Ids(ReportDefinition definition, string? filter = null, string? search = null)
     {
         var layer = new StageLayer { Sorts = [new SortRule { Col = "ID" }] };
         if (filter is not null) layer.Filters = [Filter(filter)];
@@ -63,7 +63,7 @@ public sealed class SqliteTextMatchingTests : IReportConnectionFactory, IDisposa
             Doc(source: layer, search: search),
             NoParams,
             TestContext.Current.CancellationToken);
-        return [.. result.Rows.Select(row => Convert.ToInt64(row["ID"]))];
+        return result.Rows.Select(row => Convert.ToInt64(row["ID"])).ToList();
     }
 
     [Theory]
