@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { Window } from "happy-dom";
 import { inputComposableLocation } from "../../src/client/report/state.js";
-import { hydratedResult, reportState } from "./report-state-fixture.js";
+import { hydratedResult, reportState, settle } from "./report-state-fixture.js";
 import { reportControlNames } from "../../src/client/report/schema.js";
 
 const window = new Window({ url: "https://host.example/dashboard" });
@@ -124,8 +124,7 @@ test("base query parameters reach schema, defaults, submitted documents and expo
     report.setAttribute("initial-page-size", "8");
     document.body.append(report);
     try {
-        for (let attempt = 0; attempt < 100 && !report.shadowRoot.querySelector("tbody tr"); attempt++)
-            await new Promise(resolve => setTimeout(resolve, 1));
+        await settle(() => report.shadowRoot.querySelector("tbody tr"));
         assert.ok(report.shadowRoot.querySelector("tbody tr"), "the query-bearing API base loads the report");
         await report.submitReportDocument(report.getReportDocument());
         await report.getExport("csv");
@@ -164,8 +163,7 @@ test("the report is style-isolated and uses its explicit API base", async () => 
     report.setAttribute("stylesheet", "/styles/orders-report.css?v=3");
     document.body.append(report);
 
-    for (let attempt = 0; attempt < 20 && !report.shadowRoot.querySelector("tbody tr"); attempt++)
-        await new Promise(resolve => setTimeout(resolve, 1));
+    await settle(() => report.shadowRoot.querySelector("tbody tr"));
 
     assert.ok(report.shadowRoot, "the component should render behind a shadow root");
     const customLink = report.shadowRoot.querySelector("link[data-ir-host-stylesheet]");
@@ -238,8 +236,7 @@ test("a host can retrieve the current export without initiating a browser downlo
     report.setAttribute("download-base", "/custom-download-api");
     document.body.append(report);
 
-    for (let attempt = 0; attempt < 20 && !report.shadowRoot.querySelector("tbody tr"); attempt++)
-        await new Promise(resolve => setTimeout(resolve, 1));
+    await settle(() => report.shadowRoot.querySelector("tbody tr"));
 
     const artifact = await report.getExport("CSV");
     assert.equal(artifact.filename, "orders.csv");
@@ -268,12 +265,10 @@ test("the configured report is loaded directly and can be changed through its at
     report.setAttribute("stylesheet", "/styles/orders-report.css?v=3");
     document.body.append(report);
 
-    for (let attempt = 0; attempt < 20 && !report.shadowRoot.querySelector("tbody tr"); attempt++)
-        await new Promise(resolve => setTimeout(resolve, 1));
+    await settle(() => report.shadowRoot.querySelector("tbody tr"));
 
     report.setAttribute("report", "order-feed");
-    for (let attempt = 0; attempt < 20 && !(report.definitionName === "order-feed" && report.shadowRoot.querySelector("tbody tr")); attempt++)
-        await new Promise(resolve => setTimeout(resolve, 1));
+    await settle(() => report.definitionName === "order-feed" && report.shadowRoot.querySelector("tbody tr"));
 
     assert.equal(report.reportId, "1");
     assert.equal(report.shadowRoot.querySelector("link[data-ir-host-stylesheet]")?.getAttribute("href"),
@@ -316,8 +311,7 @@ test("the report chrome and dialogs follow the host language", async () => {
     report.setAttribute("api-base", "/custom-report-api");
     document.body.append(report);
 
-    for (let attempt = 0; attempt < 40 && !report.shadowRoot.querySelector("tbody tr"); attempt++)
-        await new Promise(resolve => setTimeout(resolve, 5));
+    await settle(() => report.shadowRoot.querySelector("tbody tr"));
 
     assert.equal(report.shadowRoot.querySelector("input[type=search]").placeholder, "Rechercher");
     assert.match(report.shadowRoot.querySelector("[part~=toolbar] label > span").textContent, /Rapport enregistré/);
@@ -346,10 +340,6 @@ test("labels resolve client-side: default report seeds them, rename overrides, c
 
     // Wait on rendered outcomes, never on request counts: requests are recorded
     // synchronously at click time, long before the response has been rendered.
-    const settle = async condition => {
-        for (let attempt = 0; attempt < 40 && !condition(); attempt++)
-            await new Promise(resolve => setTimeout(resolve, 5));
-    };
     const headerText = () => report.shadowRoot.querySelector("th:has(button[aria-haspopup=menu])")?.textContent.trim();
 
     // The server sent neutral column metadata (label "ID"); the friendly name
@@ -401,8 +391,7 @@ test("saved-report loads its hydrated result directly", async () => {
     report.setAttribute("api-base", "/custom-report-api");
     document.body.append(report);
 
-    for (let attempt = 0; attempt < 20 && !report.shadowRoot.querySelector("tbody tr"); attempt++)
-        await new Promise(resolve => setTimeout(resolve, 1));
+    await settle(() => report.shadowRoot.querySelector("tbody tr"));
 
     assert.equal(report.shadowRoot.querySelector("[part~=toolbar] select").value, "21");
     assert.ok(requests.some(r => r.url === "/custom-report-api/orders/21"));
@@ -428,8 +417,7 @@ test("a saved-report attribute naming a missing document falls back to the defau
     report.setAttribute("api-base", "/custom-report-api");
     document.body.append(report);
 
-    for (let attempt = 0; attempt < 40 && !report.shadowRoot.querySelector("tbody tr"); attempt++)
-        await new Promise(resolve => setTimeout(resolve, 5));
+    await settle(() => report.shadowRoot.querySelector("tbody tr"));
 
     assert.ok(report.shadowRoot.querySelector("tbody tr"), "the default document renders instead of an empty shell");
     assert.equal(requests.some(r => r.url === `/custom-report-api/orders/${MISSING_SAVED_ID}`), true,
@@ -459,8 +447,7 @@ test("the flagged default report represents the schema Default", async () => {
     report.setAttribute("api-base", "/custom-report-api");
     document.body.append(report);
 
-    for (let attempt = 0; attempt < 20 && !report.shadowRoot.querySelector("tbody tr"); attempt++)
-        await new Promise(resolve => setTimeout(resolve, 1));
+    await settle(() => report.shadowRoot.querySelector("tbody tr"));
 
     const select = report.shadowRoot.querySelector("[part~=toolbar] select");
     assert.equal(select.value, "1");
@@ -493,8 +480,7 @@ test("a read-only saved report never offers Save or Delete, even to an administr
     report.setAttribute("api-base", "/custom-report-api");
     document.body.append(report);
 
-    for (let attempt = 0; attempt < 40 && !report.shadowRoot.querySelector("tbody tr"); attempt++)
-        await new Promise(resolve => setTimeout(resolve, 5));
+    await settle(() => report.shadowRoot.querySelector("tbody tr"));
 
     report.shadowRoot.querySelector("[part~=toolbar] > button[aria-haspopup=menu]").click();
     // Saved-report commands live in the Report submenu.

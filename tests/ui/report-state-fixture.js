@@ -1,3 +1,5 @@
+import assert from "node:assert/strict";
+
 const layerKinds = {
     computed: ["compute", "computed"],
     filters: ["filter", "filters"],
@@ -54,4 +56,12 @@ export function hydratedResult(state = {}, overrides = {}) {
         ignored: [],
         ...overrides,
     };
+}
+
+// Waits until asynchronous element work makes the condition true. A wait that runs out fails here and names its
+// condition, so a missed wait reads as a timeout and not as a null dereference in a later assertion.
+export async function settle(condition, attempts = 400) {
+    for (let attempt = 0; attempt < attempts && !condition(); attempt++)
+        await new Promise(resolve => setTimeout(resolve, 5));
+    assert.ok(condition(), `timed out waiting for ${condition}`);
 }

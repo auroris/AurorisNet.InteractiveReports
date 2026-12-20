@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Window } from "happy-dom";
+import { settle } from "./report-state-fixture.js";
 
 const window = new Window({ url: "https://host.example/admin" });
 Object.assign(globalThis, {
@@ -90,11 +91,6 @@ globalThis.fetch = async (url, options = {}) => {
 };
 
 await import("../../src/InteractiveReport.Client.Json/Ui/dist/ir-admin.js");
-
-const settle = async condition => {
-    for (let attempt = 0; attempt < 120 && !condition(); attempt++)
-        await new Promise(resolve => setTimeout(resolve, 10));
-};
 
 const asAdministrator = (identity = "admin-user", source = "configuration") => {
     whoami = {

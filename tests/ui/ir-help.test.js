@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Window } from "happy-dom";
-import { hydratedResult, reportState } from "./report-state-fixture.js";
+import { hydratedResult, reportState, settle } from "./report-state-fixture.js";
 
 const window = new Window({ url: "https://host.example/dashboard" });
 function Option(text = "", value = "", defaultSelected = false, selected = false) {
@@ -76,11 +76,6 @@ globalThis.fetch = async (url, options = {}) => {
 };
 
 await import("../../src/InteractiveReport.Client.Json/Ui/dist/ir.js");
-
-const settle = async condition => {
-    for (let attempt = 0; attempt < 40 && !condition(); attempt++)
-        await new Promise(resolve => setTimeout(resolve, 5));
-};
 
 async function mount(lang) {
     const report = document.createElement("interactive-report");
