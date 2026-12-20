@@ -44,21 +44,24 @@ const defaultDocument = {
     page: { index: 1, size: 25 },
     ...reportState(),
 };
+// Set by a test whose chart query should find nothing.
+let emptyRows = false;
 const resultFor = state => {
     if (chartStageOf(state)) {
+        const rows = emptyRows ? [] : [
+            { STATUS: "PENDING", ir1: 3 },
+            { STATUS: "SHIPPED", ir1: 5 },
+            { STATUS: null, ir1: 2 },
+        ];
         return {
             document: state,
             columns: [
                 { name: "STATUS", label: "Status", type: "text" },
                 { name: "ir1", label: "Count", type: "number" },
             ],
-            rows: [
-                { STATUS: "PENDING", ir1: 3 },
-                { STATUS: "SHIPPED", ir1: 5 },
-                { STATUS: null, ir1: 2 },
-            ],
+            rows,
             page: { index: 1, size: 3 },
-            totalRows: 3,
+            totalRows: rows.length,
             aggregates: {},
             highlights: [],
             ignored: [],
@@ -290,6 +293,35 @@ test("a theme set on an ancestor or by the system redraws the chart, and nothing
     report.remove();
     assert.equal(watching.size, 0, "the observer is disconnected with the element");
     assert.equal(listening.size, 0, "the colour-scheme listener is removed with the element");
+});
+
+test("an empty chart or KPI view shows the host's empty message and repaints it without a query", async t => {
+    emptyRows = true;
+    t.after(() => { emptyRows = false; });
+    const shapes = {
+        chart: { kind: "chart", type: "bar", label: "STATUS", values: [{ id: "ir1", fn: "count" }] },
+        "KPI view": { kind: "chart", type: "kpi", values: [{ id: "ir1", fn: "count" }] },
+    };
+    for (const [name, shape] of Object.entries(shapes)) {
+        const report = document.createElement("interactive-report");
+        report.setAttribute("report", "orders");
+        report.setAttribute("api-base", "/api");
+        report.setAttribute("empty-message", "No orders match.");
+        report.initialDocument = reportState({}, shape);
+        document.body.append(report);
+        t.after(() => report.remove());
+        const shown = () => report.shadowRoot.querySelector(".ir-chart-empty")?.textContent;
+        await until(() => shown() === "No orders match.", `the host's message in an empty ${name}`);
+        assert.equal(report.shadowRoot.querySelector("canvas"), null);
+        const sent = requests.length;
+
+        report.emptyMessage = "Nothing to show";
+        await until(() => shown() === "Nothing to show", `the changed message in an empty ${name}`);
+        report.emptyMessage = null;
+        await until(() => shown() === "No data found.", `the stock message in an empty ${name}`);
+        assert.equal(requests.length, sent, "the message repaints without a query");
+        report.remove();
+    }
 });
 
 test("chart view renders behind the dialog with an accessible data table, and grid returns intact", async () => {

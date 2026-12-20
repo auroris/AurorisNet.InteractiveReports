@@ -4,6 +4,7 @@
 
 import { el } from "../../core/dom.js";
 import { resolveLocale, translate } from "../../core/localization.js";
+import { emptyMessage } from "../embedding.js";
 import { columnSortable, labelOf } from "../schema.js";
 import { activeShapeLocation, composedLabels, lookupValue, sameColumn, tableEntry } from "../state.js";
 import { applyMask, fnLabel, formatValue, hasFraction, parseReportNumber } from "./format.js";
@@ -273,7 +274,7 @@ export function renderChartView(w, container, chartModule, onPreviewPoints = nul
     const view = activeShapeLocation(w.doc, "chart")?.composable ?? {};
     if (!result?.rows.length) {
         onPreviewPoints?.(0);
-        container.replaceChildren(el("div", { class: "ir-chart-empty" }, translate(w, "grid.noData")));
+        container.replaceChildren(el("div", { class: "ir-chart-empty" }, emptyMessage(w)));
         return null;
     }
 

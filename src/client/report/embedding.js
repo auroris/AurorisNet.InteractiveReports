@@ -1,6 +1,15 @@
 // Public embedding configuration. Everything here is presentation or an untrusted
 // initial query document; it never changes server authorization or a definition.
+import { translate } from "../core/localization.js";
 import { canonicalControlName } from "./schema.js";
+
+/**
+ * Returns the text for a result without rows: the host's `empty-message`, or the stock message.
+ *
+ * @param {object} w - The report controller, or a display context derived from it.
+ * @returns {string} The text every view shows in place of an empty result.
+ */
+export const emptyMessage = w => w.host?.getAttribute("empty-message") ?? translate(w, "grid.noData");
 
 export function controlList(value) {
     if (value == null) return null;

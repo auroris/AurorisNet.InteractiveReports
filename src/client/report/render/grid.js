@@ -14,7 +14,7 @@ import { activeEditLink, renderEditCell } from "./edit-link.js";
 import { headerMenuAvailable, openHeaderMenu } from "../menus.js";
 import { columnClasses } from "../classes.js";
 import { alignmentStyle, presentationStyle } from "./presentation.js";
-import { presentColumn } from "../embedding.js";
+import { emptyMessage, presentColumn } from "../embedding.js";
 
 /**
  * Rebuilds the result table from the latest query response and active presentation instructions.
@@ -214,7 +214,7 @@ export function renderGrid(w, table) {
 
     if (!result.rows.length)
         bodyRows.push(h("tr", { class: styles.empty },
-            h("td", { colSpan: Math.max(columns.length, 1) + cellOffset }, w.host?.getAttribute("empty-message") ?? translate(w, "grid.noData"))));
+            h("td", { colSpan: Math.max(columns.length, 1) + cellOffset }, emptyMessage(w))));
 
     mount(w, table, h(Fragment, {},
         h("thead", {}, h("tr", {}, editLink && h("th", { class: styles.editHeading, scope: "col",
