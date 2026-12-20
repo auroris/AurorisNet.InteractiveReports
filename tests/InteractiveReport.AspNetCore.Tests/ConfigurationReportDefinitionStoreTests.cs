@@ -1029,6 +1029,20 @@ public sealed class ConfigurationReportDefinitionStoreTests
         Assert.Equal(detected, SqlTopLevelScanner.HasTopLevelOrderBy(sql, ReportDialect.SqlServer));
     }
 
+    [Theory]
+    [InlineData("SELECT 'abc AS ID FROM T", "Unterminated quoted text")]
+    [InlineData("SELECT 1 AS ID FROM T /* note", "Unterminated block comment")]
+    public void Sql_with_an_unclosed_quote_or_comment_fails_by_report_name(string sql, string reason)
+    {
+        // With many configured reports, the scanner's own message does not say which one is broken.
+        var compiler = new ReportDefinitionCompiler(TestRegistry());
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            compiler.Compile("broken-sql", new ReportDefinition { Connection = "db", Sql = sql }));
+
+        Assert.StartsWith($"Report 'broken-sql': sql: {reason}", error.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Order_by_lint_uses_the_resolved_postgres_dialect_for_arrays()
     {

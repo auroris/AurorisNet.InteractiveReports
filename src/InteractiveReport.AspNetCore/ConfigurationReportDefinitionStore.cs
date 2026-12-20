@@ -182,7 +182,18 @@ public sealed partial class ConfigurationReportDefinitionStore :
         }
 
         // The base SELECT becomes a derived table. Scan it using the connection's SQL syntax.
-        if (SqlTopLevelScanner.HasTopLevelOrderBy(def.Sql, def.GetEffectiveDialect()))
+        bool endsWithOrderBy;
+        try
+        {
+            endsWithOrderBy = SqlTopLevelScanner.HasTopLevelOrderBy(def.Sql, def.GetEffectiveDialect());
+        }
+        catch (InvalidOperationException ex)
+        {
+            // The scanner sees only the text. An unclosed quote or comment in one of many
+            // configured reports is reported like every other configuration error: by report.
+            throw new InvalidOperationException($"Report '{def.Name}': sql: {ex.Message}", ex);
+        }
+        if (endsWithOrderBy)
             throw new InvalidOperationException(
                 $"Report '{def.Name}': base query must not end with ORDER BY — sorting belongs to report state.");
     }
