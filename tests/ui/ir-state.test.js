@@ -5,7 +5,7 @@ import {
     activeChain, activeShapeLocation, activeTableSchema, assignShapeMetricIds,
     composableLocations,
     composedFormats, composedLabels, createView, editInputComposable,
-    editTerminalComposable, expressionReferencesColumn, inputComposableLocation,
+    editTerminalComposable, expressionIdentifier, expressionReferencesColumn, inputComposableLocation,
     invalidateChangedSchemas, lookupValue, modeOf, nextFreeId,
     nextSyntheticColumnId, normalizeReportState, normalizedHighlightRules,
     ownShapeLocations, pruneRetiredChartOutputs,
@@ -1488,6 +1488,54 @@ test("scoped search emits escaped and typed predicates", () => {
     assert.equal(scopedSearchExpression("ACTIVE", "bool", "vrai", "fr-CA"), "ACTIVE");
     assert.throws(() => scopedSearchExpression("AMOUNT", "number", "twelve"), /not a number/);
     assert.throws(() => scopedSearchExpression("ORDER_DATE", "date", "08\/06\/2026"), /ISO date/);
+});
+
+test("expression identifiers quote what cannot stand bare, and the reference scanner reads every form back", () => {
+    for (const [name, token] of [
+        ["AMOUNT", "AMOUNT"],
+        ["_total", "_total"],
+        ["COST$", "COST$"],
+        ["ORDER#", "ORDER#"],
+        ["ROUND", "ROUND"],
+        ["Customer Name", "`Customer Name`"],
+        ["END", "`END`"],
+        ["not", "`not`"],
+        ["Between", "`Between`"],
+        ["1ST", "`1ST`"],
+        ["$fee", "`$fee`"],
+        ["a`b", "`a``b`"],
+        ["O'Brien", "`O'Brien`"],
+        ["ÅMOUNT", "`ÅMOUNT`"],
+    ]) {
+        assert.equal(expressionIdentifier(name), token);
+        // Removing a column deletes the rules that mention it, so every spelling the editors write must be found again.
+        assert.equal(expressionReferencesColumn(`${token} > 0`, name), true, `${token} refers to ${name}`);
+        assert.equal(expressionReferencesColumn(`NOTE = '${name.replaceAll("'", "''")}'`, name), false,
+            `${name} inside a string literal is text`);
+    }
+});
+
+test("scoped search reads each locale's number and boolean spellings and rejects what its column cannot hold", () => {
+    assert.equal(scopedSearchExpression("AMOUNT", "number", "1,234,567.50", "en"), "AMOUNT = 1234567.50");
+    assert.equal(scopedSearchExpression("AMOUNT", "number", " 42 ", "en"), "AMOUNT = 42");
+    assert.equal(scopedSearchExpression("AMOUNT", "number", "1,5", "fr-CA"), "AMOUNT = 1.5");
+    assert.equal(scopedSearchExpression("AMOUNT", "number", "1\u00a0234,5", "fr-CA"), "AMOUNT = 1234.5");
+    for (const value of ["1,5", "12,34", "1.2.3", "1e3", "$5", "five"])
+        assert.throws(() => scopedSearchExpression("AMOUNT", "number", value, "en"), /is not a number/, value);
+
+    assert.equal(scopedSearchExpression("ACTIVE", "bool", "1", "en"), "ACTIVE");
+    assert.equal(scopedSearchExpression("ACTIVE", "bool", "TRUE", "en"), "ACTIVE");
+    assert.equal(scopedSearchExpression("ACTIVE", "bool", "0", "en"), "NOT ACTIVE");
+    assert.equal(scopedSearchExpression("ACTIVE", "bool", "Faux", "fr-CA"), "NOT ACTIVE");
+    assert.equal(scopedSearchExpression("ACTIVE", "bool", "true", "fr-CA"), "ACTIVE");
+    for (const value of ["vrai", "faux", "yes", "2"])
+        assert.throws(() => scopedSearchExpression("ACTIVE", "bool", value, "en"), /is not true or false/, value);
+
+    assert.equal(scopedSearchExpression("END", "bool", "false", "en"), "NOT `END`");
+    assert.equal(scopedSearchExpression("Order Date", "date", "2026-08-06"), "`Order Date` = TO_DATE('2026-08-06')");
+    assert.throws(() => scopedSearchExpression("ORDER_DATE", "date", "2026-8-6", "en"), /ISO date/);
+    assert.throws(() => scopedSearchExpression("CUSTOMER", "text", "   ", "en"), /Enter a search value/);
+    assert.throws(() => scopedSearchExpression("PAYLOAD", "other", "x", "en"), /“PAYLOAD” does not support scoped search/);
 });
 
 test("case-insensitive map helpers prevent stale casing variants", () => {

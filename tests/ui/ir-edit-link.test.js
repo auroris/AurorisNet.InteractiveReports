@@ -36,6 +36,12 @@ test("template substitution URL-encodes values and withholds the link on missing
     assert.equal(substituteEditUrl("/orders/{GHOST}", { ORDER_ID: 1 }), null, "a missing column is a withheld link");
 });
 
+test("a placeholder named like an Object member reads the row's own column, never the inherited member", () => {
+    assert.equal(substituteEditUrl("/orders/{constructor}", { CONSTRUCTOR: 7 }), "/orders/7");
+    assert.equal(substituteEditUrl("/orders/{hasOwnProperty}/{ID}", { ID: 1, HASOWNPROPERTY: "x" }), "/orders/x/1");
+    assert.equal(substituteEditUrl("/orders/{toString}", { ID: 1 }), null, "a column the row lacks withholds the link");
+});
+
 test("edit cells render icon-only anchors with accessible names and native navigation", () => {
     const editLink = { urlTemplate: "/orders/{ID}/edit", label: "Edit order", target: "_self" };
     const anchor = renderEditCell(editLink, { ID: 42 }, host());

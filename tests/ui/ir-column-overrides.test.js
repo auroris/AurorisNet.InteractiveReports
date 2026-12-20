@@ -2,7 +2,7 @@ import { grid as gridStyles } from "../../src/client/.generated/styles.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Window } from "happy-dom";
-import { hydratedResult, reportState, settle } from "./report-state-fixture.js";
+import { composableOf, hydratedResult, reportState, settle } from "./report-state-fixture.js";
 import { reportControlNames } from "../../src/client/report/schema.js";
 
 const window = new Window({ url: "https://host.example/dashboard" });
@@ -56,8 +56,11 @@ const resultFor = state => ({
     ignored: [{ kind: "sort", detail: "column 'NOTES' is not sortable" }],
 });
 
+// Every request, so a test can read the document an edit posted or show that none was sent.
+const requests = [];
 globalThis.fetch = async (url, options = {}) => {
     const path = String(url);
+    requests.push({ path, method: options.method ?? "GET", body: options.body });
     if (path.endsWith("/schema")) {
         return json({
             defaultState: defaultDocument,
@@ -222,5 +225,88 @@ test("sort and break pickers omit restricted columns while filters omit theirs",
     assert.equal(filterTokens.textContent.includes("Label"), true);
     assert.equal(filterTokens.textContent.includes("Notes"), false, "filter tokens omit non-filterable columns");
 
+    report.remove();
+});
+
+// Opens a column's header menu and returns the named entry. A sorted header carries its direction glyph after the label.
+const headerEntry = (report, column, label) => {
+    const header = [...report.shadowRoot.querySelectorAll("thead th button[aria-haspopup=menu]")]
+        .find(button => (button.getAttribute("aria-label") ?? button.textContent.trim()).startsWith(column));
+    assert.ok(header, `the grid has a ${column} header`);
+    header.click();
+    const entry = [...report.shadowRoot.querySelectorAll(".ir-popup .ir-menu-item")]
+        .find(item => item.querySelector(".ir-menu-label").textContent === label);
+    assert.ok(entry, `the ${column} menu offers ${label}`);
+    return entry;
+};
+const postedDocument = () => JSON.parse(requests.findLast(request => request.path.endsWith("/query")).body);
+const queriesSent = () => requests.filter(request => request.path.endsWith("/query")).length;
+
+test("header menu picks sort and hide the column in the active table's document", async () => {
+    const report = await mount();
+    let completed = 0;
+    report.addEventListener("ir-query-complete", () => completed++);
+    const sent = queriesSent();
+
+    headerEntry(report, "Label", "Sort Descending").click();
+    assert.equal(queriesSent(), sent + 1, "a pick queries at once");
+    assert.deepEqual(composableOf(postedDocument(), "sort").sorts, [{ col: "LABEL", dir: "desc" }],
+        "a header sort replaces the sort order, the stale NOTES entry included");
+    await settle(() => completed === 1);
+    assert.equal([...report.shadowRoot.querySelectorAll("thead th")][1].getAttribute("aria-sort"), "descending");
+
+    headerEntry(report, "Label", "Sort Ascending").click();
+    assert.deepEqual(composableOf(postedDocument(), "sort").sorts, [{ col: "LABEL", dir: "asc" }]);
+    await settle(() => completed === 2);
+
+    headerEntry(report, "Label", "Hide Column").click();
+    assert.deepEqual(composableOf(postedDocument(), "select").columns, ["NOTES"]);
+    await settle(() => completed === 3);
+
+    const last = headerEntry(report, "Notes", "Hide Column");
+    assert.equal(last.disabled, true, "the last displayed column cannot be hidden");
+    assert.equal(queriesSent(), sent + 3);
+    report.remove();
+});
+
+test("the header menu's Control Break adds the column to the active table's breaks", async () => {
+    const report = await mount();
+    let completed = 0;
+    report.addEventListener("ir-query-complete", () => completed++);
+
+    headerEntry(report, "Label", "Control Break").click();
+    assert.deepEqual(composableOf(postedDocument(), "break").breaks, ["LABEL"]);
+    await settle(() => completed === 1);
+
+    assert.deepEqual([...report.shadowRoot.querySelectorAll("tr.ir-break-header")].map(row => row.textContent.trim()),
+        ["Label: first", "Label: second"]);
+    assert.equal(report.shadowRoot.querySelectorAll("thead th").length, 2,
+        "the break column moves from the header row into the group headings");
+    report.remove();
+});
+
+test("a host hides the definition's edit and create links with null and brings them back with undefined", async () => {
+    const report = await mount();
+    const pencil = () => report.shadowRoot.querySelector("tbody a.ir-cell-edit")?.getAttribute("href") ?? null;
+    const create = () => report.shadowRoot.querySelector(".ir-createbtn")?.getAttribute("href") ?? null;
+    const headers = () => report.shadowRoot.querySelectorAll("thead th").length;
+    const sent = requests.length;
+    assert.deepEqual([pencil(), create(), headers()], ["/rows/41/edit", "/rows/new", 3]);
+    assert.equal(report.editLink, undefined, "the element starts without an override");
+
+    report.editLink = null;
+    report.createLink = null;
+    assert.deepEqual([pencil(), create(), headers()], [null, null, 2], "the pencil column goes with its link");
+    assert.equal(report.editLink, null);
+    assert.equal(report.createLink, null);
+
+    report.editLink = undefined;
+    report.createLink = undefined;
+    assert.deepEqual([pencil(), create(), headers()], ["/rows/41/edit", "/rows/new", 3]);
+
+    report.editLink = { urlTemplate: "/host/rows/{id}" };
+    report.createLink = { url: "/host/rows/new" };
+    assert.deepEqual([pencil(), create()], ["/host/rows/41", "/host/rows/new"], "an override replaces the definition's link");
+    assert.equal(requests.length, sent, "link changes repaint the report without a request");
     report.remove();
 });

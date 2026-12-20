@@ -18,6 +18,26 @@ test("column renderer URLs accept navigable URLs and reject active or embedded c
     assert.equal(safeRendererUrl("data:image/png;base64,AAAA", "image"), null);
 });
 
+test("link renderers allow web, mail and telephone addresses in any spelling and nothing that can run or read files", () => {
+    for (const url of ["tel:+15551234", "//cdn.example/x", "HTTPS://Host.Example/x", "orders/42?tab=lines#top"])
+        assert.equal(safeRendererUrl(url), url);
+    assert.equal(safeRendererUrl("  /orders/42  "), "/orders/42", "surrounding space is not part of the address");
+    for (const url of [
+        "JAVASCRIPT:alert(1)", " javascript:alert(1)", "java\nscript:alert(1)", "java\tscript:alert(1)",
+        "vbscript:x", "file:///etc/passwd", "blob:https://host.example/id", "ftp://host.example/x", "http://[bad",
+        null, undefined, "", "  ",
+    ]) assert.equal(safeRendererUrl(url), null, JSON.stringify(url));
+});
+
+test("image renderers load from the page's own origin only", () => {
+    for (const url of ["/img/42.png", "img/42.png", "https://host.example/img/42.png"])
+        assert.equal(safeRendererUrl(url, "image"), url);
+    for (const url of [
+        "//images.example/42.png", "http://host.example/img/42.png", "https://host.example:8443/img/42.png",
+        "blob:https://host.example/id", "tel:+15551234", null, "  ",
+    ]) assert.equal(safeRendererUrl(url, "image"), null, JSON.stringify(url));
+});
+
 test("unknown renderer names fall back to text even when they name object properties", () => {
     const host = document.createElement("div");
     const column = { name: "AMOUNT", type: "number" };

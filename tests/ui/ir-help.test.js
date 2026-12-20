@@ -26,7 +26,7 @@ Object.assign(globalThis, {
 const HELP_EN = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Guide</title>
 <style>.ir-help h1 { color: red; }</style></head>
 <body class="ir-help-page"><article class="ir-help"><h1 id="top">Interactive Report</h1>
-<p><a href="#searching">Jump</a></p><h2 id="searching">Searching</h2></article></body></html>`;
+<p><a href="#searching">Jump</a> <a href="#removed">Gone</a></p><h2 id="searching">Searching</h2></article></body></html>`;
 const HELP_FR = HELP_EN.replace('lang="en"', 'lang="fr-CA"').replace("Searching", "Recherche");
 
 const requests = [];
@@ -116,6 +116,34 @@ test("the Help button survives an empty feature list and opens the packaged guid
     await settle(() => reopened.querySelector(".ir-help"));
     assert.deepEqual(helpRequests(), ["help.en.html"]);
 
+    report.remove();
+});
+
+test("a contents link scrolls to its heading inside the window and does not navigate", async () => {
+    const report = await mount();
+    report.shadowRoot.querySelector("[part~=toolbar] > button[aria-label]").click();
+    const dialog = report.shadowRoot.querySelector(".ir-help-window");
+    await settle(() => dialog.querySelector(".ir-help"));
+
+    // Fragment navigation cannot reach into a shadow root, so the window scrolls to the heading itself.
+    let scrolled = 0;
+    dialog.querySelector(".ir-help h2").scrollIntoView = () => { scrolled++; };
+    // The window sees the click after the guide has; it records whether the guide took it and stops the test
+    // window from following a link the guide left alone.
+    const handled = [];
+    dialog.addEventListener("click", event => { handled.push(event.defaultPrevented); event.preventDefault(); });
+    const click = selector => dialog.querySelector(selector)
+        .dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+
+    click('a[href="#searching"]');
+    assert.equal(scrolled, 1);
+    assert.deepEqual(handled, [true], "the guide handles its own heading links");
+
+    click('a[href="#removed"]');
+    assert.equal(scrolled, 1);
+    assert.deepEqual(handled, [true, false], "a link to a heading the guide lacks is left to the browser");
+
+    dialog.querySelector(".ir-dialog-x").click();
     report.remove();
 });
 

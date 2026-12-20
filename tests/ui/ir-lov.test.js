@@ -37,6 +37,38 @@ test("LOV selections become portable complete filter expressions", () => {
         "1 = 0");
 });
 
+test("typed values that cannot match become an empty filter, and picked values that cannot be expressed throw", () => {
+    const flag = { name: "ACTIVE", type: "bool" };
+    assert.equal(valueFilterExpression(flag, true), "ACTIVE");
+    assert.equal(valueFilterExpression(flag, "yes", { typed: true }), "ACTIVE");
+    assert.equal(valueFilterExpression(flag, "ON", { typed: true }), "ACTIVE");
+    assert.equal(valueFilterExpression(flag, "off", { typed: true }), "NOT ACTIVE");
+    assert.equal(valueFilterExpression(flag, 0), "NOT ACTIVE");
+    assert.equal(valueFilterExpression(flag, "maybe", { typed: true }), "1 = 0");
+    assert.throws(() => valueFilterExpression(flag, "maybe"), { name: "TypeError", message: /portable report boolean/ });
+
+    const date = { name: "ORDER_DATE", type: "date" };
+    assert.equal(valueFilterExpression(date, "tomorrow", { typed: true }), "1 = 0");
+    assert.throws(() => valueFilterExpression(date, "tomorrow"), { name: "TypeError", message: /ISO report date/ });
+
+    const amount = { name: "AMOUNT", type: "number" };
+    assert.equal(valueFilterExpression(amount, "1e3", { typed: true }), "AMOUNT = 1000");
+    assert.equal(valueFilterExpression(amount, 0.5), "AMOUNT = 0.5");
+    assert.throws(() => valueFilterExpression(amount, "twelve"), { name: "TypeError", message: /portable report number/ });
+
+    const payload = { name: "PAYLOAD", type: "other" };
+    assert.equal(valueFilterExpression(payload, "x", { typed: true }), "1 = 0");
+    assert.throws(() => valueFilterExpression(payload, "x"), { name: "TypeError", message: /does not support a portable filter/ });
+    assert.equal(valueFilterExpression(payload, null), "PAYLOAD IS NULL", "a null needs no literal, whatever the column holds");
+});
+
+test("LOV filters quote a column name that cannot stand bare in an expression", () => {
+    assert.equal(valueFilterExpression({ name: "a`b", type: "text" }, undefined), "`a``b` IS NULL");
+    assert.equal(valueFilterExpression({ name: "END", type: "bool" }, false), "NOT `END`");
+    assert.equal(valueFilterExpression({ name: "1ST", type: "date" }, "2026-08-31"),
+        "DATE_TRUNC('DAY', `1ST`) = TO_DATE('2026-08-31')");
+});
+
 test("LOV search debounces edits and ignores superseded responses and work after close", async t => {
     const win = new Window({ url: "https://host.example/report" });
     Object.assign(globalThis, { window: win, document: win.document, Node: win.Node, ShadowRoot: win.ShadowRoot });

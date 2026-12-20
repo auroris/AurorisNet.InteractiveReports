@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { IntlMessageFormat } from "intl-messageformat";
-import { cloneReportJson, equalParameterNumbers, parameterNumberText, parseParameterNumber, stringifyReportJson } from "../../src/shared/report-json.js";
+import { cloneReportJson, equalParameterNumbers, parameterNumberText, parseParameterNumber, parseReportJson, stringifyReportJson } from "../../src/shared/report-json.js";
 import { ApiError, api, apiUrl, download, dispositionFilename, downloadFile, errorLines, errorText, withQuery } from "../../src/client/core/api.js";
 import { searchUsers } from "../../src/client/admin/users.js";
 import { loadWhoami } from "../../src/client/core/identity.js";
@@ -36,6 +36,18 @@ test("request query values merge with base parameters and replace their own prio
     assert.equal(withQuery("https://host.example/reports?topic=Fuel#part", { search: "North & East" }),
         "https://host.example/reports?topic=Fuel&search=North+%26+East#part");
     assert.equal(withQuery("/reports?search=old&topic=Fuel", { search: null }), "/reports?topic=Fuel");
+});
+
+test("request query values survive in a browser whose URLSearchParams has no size", t => {
+    // The size property reached browsers in 2023; the element supports older ones elsewhere (no Popover API, no
+    // JSON.rawJSON), and there a dropped query loses the host's base parameters and the first page size.
+    const Native = globalThis.URLSearchParams;
+    globalThis.URLSearchParams = class extends Native { get size() { return undefined; } };
+    t.after(() => { globalThis.URLSearchParams = Native; });
+    assert.equal(withQuery("../reports/orders/default?tenant=west#part", { pageSize: 8 }),
+        "../reports/orders/default?tenant=west&pageSize=8#part");
+    assert.equal(withQuery("/reports/admin/users", { search: "North & East" }), "/reports/admin/users?search=North+%26+East");
+    assert.equal(withQuery("/reports?search=old", { search: null }), "/reports");
 });
 
 test("admin user search retains base query parameters", async () => {
@@ -211,35 +223,72 @@ test("file downloads preserve GET for admin JSON and POST for report exports", a
     }
 });
 
-test("number inputs, schema defaults, report queries and downloads preserve exact JSON decimals", async t => {
-    const max = "79228162514264337593543950335";
-    const fraction = "0.10000000000000001";
-    const schema = '{"parameters":[{"name":"amount","type":"number","default":' + max + '}]}';
-    const echo = '{"document":{"parameters":{"amount":' + fraction + '}},"rows":[{"type":"number","default":' + max + ',"amount":' + fraction + '}]}';
-    const calls = [];
-    t.mock.method(globalThis, "fetch", async (url, options) => {
-        calls.push(options.body);
-        return new Response(url === "/schema" ? schema : url === "/query" ? echo : "csv");
+// Node 24 and current browsers keep an exact decimal with JSON.rawJSON and the reviver's source text. Older runtimes
+// have neither, and there every server response goes through the two-pass fallback, so each codec test runs both ways.
+const codecRuntimes = [
+    ["with JSON.rawJSON", () => {}],
+    ["without JSON.rawJSON", t => {
+        const native = Object.getOwnPropertyDescriptor(JSON, "rawJSON");
+        if (!native) return;
+        Object.defineProperty(JSON, "rawJSON", { ...native, value: undefined });
+        t.after(() => Object.defineProperty(JSON, "rawJSON", native));
+    }],
+];
+
+for (const [runtime, prepare] of codecRuntimes) {
+    test(`number inputs, schema defaults, report queries and downloads preserve exact JSON decimals ${runtime}`, async t => {
+        prepare(t);
+        const max = "79228162514264337593543950335";
+        const fraction = "0.10000000000000001";
+        const schema = '{"parameters":[{"name":"amount","type":"number","default":' + max + '}]}';
+        const echo = '{"document":{"parameters":{"amount":' + fraction + '}},"rows":[{"type":"number","default":' + max + ',"amount":' + fraction + '}]}';
+        const calls = [];
+        t.mock.method(globalThis, "fetch", async (url, options) => {
+            calls.push(options.body);
+            return new Response(url === "/schema" ? schema : url === "/query" ? echo : "csv");
+        });
+
+        const payload = await api("/schema");
+        assert.equal(parameterNumberText(payload.parameters[0].default), max);
+        assert.deepEqual(JSON.parse(stringifyReportJson(payload, 2)), JSON.parse(schema));
+        assert.ok(stringifyReportJson(payload, 2).includes('"default": ' + max));
+
+        const input = parseParameterNumber(fraction);
+        const result = await api("/query", { method: "POST", body: { parameters: { amount: input } } });
+        assert.equal(calls[1], '{"parameters":{"amount":' + fraction + '}}');
+        assert.equal(parameterNumberText(result.document.parameters.amount), fraction);
+        assert.deepEqual(result.rows, [{ type: "number", default: Number(max), amount: 0.1 }]);
+        const detail = cloneReportJson({ parameters: result.document.parameters, asOf: "2026-01-01T00:00:00Z" });
+        assert.notEqual(detail.parameters, result.document.parameters);
+        assert.equal(parameterNumberText(cloneReportJson(detail.parameters).amount), fraction);
+        assert.equal(parameterNumberText(cloneReportJson(input)), fraction);
+        const file = await download("/download", detail);
+        assert.equal(await file.blob.text(), "csv");
+        assert.equal(calls[2], '{"parameters":{"amount":' + fraction + '},"asOf":"2026-01-01T00:00:00Z"}');
     });
 
-    const payload = await api("/schema");
-    assert.equal(parameterNumberText(payload.parameters[0].default), max);
-    assert.deepEqual(JSON.parse(stringifyReportJson(payload, 2)), JSON.parse(schema));
-    assert.ok(stringifyReportJson(payload, 2).includes('"default": ' + max));
+    test(`a string that begins with NUL survives a round trip beside an exact number ${runtime}`, t => {
+        prepare(t);
+        const fraction = "0.10000000000000001";
+        const wire = stringifyReportJson({ note: "\u0000x", plain: "\u0000", parameters: { n: parseParameterNumber(fraction) } });
+        assert.equal(wire, '{"note":"\\u0000x","plain":"\\u0000","parameters":{"n":' + fraction + "}}");
+        const read = parseReportJson(wire);
+        assert.equal(read.note, "\u0000x");
+        assert.equal(read.plain, "\u0000");
+        assert.equal(parameterNumberText(read.parameters.n), fraction);
+        assert.equal(stringifyReportJson(read), wire, "a second trip changes nothing");
+    });
 
-    const input = parseParameterNumber(fraction);
-    const result = await api("/query", { method: "POST", body: { parameters: { amount: input } } });
-    assert.equal(calls[1], '{"parameters":{"amount":' + fraction + '}}');
-    assert.equal(parameterNumberText(result.document.parameters.amount), fraction);
-    assert.deepEqual(result.rows, [{ type: "number", default: Number(max), amount: 0.1 }]);
-    const detail = cloneReportJson({ parameters: result.document.parameters, asOf: "2026-01-01T00:00:00Z" });
-    assert.notEqual(detail.parameters, result.document.parameters);
-    assert.equal(parameterNumberText(cloneReportJson(detail.parameters).amount), fraction);
-    assert.equal(parameterNumberText(cloneReportJson(input)), fraction);
-    const file = await download("/download", detail);
-    assert.equal(await file.blob.text(), "csv");
-    assert.equal(calls[2], '{"parameters":{"amount":' + fraction + '},"asOf":"2026-01-01T00:00:00Z"}');
-});
+    test(`a long number outside parameters stays an ordinary number, and one in a key is left alone ${runtime}`, t => {
+        prepare(t);
+        const long = "12345678901234567890";
+        const read = parseReportJson('{"rows":[{"' + long + '":1,"big":' + long + ',"text":"' + long + '"}],"parameters":{"n":' + long + "}}");
+        assert.deepEqual(read.rows, [{ [long]: 1, big: Number(long), text: long }]);
+        assert.equal(typeof read.rows[0].big, "number");
+        assert.equal(parameterNumberText(read.parameters.n), long);
+        assert.equal(stringifyReportJson(read.parameters), '{"n":' + long + "}");
+    });
+}
 
 test("equivalent decimal spellings compare equally without conflating nearby inputs or numeric-looking text", () => {
     for (const value of ["3", "3.0", "3e0", "003.00"]) assert.equal(parseParameterNumber(value), 3);

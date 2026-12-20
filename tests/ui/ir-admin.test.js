@@ -33,6 +33,7 @@ let administrators = null; // { configured, database, managedByApplication }, or
 let administratorCalls = [];
 let savedCalls = [];
 let documentCalls = [];
+let deleteCalls = [];
 const storedDocument = { version: 1, title: "Broken", state: { activeTable: "missing", tables: {} } };
 const json = (value, status = 200) => new Response(JSON.stringify(value), {
     status,
@@ -52,6 +53,13 @@ globalThis.fetch = async (url, options = {}) => {
     if (path === "/admin-api/admin/saved/42/document") {
         documentCalls.push({ path, method });
         return json(storedDocument);
+    }
+    if (path === "/admin-api/admin/saved/43/document") {
+        documentCalls.push({ path, method });
+        return new Response(JSON.stringify(storedDocument), { headers: {
+            "Content-Type": "application/json",
+            "Content-Disposition": "attachment; filename=R_gional.report.json; filename*=UTF-8''R%C3%A9gional.report.json",
+        } });
     }
     if (path === "/admin-api/admin/orders/documents" && method === "POST") {
         documentCalls.push({ path, method, body });
@@ -87,6 +95,10 @@ globalThis.fetch = async (url, options = {}) => {
         savedCalls.push(body);
         return json({ id: 21, title: "Regional" });
     }
+    if (path === "/admin-api/21" && method === "DELETE") {
+        deleteCalls.push(path);
+        return new Response(null, { status: 204 });
+    }
     return new Response(null, { status: 404 });
 };
 
@@ -116,6 +128,7 @@ async function mount(language = null) {
     administratorCalls = [];
     savedCalls = [];
     documentCalls = [];
+    deleteCalls = [];
     const admin = document.createElement("interactive-report-admin");
     admin.setAttribute("api-base", "/admin-api");
     if (language) admin.setAttribute("lang", language);
@@ -167,6 +180,131 @@ test("admin import addresses a configured family even when it has no saved docum
     await settle(() => documentCalls.length > 0);
     assert.deepEqual(documentCalls, [{ path: "/admin-api/admin/orders/documents", method: "POST", body: storedDocument }]);
     await settle(() => !admin.shadowRoot.querySelector(".ir-dialog"));
+    admin.remove();
+});
+
+// A listing row as the embedded report hands it to an action: the hidden key and the displayed columns.
+const listedRow = { ID: 21, TITLE: "Regional", REPORT_NAME: "orders", OWNER: "grace-id", SCOPE: "Private" };
+const notices = admin => [...admin.shadowRoot.querySelectorAll(".ir-banner-ok")].map(notice => notice.textContent);
+const confirmationOf = admin => admin.shadowRoot.querySelector("dialog.ir-dialog-modal");
+const decline = admin => confirmationOf(admin).querySelector(".ir-dialog-footer .ir-btn:not(.ir-btn-primary)").click();
+
+test("publishing follows the row's scope: a private report becomes global and a global one private", async () => {
+    asAdministrator();
+    const admin = await mount();
+
+    await admin.onAction({ command: "toggleGlobal", row: listedRow });
+    await admin.onAction({ command: "toggleGlobal", row: { ...listedRow, SCOPE: "Global" } });
+
+    assert.deepEqual(savedCalls, [{ isGlobal: true }, { isGlobal: false }]);
+    assert.deepEqual(notices(admin), ["“Regional” is now global.", "“Regional” is now private to grace-id."]);
+    admin.remove();
+});
+
+test("making a report the default asks first, and declining changes nothing", async () => {
+    asAdministrator();
+    const admin = await mount();
+
+    let action = admin.onAction({ command: "makeDefault", row: listedRow });
+    assert.match(confirmationOf(admin).querySelector(".ir-confirm-text").textContent,
+        /^Make “Regional” the default report for everyone\?/);
+    decline(admin);
+    await action;
+    assert.deepEqual(savedCalls, []);
+    assert.deepEqual(notices(admin), []);
+
+    action = admin.onAction({ command: "makeDefault", row: listedRow });
+    submit(confirmationOf(admin).querySelector("form"));
+    await action;
+    assert.deepEqual(savedCalls, [{ isDefault: true }]);
+    assert.deepEqual(notices(admin), ["“Regional” is now the default report."]);
+    admin.remove();
+});
+
+test("the Make Default confirmation names its action on its button", async () => {
+    asAdministrator();
+    const admin = await mount();
+
+    const action = admin.onAction({ command: "makeDefault", row: listedRow });
+    const confirmation = confirmationOf(admin);
+    assert.equal(confirmation.querySelector(".ir-dialog-title-text").textContent, "Make Default");
+    assert.equal(confirmation.querySelector(".ir-btn-primary").textContent, "Make Default",
+        "nothing is deleted, so the button must not say Delete");
+    decline(admin);
+    await action;
+    admin.remove();
+});
+
+test("deleting asks first and says whose report goes; declining deletes nothing", async () => {
+    asAdministrator();
+    const admin = await mount();
+
+    let action = admin.onAction({ command: "delete", row: listedRow });
+    assert.match(confirmationOf(admin).querySelector(".ir-confirm-text").textContent,
+        /^Delete grace-id.s report “Regional”\? This cannot be undone\.$/);
+    assert.equal(confirmationOf(admin).querySelector(".ir-btn-primary").textContent, "Delete");
+    decline(admin);
+    await action;
+    assert.deepEqual(deleteCalls, []);
+    assert.deepEqual(notices(admin), []);
+
+    action = admin.onAction({ command: "delete", row: { ...listedRow, SCOPE: "Global" } });
+    assert.equal(confirmationOf(admin).querySelector(".ir-confirm-text").textContent,
+        "Delete the GLOBAL report “Regional”? This cannot be undone.");
+    submit(confirmationOf(admin).querySelector("form"));
+    await action;
+    assert.deepEqual(deleteCalls, ["/admin-api/21"]);
+    assert.deepEqual(notices(admin), ["“Regional” deleted."]);
+    admin.remove();
+});
+
+test("a row without a key and an unknown command do nothing, and a refused action shows the server's answer", async () => {
+    asAdministrator();
+    const admin = await mount();
+
+    await admin.onAction({ command: "delete", row: { TITLE: "No key" } });
+    await admin.onAction({ command: "delete", row: null });
+    await admin.onAction({ command: "purge", row: listedRow });
+    assert.equal(Boolean(admin.shadowRoot.querySelector(".ir-dialog")), false);
+    assert.deepEqual([savedCalls, deleteCalls, documentCalls], [[], [], []]);
+    assert.equal(Boolean(admin.shadowRoot.querySelector(".ir-banner-error")), false);
+
+    await admin.onAction({ command: "toggleGlobal", row: { ...listedRow, ID: 22 } });
+    assert.match(admin.shadowRoot.querySelector(".ir-banner-error").textContent, /HTTP 404/);
+    assert.deepEqual(notices(admin), [], "a refused change is not announced as made");
+    admin.remove();
+});
+
+test("an upload that is not JSON is refused before any request", async () => {
+    asAdministrator();
+    const admin = await mount();
+    admin.uploadDocument();
+    const dialog = admin.shadowRoot.querySelector(".ir-dialog");
+    dialog.querySelector('input[type="file"]').files = [new window.File(["{"], "broken.report.json", { type: "application/json" })];
+    dialog.querySelector(".ir-btn-primary").click();
+
+    const errorBox = dialog.querySelector(".ir-dialog-error");
+    await settle(() => !errorBox.hidden);
+    assert.equal(errorBox.textContent, "The selected file is not valid JSON.");
+    assert.deepEqual(documentCalls, []);
+    assert.equal(Boolean(admin.shadowRoot.querySelector(".ir-dialog")), true, "the window stays open for another file");
+    admin.remove();
+});
+
+test("a document download keeps the server's file name and falls back to the family's when there is none", async t => {
+    const files = [];
+    t.mock.method(window.HTMLAnchorElement.prototype, "click", function () { files.push(this.download); });
+    asAdministrator();
+    const admin = await mount();
+
+    await admin.onAction({ command: "download", row: { ...listedRow, ID: 42 } });
+    await admin.onAction({ command: "download", row: { ...listedRow, ID: 43 } });
+
+    assert.deepEqual(files, ["orders.report.json", "Régional.report.json"]);
+    assert.deepEqual(documentCalls, [
+        { path: "/admin-api/admin/saved/42/document", method: "GET" },
+        { path: "/admin-api/admin/saved/43/document", method: "GET" },
+    ]);
     admin.remove();
 });
 

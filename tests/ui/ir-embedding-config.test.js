@@ -13,6 +13,7 @@ Object.assign(globalThis, {
 });
 const requests = [];
 let failQuery = false;
+let emptyResult = false;
 const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { "Content-Type": "application/json" } });
 globalThis.fetch = async (url, options = {}) => {
     const path = String(url);
@@ -24,7 +25,7 @@ globalThis.fetch = async (url, options = {}) => {
         capabilities: { aggregateFunctions: {}, expressionFunctions: [] } });
     if (path.endsWith("/orders")) return json([]);
     if (path.includes("/default") || path.endsWith("/87")) {
-        const result = hydratedResult();
+        const result = hydratedResult({}, emptyResult ? { rows: [], totalRows: 0 } : {});
         const size = new URL(path, "https://host.example").searchParams.get("pageSize");
         if (size) { result.document.page = { index: 1, size: Number(size) }; result.page = result.document.page; }
         return json({ summary: path.endsWith("/87") ? { id: 87, title: "Saved", reportName: "orders" } : null, result });
@@ -160,5 +161,27 @@ test("Download offers CSV and HTML without host configuration and follows the do
     open(); assert.equal(Boolean(menuItem("Download")), false); close();
     assert.deepEqual(report.getReportDocument(), state);
     assert.equal(requests.length, count);
+    report.remove();
+});
+
+test("the empty message replaces the stock text, repaints without a query, and gives way when removed", async () => {
+    emptyResult = true;
+    let report;
+    try {
+        report = await mount(element => element.setAttribute("empty-message", "No orders match."));
+    } finally { emptyResult = false; }
+    const emptyCell = () => report.shadowRoot.querySelector("tbody td")?.textContent;
+    const sent = requests.length;
+    assert.equal(emptyCell(), "No orders match.");
+    assert.equal(report.emptyMessage, "No orders match.");
+
+    report.emptyMessage = "Nothing to show";
+    assert.equal(report.getAttribute("empty-message"), "Nothing to show");
+    assert.equal(emptyCell(), "Nothing to show");
+
+    report.emptyMessage = null;
+    assert.equal(report.hasAttribute("empty-message"), false);
+    assert.equal(emptyCell(), "No data found.");
+    assert.equal(requests.length, sent);
     report.remove();
 });
