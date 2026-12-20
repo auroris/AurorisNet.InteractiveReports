@@ -322,10 +322,13 @@ public sealed class ConfiguredReportDocumentHttpTests : IAsyncLifetime
             .GetProperty("regional").GetProperty("composables")[1]
             .GetProperty("filters")[0].GetProperty("expr").GetString());
 
+        // The caller is an administrator, so the refusal is the document's origin, not a denial.
         using var update = await _client.PutAsJsonAsync($"/api/reports/{id}", new { title = "Changed", state = new { v = 3 } }, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Forbidden, update.StatusCode);
+        Assert.Equal(InteractiveReportErrorCodes.ConfiguredReportReadOnly, (await ReadJson(update)).GetProperty("code").GetString());
         using var delete = await _client.DeleteAsync($"/api/reports/{id}", TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Forbidden, delete.StatusCode);
+        Assert.Equal(InteractiveReportErrorCodes.ConfiguredReportReadOnly, (await ReadJson(delete)).GetProperty("code").GetString());
         Assert.True(File.Exists(_defaultPath));
     }
 
@@ -353,6 +356,8 @@ public sealed class ConfiguredReportDocumentHttpTests : IAsyncLifetime
 
         using var collision = await _client.PostAsync($"/api/reports/{ReportName}/saved", JsonContent.Create(new { title = "REGIONAL VIEW", state = new { v = 3 } }), TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Conflict, collision.StatusCode);
+        // Both rows hold the title; the caller is told about the configured one, which no rename of theirs can move.
+        Assert.Equal(InteractiveReportErrorCodes.ConfiguredReportTitleConflict, (await ReadJson(collision)).GetProperty("code").GetString());
 
         var admin = await GetAdminRows();
         Assert.Equal(2, admin.Count(row => string.Equals(
@@ -396,6 +401,7 @@ public sealed class ConfiguredReportDocumentHttpTests : IAsyncLifetime
         // The synced row still refuses mutation and still serves the new state.
         using var update = await _client.PutAsJsonAsync($"/api/reports/{id}", new { title = "Takeover", state = new { v = 3 } }, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Forbidden, update.StatusCode);
+        Assert.Equal(InteractiveReportErrorCodes.ConfiguredReportReadOnly, (await ReadJson(update)).GetProperty("code").GetString());
     }
 
     [Fact]
@@ -407,6 +413,7 @@ public sealed class ConfiguredReportDocumentHttpTests : IAsyncLifetime
 
         using var duplicate = await _client.PostAsync($"/api/reports/{ReportName}/saved", JsonContent.Create(new { title = "customer totals", state = new { v = 3 } }), TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
+        Assert.Equal(InteractiveReportErrorCodes.SavedReportTitleConflict, (await ReadJson(duplicate)).GetProperty("code").GetString());
 
         using var duplicateImport = await _client.PostAsync($"/api/reports/admin/{ReportName}/documents", JsonContent.Create(new { title = "CUSTOMER TOTALS", state = new { v = 3 } }), TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Conflict, duplicateImport.StatusCode);

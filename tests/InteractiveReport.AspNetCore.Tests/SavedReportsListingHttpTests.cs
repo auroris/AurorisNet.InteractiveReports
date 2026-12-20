@@ -267,10 +267,12 @@ public sealed class SavedReportsListingHttpTests : IAsyncLifetime
         using var mutateConfigured = await _client.SendAsync(Request(
             HttpMethod.Put, $"/api/reports/{configuredId}", Admin, new { title = "Takeover" }), TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Forbidden, mutateConfigured.StatusCode);
+        Assert.Equal(InteractiveReportErrorCodes.ConfiguredReportReadOnly, (await ReadJson(mutateConfigured)).GetProperty("code").GetString());
 
         using var selectConfigured = await _client.SendAsync(Request(
             HttpMethod.Put, $"/api/reports/{configuredId}", Admin, new { isDefault = true }), TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Forbidden, selectConfigured.StatusCode);
+        Assert.Equal(InteractiveReportErrorCodes.ConfiguredReportReadOnly, (await ReadJson(selectConfigured)).GetProperty("code").GetString());
     }
 
     [Fact]
@@ -302,6 +304,7 @@ public sealed class SavedReportsListingHttpTests : IAsyncLifetime
         using var unset = await _client.SendAsync(Request(
             HttpMethod.Put, $"/api/reports/{id}", Admin, new { isDefault = false }), TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.BadRequest, unset.StatusCode);
+        Assert.Equal(InteractiveReportErrorCodes.DefaultReportCannotBeUnset, (await ReadJson(unset)).GetProperty("code").GetString());
 
         using var restoreOriginal = await _client.SendAsync(Request(
             HttpMethod.Put, $"/api/reports/{_ordersId}", Admin, new { isDefault = true }), TestContext.Current.CancellationToken);

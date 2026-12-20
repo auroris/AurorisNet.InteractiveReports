@@ -64,6 +64,30 @@ public sealed class InteractiveReportAuthorizationHttpTests
             request.Content = new StringContent(new string(' ', 1024 * 1024 + 1), Encoding.UTF8, "application/json");
             using var response = await host.Client.SendAsync(request, TestContext.Current.CancellationToken);
             Assert.Equal(user == "alice" ? HttpStatusCode.RequestEntityTooLarge : HttpStatusCode.Forbidden, response.StatusCode);
+            Assert.Equal(
+                user == "alice" ? InteractiveReportErrorCodes.ReportDocumentTooLarge : InteractiveReportErrorCodes.AuthorizationDenied,
+                (await ReadJson(response)).GetProperty("code").GetString());
+        }
+    }
+
+    [Fact]
+    public async Task The_identity_diagnostic_is_not_found_unless_the_host_turns_it_on()
+    {
+        await using var host = await Start(settings: new Dictionary<string, string?>
+        {
+            ["InteractiveReport:WhoamiEnabled"] = "false",
+        });
+
+        foreach (var identity in new[] { "alice", null })
+        {
+            using var response = await host.Client.SendAsync(
+                Request(HttpMethod.Get, "/api/reports/whoami", identity), TestContext.Current.CancellationToken);
+
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+            var body = await ReadJson(response);
+            Assert.Equal(InteractiveReportErrorCodes.EndpointNotFound, body.GetProperty("code").GetString());
+            Assert.False(body.TryGetProperty("identity", out _));
+            Assert.False(body.TryGetProperty("details", out _));
         }
     }
 
