@@ -6,6 +6,7 @@ import test from "node:test";
 import { gzipSync } from "node:zlib";
 import { build } from "esbuild";
 import { bundleStyles, clientBuildOptions } from "../../scripts/client-build-options.mjs";
+import { supportedMessageKeys } from "../../src/client/core/localization.js";
 
 test("browser bundles keep Preact private to widget entries", async t => {
     const { metafile, outputFiles } = await build({
@@ -62,4 +63,27 @@ test("Preact components cannot insert HTML strings", async () => {
         if (/\b(?:from\s*|import\s*\(?\s*)["']preact(?:\/[^"']*)?["']/.test(source))
             assert.doesNotMatch(source, /dangerouslySetInnerHTML|innerHTML/, file);
     }
+});
+
+test("every message key the client asks for by name is in the English catalog", async () => {
+    // A key that is missing from every catalog is shown to the reader as the key itself.
+    const catalog = new Set(supportedMessageKeys);
+    const files = await readdir("src/client", { withFileTypes: true, recursive: true });
+    const missing = [];
+    let found = 0;
+    for (const entry of files) {
+        if (!entry.isFile() || !entry.name.endsWith(".js")) continue;
+        const file = path.join(entry.parentPath, entry.name);
+        const source = await readFile(file, "utf8");
+        // The arguments of t(...) and translate(...) up to the first nested call: the key, or both arms of a
+        // conditional that chooses one.
+        for (const [, call] of source.matchAll(/\b(?:t|translate)\(([^()]*)/g)) {
+            for (const [, , key] of call.matchAll(/(["'])([a-z][A-Za-z]*\.[A-Za-z]+)\1/g)) {
+                found++;
+                if (!catalog.has(key)) missing.push(`${key} (${file})`);
+            }
+        }
+    }
+    assert.deepEqual(missing, []);
+    assert.ok(found > 200, `the scan still recognizes the client's translation calls (${found} keys read)`);
 });

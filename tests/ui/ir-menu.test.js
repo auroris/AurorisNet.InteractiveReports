@@ -257,3 +257,19 @@ test("a disabled submenu parent neither opens nor takes arrow focus", () => {
     key(columns, "ArrowDown");
     assert.equal(active(), "Sort…", "the disabled entry is skipped");
 });
+
+test("Tab closes the whole menu, hands focus back to its trigger and leaves the key to the browser", () => {
+    const { anchor, pagination, submenuItems } = openMenu();
+    key(pagination, "ArrowRight");
+    assert.equal(active(), "10", "focus starts inside the submenu");
+
+    const notPrevented = key(submenuItems()[0], "Tab");
+    assert.equal(notPrevented, true, "the browser still moves focus on from the trigger");
+    assert.equal(document.querySelectorAll(".ir-popup").length, 0, "the submenu and its parent both close");
+    assert.equal(document.activeElement === anchor, true);
+    assert.equal(anchor.getAttribute("aria-expanded"), "false");
+
+    const reopened = openMenu();
+    assert.equal(key(reopened.columns, "Tab"), true);
+    assert.equal(document.querySelectorAll(".ir-popup").length, 0, "Tab on the first level closes it as well");
+});

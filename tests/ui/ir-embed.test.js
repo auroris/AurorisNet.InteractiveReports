@@ -30,6 +30,7 @@ const requests = [];
 let savedReports = [];
 let savedDocuments = new Map();
 let whoami = { identity: "test-user" };
+let failExport = false;
 // A saved-report id the mock server treats as deleted or hidden.
 const MISSING_SAVED_ID = "999";
 const json = (value, init = {}) => new Response(JSON.stringify(value), {
@@ -103,6 +104,7 @@ globalThis.fetch = async (url, options = {}) => {
         });
     }
     if (path.endsWith("/orders/csv")) {
+        if (failExport) return json({ title: "Export limit exceeded" }, { status: 400 });
         return new Response("\ufeffIdent\r\n1\r\n", {
             headers: {
                 "Content-Type": "text/csv; charset=utf-8",
@@ -111,6 +113,9 @@ globalThis.fetch = async (url, options = {}) => {
             },
         });
     }
+    // An HTML export that names no file and was not cut short.
+    if (path.endsWith("/orders/html"))
+        return new Response("<table></table>", { headers: { "Content-Type": "text/html; charset=utf-8" } });
     return new Response(null, { status: 404 });
 };
 
@@ -254,6 +259,52 @@ test("a host can retrieve the current export without initiating a browser downlo
         "retrieval must not synthesize a browser download anchor");
 
     report.remove();
+});
+
+test("Actions › Download posts the working document, saves the file under the server's name, and warns when it was cut", async t => {
+    const files = [];
+    t.mock.method(window.HTMLAnchorElement.prototype, "click", function () { files.push(this.download); });
+    const report = document.createElement("interactive-report");
+    report.setAttribute("report", "orders");
+    report.setAttribute("api-base", "/custom-report-api");
+    report.setAttribute("download-base", "/custom-download-api");
+    document.body.append(report);
+    t.after(() => { failExport = false; report.remove(); });
+    await settle(() => report.shadowRoot.querySelector("tbody tr"));
+    const edited = report.getReportDocument();
+    edited.search = "west";
+    await report.submitReportDocument(edited);
+
+    const entry = (scope, label) => [...report.shadowRoot.querySelectorAll(scope)]
+        .find(item => item.querySelector(".ir-menu-label").textContent === label);
+    const download = format => {
+        requests.length = 0;
+        report.shadowRoot.querySelector("[part~=toolbar] > button[aria-haspopup=menu]").click();
+        entry(".ir-popup > .ir-menu-item", "Download").click();
+        entry(".ir-submenu > .ir-menu-item", format).click();
+    };
+    const banner = kind => report.shadowRoot.querySelector(`.ir-banner-${kind}`)?.textContent ?? "";
+
+    download("CSV");
+    await settle(() => files.length === 1);
+    assert.deepEqual(requests.map(request => [request.method, request.url]), [["POST", "/custom-download-api/orders/csv"]]);
+    assert.deepEqual(JSON.parse(requests[0].body), report.getReportDocument(), "the export carries the working document");
+    assert.equal(JSON.parse(requests[0].body).search, "west");
+    assert.deepEqual(files, ["orders.csv"]);
+    await settle(() => banner("warn"));
+    assert.match(banner("warn"), /^Export truncated at the report.s row cap\.$/,
+        "a cut file is still saved, with a warning beside it");
+
+    download("HTML");
+    await settle(() => files.length === 2);
+    assert.deepEqual(requests.map(request => [request.method, request.url]), [["POST", "/custom-download-api/orders/html"]]);
+    assert.equal(files[1], "orders.html", "a response that names no file is saved as the report and its format");
+
+    failExport = true;
+    download("CSV");
+    await settle(() => banner("error"));
+    assert.match(banner("error"), /Export limit exceeded/);
+    assert.equal(files.length, 2, "a refused export saves nothing");
 });
 
 test("the configured report is loaded directly and can be changed through its attribute", async () => {

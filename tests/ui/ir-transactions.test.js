@@ -96,6 +96,9 @@ globalThis.fetch = (url, options = {}) => {
             ? json(visible)
             : new Response(null, { status: savedListStatus }));
     }
+    // PUT /{id} replaces a saved report and answers with its summary.
+    if (family && method === "PUT")
+        return Promise.resolve(json(savedMutationResult));
     if (path.endsWith("/saved") && method === "POST") {
         if (holdSaves) {
             return new Promise(resolve => heldSaves.push({
@@ -194,6 +197,16 @@ const errorText = report =>
     report.shadowRoot.querySelector(".ir-banner-error")?.textContent ?? "";
 const warnText = report =>
     report.shadowRoot.querySelector(".ir-banner-warn")?.textContent ?? "";
+
+// The Save As window is the report's only modeless dialog here; a confirmation is the modal one above it.
+const saveAsDialog = report => report.shadowRoot.querySelector(".ir-dialog:not(.ir-dialog-modal)");
+const confirmation = report => report.shadowRoot.querySelector("dialog.ir-dialog-modal");
+const dialogError = report => {
+    const box = saveAsDialog(report)?.querySelector(".ir-dialog-error");
+    return box && !box.hidden ? box.textContent : "";
+};
+const savedWrites = () => requests.filter(request => request.method === "PUT"
+    || (request.method === "POST" && request.url.endsWith("/saved")));
 
 test("an invalid public replacement leaves the accepted document untouched", async () => {
     requests.length = 0;
@@ -799,4 +812,151 @@ test("synthetic defaults load and reset with empty or non-default lists, then sa
     syntheticDefault = false;
     savedReports = [];
     savedMutationResult = null;
+});
+
+test("Save As over your own report asks first and replaces it with one PUT", async () => {
+    savedReports = [{ id: 7, reportName: "orders", title: "Quarterly", mine: true, isGlobal: false }];
+    const report = await mount();
+    try {
+        const edited = report.getReportDocument();
+        edited.search = "replacement";
+        await report.submitReportDocument(edited);
+        requests.length = 0;
+
+        beginSaveAs(report, "quarterly");
+        await settle(() => confirmation(report));
+        assert.match(confirmation(report).querySelector(".ir-confirm-text").textContent, /^Replace "Quarterly"\?/,
+            "the question names the report as it is stored, not as it was typed");
+        assert.equal(confirmation(report).querySelector(".ir-btn-primary").textContent, "Replace");
+        assert.deepEqual(savedWrites(), [], "nothing is written before the answer");
+
+        savedMutationResult = { id: 7, reportName: "orders", title: "Quarterly", mine: true, isGlobal: false };
+        confirmation(report).querySelector(".ir-btn-primary").click();
+        await settle(() => !saveAsDialog(report));
+
+        const writes = savedWrites();
+        assert.deepEqual(writes.map(request => [request.method, request.url]), [["PUT", "/txn-api/7"]],
+            "the existing report is replaced; no second report of that name is created");
+        const body = JSON.parse(writes[0].body);
+        assert.equal(body.title, "Quarterly", "the stored spelling of the title is kept");
+        assert.equal(body.state.search, "replacement");
+        assert.equal(Object.hasOwn(body, "isGlobal"), false, "only an administrator sends a visibility");
+        assert.equal(report.reportId, "7", "the working document is now that saved report");
+        assert.equal(savedSelect(report).value, "7");
+    } finally {
+        savedMutationResult = null;
+        savedReports = [];
+        report.remove();
+    }
+});
+
+test("declining the replacement writes nothing and keeps the Save As window open", async () => {
+    savedReports = [{ id: 7, reportName: "orders", title: "Quarterly", mine: true, isGlobal: false }];
+    const report = await mount();
+    try {
+        requests.length = 0;
+        beginSaveAs(report, "Quarterly");
+        await settle(() => confirmation(report));
+        confirmation(report).querySelector(".ir-dialog-footer .ir-btn:not(.ir-btn-primary)").click();
+        // The declined apply re-enables the Save As window's own button once it has settled.
+        await settle(() => !confirmation(report) && saveAsDialog(report)?.querySelector(".ir-btn-primary").disabled === false);
+
+        assert.deepEqual(savedWrites(), []);
+        assert.equal(saveAsDialog(report).querySelector('input[type="text"]').value, "Quarterly", "the name can be changed and tried again");
+        assert.equal(dialogError(report), "");
+        assert.equal(report.reportId, "1", "the working document keeps its association");
+    } finally {
+        savedReports = [];
+        report.remove();
+    }
+});
+
+test("Save As refuses a name it may not replace or cannot tell apart", async () => {
+    for (const [listed, expected] of [
+        [[{ id: 8, reportName: "orders", title: "Quarterly", isGlobal: true, mine: false }],
+            /“quarterly” already exists and cannot be replaced/],
+        [[{ id: 9, reportName: "orders", title: "Quarterly", mine: true, isReadOnly: true }],
+            /“quarterly” already exists and cannot be replaced/],
+        [[{ id: 10, reportName: "orders", title: "Quarterly", mine: true }, { id: 11, reportName: "orders", title: "QUARTERLY", mine: true }],
+            /Several saved reports are named “quarterly”/],
+    ]) {
+        savedReports = listed;
+        const report = await mount();
+        try {
+            requests.length = 0;
+            beginSaveAs(report, "quarterly");
+            await settle(() => dialogError(report));
+            assert.match(dialogError(report), expected);
+            assert.equal(!!confirmation(report), false, "no replacement is offered");
+            assert.deepEqual(savedWrites(), []);
+        } finally {
+            savedReports = [];
+            report.remove();
+        }
+    }
+});
+
+test("a bodiless 401 asks the reader to sign in, a bodiless 404 says the report is missing, and server text is kept", async () => {
+    const failing = async failure => {
+        failNextLoad = failure;
+        const report = document.createElement("interactive-report");
+        report.setAttribute("report", "orders");
+        report.setAttribute("api-base", "/txn-api");
+        document.body.append(report);
+        await settle(() => errorText(report));
+        const shown = errorText(report);
+        assert.equal(!!report.shadowRoot.querySelector("tbody tr"), false, "nothing is rendered from a failed load");
+        report.remove();
+        return shown;
+    };
+
+    assert.equal(await failing({ problem: undefined, status: 401 }), "Sign in to use this report.");
+    assert.equal(await failing({ problem: undefined, status: 404 }), "Report not found, or you do not have access.");
+    assert.equal(await failing({ problem: { title: "Saved report not found", traceId: "t-1" }, status: 404 }),
+        "Saved report not found (ref t-1)");
+    assert.equal(await failing({ problem: { description: "Your session has expired." }, status: 401 }),
+        "Your session has expired.");
+    assert.equal(await failing({ problem: undefined, status: 503 }), "HTTP 503");
+});
+
+const mountWithGroupedView = async () => {
+    const report = await mount();
+    const document = report.getReportDocument();
+    document.tables.base.composables.push({ kind: "compute", computed: [{ id: "ir1", label: "Double", expr: "ID * 2" }] });
+    document.tables.grouped = { from: "base", composables: [{ kind: "group", by: ["ir1"], values: [] }] };
+    await report.submitReportDocument(document);
+    const remove = report.shadowRoot.querySelector('.ir-chip[data-kind="computed"] button[title="Remove"]');
+    assert.ok(remove, "the computed column has a removable chip");
+    return { report, remove };
+};
+
+test("removing a computed column removes the view that depends on it and says so", async () => {
+    const { report, remove } = await mountWithGroupedView();
+    try {
+        remove.click();
+        await settle(() => warnText(report) && !report.shadowRoot.querySelector('.ir-chip[data-kind="computed"]'));
+        assert.equal(warnText(report), "Group by configuration removed; it depended on ir1.");
+        assert.deepEqual(Object.keys(report.getReportDocument().tables), ["base"]);
+        assert.equal(report.shadowRoot.querySelectorAll('.ir-chip[data-kind="computed"]').length, 0);
+    } finally {
+        report.remove();
+    }
+});
+
+test("a rejected computed-column removal restores the document and announces no removal", async () => {
+    const { report, remove } = await mountWithGroupedView();
+    try {
+        const before = report.getReportDocument();
+        failNextQuery = { problem: { title: "Report state failed validation" }, status: 400 };
+        remove.click();
+        await settle(() => errorText(report));
+
+        assert.match(errorText(report), /Report state failed validation/);
+        assert.deepEqual(report.getReportDocument(), before, "the rejected edit is rolled back");
+        assert.equal(report.shadowRoot.querySelectorAll('.ir-chip[data-kind="computed"]').length, 1);
+        assert.equal(warnText(report), "", "the reader is not told that a view was removed when it was not");
+    } finally {
+        failNextQuery = null;
+        report.remove();
+    }
 });
