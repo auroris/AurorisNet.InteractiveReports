@@ -24,85 +24,78 @@ await import("../../src/InteractiveReport.Client.Json/Ui/dist/ir-admin.js");
 const irCssPath = path.resolve("src/client/ir.css");
 const irCss = fs.readFileSync(irCssPath, "utf8");
 
-test("ir.css contains complete light and dark theme declarations", () => {
-    // 1. Host defaults
-    assert.match(irCss, /:host\s*\{[^}]*color-scheme:\s*light;/);
-    assert.match(irCss, /--ir-bg:\s*#ffffff;/);
-    assert.match(irCss, /--ir-text:\s*#1f2733;/);
-    assert.match(irCss, /--ir-control-border:\s*#c3cbd3;/);
+// The rules of a stylesheet with comments removed. A rule nested in @media is read by its own selector.
+const cssRules = css => [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .map(([, selector, body]) => ({ selector: selector.trim().replace(/\s+/g, " "), body }));
+const tokensOf = body => new Map([...body.matchAll(/(--ir-[\w-]+)\s*:\s*([^;]+);/g)]
+    .map(([, name, value]) => [name, value.trim()]));
+// The four blocks that give the theme tokens their values.
+const themeSelectors = {
+    defaults: selector => selector === ":host",
+    dark: selector => selector.startsWith(":is(") && selector.includes(':host([theme="dark"])'),
+    systemDark: selector => selector.startsWith(":host(:not("),
+    light: selector => selector.startsWith(":is(") && selector.includes(':host([theme="light"])'),
+};
+const themeBlock = name => {
+    const found = cssRules(irCss).filter(rule => themeSelectors[name](rule.selector));
+    assert.equal(found.length, 1, `ir.css has one ${name} theme block`);
+    return { scheme: /color-scheme:\s*(\w+)/.exec(found[0].body)?.[1], tokens: tokensOf(found[0].body) };
+};
+const sortedTokens = tokens => [...tokens].sort(([left], [right]) => left < right ? -1 : 1);
 
-    // 2. Explicit dark mode triggers on host
+test("ir.css offers every documented way to select a theme", () => {
+    // Explicit dark mode triggers on the host
     assert.match(irCss, /:host\(\[theme="dark"\]\)/);
     assert.match(irCss, /:host\(\[data-theme="dark"\]\)/);
     assert.match(irCss, /:host\(\.dark\)/);
     assert.match(irCss, /:host\(\[dark\]\)/);
 
-    // 3. Ancestor / framework context dark mode
+    // Ancestor / framework context dark mode
     assert.match(irCss, /:host-context\(\[data-theme="dark"\]\)/);
     assert.match(irCss, /:host-context\(\[data-bs-theme="dark"\]\)/);
     assert.match(irCss, /:host-context\(\.dark\)/);
 
-    // 4. System preference media query
+    // System preference media query
     assert.match(irCss, /@media\s*\(prefers-color-scheme:\s*dark\)/);
 
-    // 5. Dark mode tokens
-    assert.match(irCss, /--ir-bg:\s*#1e2227;/);
-    assert.match(irCss, /--ir-bg-soft:\s*#252a30;/);
-    assert.match(irCss, /--ir-text:\s*#f0f3f6;/);
-    assert.match(irCss, /--ir-border:\s*#383f48;/);
-    assert.match(irCss, /--ir-accent:\s*#3898ec;/);
-    assert.match(irCss, /--ir-chart-1:\s*#3898ec;/);
-
-    // 6. Explicit light mode overrides
+    // Explicit light mode overrides
     assert.match(irCss, /:host\(\[theme="light"\]\)/);
     assert.match(irCss, /:host-context\(\[data-theme="light"\]\)/);
 
-    // 7. Forgiving selector list (:is) so Firefox and Safari do not drop the rule due to :host-context
+    // Forgiving selector list (:is) so Firefox and Safari do not drop the rule due to :host-context
     assert.match(irCss, /:is\([\s\S]*:host\(\[theme="dark"\]\)[\s\S]*:host-context\(/);
 });
 
-test("ir.css component elements use theme variables instead of hardcoded light colors", () => {
-    // Buttons
-    assert.match(irCss, /\.ir-btn\s*\{[^}]*border:\s*1px solid var\(--ir-control-border\);/);
-    assert.match(irCss, /\.ir-btn:hover:not\(:disabled\)\s*\{\s*background:\s*var\(--ir-btn-hover\);/);
-    assert.match(irCss, /\.ir-btn-primary:hover:not\(:disabled\)\s*\{\s*background:\s*var\(--ir-btn-primary-hover\);/);
-    assert.match(irCss, /\.ir-btn-danger:hover:not\(:disabled\)\s*\{\s*background:\s*var\(--ir-btn-danger-hover\);/);
+test("the explicit dark, system dark and explicit light blocks declare the same tokens", () => {
+    const defaults = themeBlock("defaults"), dark = themeBlock("dark");
+    const systemDark = themeBlock("systemDark"), light = themeBlock("light");
 
-    // Form inputs
-    assert.match(irCss, /\.ir-input,\s*\.ir-select,\s*\.ir-textarea\s*\{[^}]*border:\s*1px solid var\(--ir-control-border\);/);
-    const toolbarCss = fs.readFileSync(path.resolve("src/client/report/toolbar.module.css"), "utf8");
-    assert.match(toolbarCss, /\.searchInput\s*\{[^}]*border:\s*1px solid var\(--ir-control-border\);/);
+    assert.deepEqual([defaults.scheme, dark.scheme, systemDark.scheme, light.scheme], ["light", "dark", "dark", "light"]);
+    assert.ok(dark.tokens.size >= 50, `the dark block was read (${dark.tokens.size} tokens)`);
+    // A token added to one dark block and forgotten in the other gives the two ways into dark mode different colours.
+    assert.deepEqual(sortedTokens(systemDark.tokens), sortedTokens(dark.tokens),
+        "the system preference shows the same dark theme as an explicit one");
+    // A token missing here stays dark when a page asks for light under a dark system preference.
+    assert.deepEqual(
+        sortedTokens(light.tokens),
+        sortedTokens(new Map([...dark.tokens.keys()].map(name => [name, defaults.tokens.get(name)]))),
+        "an explicit light theme puts every token the dark theme changes back to its default");
+});
 
-    // Banners
-    assert.match(irCss, /\.ir-banner-error\s*\{[^}]*background:\s*var\(--ir-banner-error-bg\);/);
-    assert.match(irCss, /\.ir-banner-warn\s*\{[^}]*background:\s*var\(--ir-banner-warn-bg\);/);
-    assert.match(irCss, /\.ir-banner-ok\s*\{[^}]*background:\s*var\(--ir-banner-ok-bg\);/);
+test("component rules take their colours from theme tokens", () => {
+    const colour = /#[0-9a-fA-F]{3,8}\b|\b(?:rgb|hsl)a?\([^)]*\)/g;
+    const themed = selector => Object.values(themeSelectors).some(matches => matches(selector));
+    const literalColours = css => cssRules(css).filter(rule => !themed(rule.selector))
+        .flatMap(rule => [...rule.body.matchAll(colour)].map(([literal]) => `${rule.selector} ${literal}`));
 
-    // Chips
-    assert.match(irCss, /\.ir-chips\s*\{[^}]*background:\s*var\(--ir-chips-bg\);/);
-    const chipCss = fs.readFileSync(path.resolve("src/client/report/render/chips.module.css"), "utf8");
-    assert.match(chipCss, /\.chip\s*\{[^}]*border:\s*1px solid var\(--ir-chip-border\);/);
+    // A colour written into a rule does not follow the theme. White text on the accent and danger fills is the
+    // exception: both fills stay dark enough for it in either theme.
+    assert.deepEqual(literalColours(irCss), [".ir-btn-primary #fff", ".ir-btn-danger #fff", ".ir-createbtn:hover #fff"]);
 
-    // Table rows and headers
-    assert.match(irCss, /\.ir-table th\s*\{[^}]*color:\s*var\(--ir-table-th-color\);/);
-    const gridCss = fs.readFileSync(path.resolve("src/client/report/render/grid.module.css"), "utf8");
-    assert.match(gridCss, /\.headerButton:hover\s*\{[^}]*background:\s*var\(--ir-th-hover\);/);
-    assert.match(irCss, /\.ir-table td\s*\{[^}]*border-bottom:\s*1px solid var\(--ir-row-border\);/);
-    assert.match(gridCss, /\.body tr:global\(\.ir-row\):hover td\s*\{\s*background-color:\s*var\(--ir-row-hover\);/);
-
-    // Break headings and totals
-    assert.match(gridCss, /\.body tr:global\(\.ir-break-header\) td\s*\{[^}]*background:\s*var\(--ir-break-bg\);/);
-    assert.match(gridCss, /\.body tr:global\(\.ir-break-total\) td\s*\{[^}]*background:\s*var\(--ir-break-total-bg\);/);
-    assert.match(gridCss, /\.body tr:global\(\.ir-grand-total\) td\s*\{[^}]*background:\s*var\(--ir-grand-total-bg\);/);
-
-    // Popups and dialogs
-    assert.match(irCss, /\.ir-popup\s*\{[^}]*border:\s*1px solid var\(--ir-popup-border\);/);
-    assert.match(irCss, /\.ir-dialog\s*\{[^}]*border:\s*1px solid var\(--ir-dialog-border\);/);
-    assert.match(irCss, /dialog\.ir-dialog::backdrop\s*\{\s*background:\s*var\(--ir-dialog-backdrop\);/);
-
-    // Shuttle and tokens
-    assert.match(fs.readFileSync("src/client/report/dialogs/columns.module.css", "utf8"), /\.list\s*\{[^}]*border:\s*1px solid var\(--ir-control-border\);/);
-    assert.match(irCss, /\.ir-token\s*\{[^}]*background:\s*var\(--ir-token-bg\);/);
+    const modules = fs.readdirSync("src/client", { recursive: true }).filter(name => name.endsWith(".module.css"));
+    assert.ok(modules.length >= 12, `the component stylesheets were found (${modules.length})`);
+    for (const name of modules)
+        assert.deepEqual(literalColours(fs.readFileSync(path.join("src/client", name), "utf8")), [], name);
 });
 
 test("InteractiveReportElement supports the theme attribute and property", () => {
@@ -133,33 +126,46 @@ test("InteractiveReportAdminElement supports the theme attribute and property", 
     assert.equal(admin.hasAttribute("theme"), false);
 });
 
-test("readTheme extracts dark mode custom properties from element styles", () => {
-    const origGcs = globalThis.getComputedStyle;
-    const tokens = {
-        "--ir-chart-1": "#3898ec",
+// readTheme asks the browser for each token; here the browser answers from a map.
+function themeWith(tokens) {
+    const original = globalThis.getComputedStyle;
+    globalThis.getComputedStyle = () => ({ getPropertyValue: name => tokens[name] ?? "" });
+    try {
+        return readTheme(window.document.createElement("canvas"));
+    } finally {
+        globalThis.getComputedStyle = original;
+    }
+}
+
+test("readTheme takes the element's tokens, trims them, and uses the default for one that is missing", () => {
+    const theme = themeWith({
+        "--ir-chart-1": " #3898ec ",
         "--ir-chart-2": "#f07d4f",
-        "--ir-chart-3": "#27c48d",
-        "--ir-chart-4": "#f5b324",
-        "--ir-chart-5": "#f093b6",
-        "--ir-chart-6": "#34a853",
-        "--ir-chart-7": "#8a7ff0",
-        "--ir-chart-8": "#f06463",
+        "--ir-chart-3": "",
         "--ir-chart-grid": "#2c323a",
         "--ir-chart-text": "#9aa4af",
-        "--ir-bg": "#1e2227",
-    };
-    globalThis.getComputedStyle = () => ({
-        getPropertyValue: prop => tokens[prop] ?? "",
+        "--ir-bg": "\n    #1e2227",
     });
-    try {
-        const fakeCanvas = window.document.createElement("canvas");
-        const theme = readTheme(fakeCanvas);
-        assert.equal(theme.palette[0], "#3898ec");
-        assert.equal(theme.palette[1], "#f07d4f");
-        assert.equal(theme.grid, "#2c323a");
-        assert.equal(theme.text, "#9aa4af");
-        assert.equal(theme.surface, "#1e2227");
-    } finally {
-        globalThis.getComputedStyle = origGcs;
-    }
+    assert.deepEqual(theme.palette.slice(0, 4), ["#3898ec", "#f07d4f", "#1baf7a", "#eda100"],
+        "a token the page left empty takes the light default, as does one it never set");
+    assert.equal(theme.grid, "#2c323a");
+    assert.equal(theme.text, "#9aa4af");
+    assert.equal(theme.surface, "#1e2227");
+    assert.deepEqual(theme.font, { family: 'system-ui, -apple-system, "Segoe UI", sans-serif', size: 12 });
+});
+
+test("the chart's fallback theme is the light theme ir.css declares", () => {
+    // A chart drawn where computed styles are unavailable (print, a headless render) must match the stylesheet.
+    const defaults = themeBlock("defaults").tokens;
+    const declared = name => {
+        const value = defaults.get(name);
+        const reference = /^var\((--ir-[\w-]+)\)$/.exec(value)?.[1];
+        return reference ? defaults.get(reference) : value;
+    };
+    const theme = themeWith({});
+    assert.deepEqual(theme.palette, [1, 2, 3, 4, 5, 6, 7, 8].map(slot => declared(`--ir-chart-${slot}`)));
+    assert.equal(theme.grid, declared("--ir-chart-grid"));
+    assert.equal(theme.text, declared("--ir-chart-text"));
+    assert.equal(theme.surface, declared("--ir-bg"));
+    assert.equal(theme.font.family, declared("--ir-font"));
 });
