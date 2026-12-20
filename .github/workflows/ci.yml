@@ -56,6 +56,11 @@ jobs:
       - name: Build, test and pack
         run: ./scripts/pack.ps1 -SkipInstall
 
+      # The packaged UI in Chromium against a real Workbench server, which Playwright starts and stops. Nothing else
+      # exercises the browser and server together, and a Dependabot update of a bundled package merges on this job.
+      - name: Test the UI against Workbench in Chromium
+        run: npm run test:e2e:run
+
       - name: Install WebAssembly build tools for the static demo
         working-directory: samples/BrowserDemo
         run: dotnet workload restore
