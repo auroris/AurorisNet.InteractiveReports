@@ -14,7 +14,7 @@ The test suites, what each needs, and how to set up the databases for the live-d
 | `npm run test:e2e` | Playwright tests in `tests/ui/e2e`, against Workbench. | Chromium |
 | `npm run test:all` | `npm test` and `npm run test:e2e`. | |
 
-CI runs the Core and ASP.NET Core projects, the element tests, the published WebAssembly demo tests and the documentation checks on each pull request. The Workbench Playwright and live-database tests run on a developer's machine.
+CI runs the Core and ASP.NET Core projects, the element tests, the Workbench Playwright tests, the published WebAssembly demo tests and the documentation checks on each pull request. The live-database tests run on a developer's machine.
 
 ### What the .NET projects cover
 
