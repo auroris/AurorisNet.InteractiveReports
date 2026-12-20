@@ -36,8 +36,10 @@ export function activeEditLink(w, mode) {
 export function substituteEditUrl(template, row) {
     let missing = false;
     const url = String(template).replace(/\{([^{}]+)\}/g, (_, name) => {
-        let value = row[name];
-        if (value === undefined && !(name in row)) {
+        // Own columns only: a placeholder such as {constructor} must not read the member every object inherits.
+        const own = Object.hasOwn(row, name);
+        let value = own ? row[name] : undefined;
+        if (!own) {
             const requested = name.toLowerCase();
             const key = Object.keys(row).find(candidate => candidate.toLowerCase() === requested);
             value = key === undefined ? undefined : row[key];
