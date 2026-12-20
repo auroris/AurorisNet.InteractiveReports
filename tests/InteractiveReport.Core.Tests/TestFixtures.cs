@@ -15,7 +15,8 @@ public static class TestFixtures
 
     /// <summary>
     /// Exercises the production download boundary in engine integration tests: clone the
-    /// document, request its complete bounded result, then let the file client shape CSV cells.
+    /// document, request its complete bounded result through the download delivery the file
+    /// endpoint uses, then let the file client shape CSV cells.
     /// </summary>
     public static async Task<DownloadResult> Download(
         this ReportExecutor executor,
@@ -28,7 +29,7 @@ public static class TestFixtures
         document.Page ??= new PageRequest();
         document.Page.Index = 1;
         document.Page.Size = 0;
-        var result = await executor.Query(definition, document, contextParams, ct);
+        var result = await executor.Query(definition, document, contextParams, ReportDelivery.Download, ct);
         var table = CsvReportPresentation.Render(result);
         return new DownloadResult(
             table.Columns,
