@@ -14,7 +14,7 @@ The test suites, what each needs, and how to set up the databases for the live-d
 | `npm run test:e2e` | Playwright tests in `tests/ui/e2e`, against Workbench. | Chromium |
 | `npm run test:all` | `npm test` and `npm run test:e2e`. | |
 
-CI runs the Core and ASP.NET Core projects, the element tests, the Workbench Playwright tests, the published WebAssembly demo tests and the documentation checks on each pull request. The live-database tests run on a developer's machine.
+CI runs the Core and ASP.NET Core projects, the element tests, the Workbench Playwright tests, the published WebAssembly demo tests and the documentation checks on each pull request. It also runs the live-database project without a database server, which leaves the few tests that need none. The tests that connect to a server run on a developer's machine.
 
 ### What the .NET projects cover
 
@@ -45,7 +45,7 @@ The tests cover loading and querying, search, paging, CSV download, charts, save
 
 ## Live-database tests
 
-`tests/InteractiveReport.Live.Tests` runs the engine against real SQL Server, Oracle and PostgreSQL servers. These tests run on a developer's machine and never on GitHub. Run them before a release that changes SQL generation, execution or the stores.
+`tests/InteractiveReport.Live.Tests` runs the engine against real SQL Server, Oracle and PostgreSQL servers. The tests that connect to a server run on a developer's machine and never on GitHub. CI runs the project with no connection string set, so only the tests that need no server run there. Run them before a release that changes SQL generation, execution or the stores.
 
 A test runs only when its variable holds a connection string. Otherwise it skips.
 
