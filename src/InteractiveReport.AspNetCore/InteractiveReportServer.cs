@@ -1664,15 +1664,15 @@ internal sealed class InteractiveReportServer(
         CancellationToken ct)
     {
         if (!candidate.StateChanged) return null;
-        if (candidate.State is null)
-            return Invalid(InteractiveReportErrorCodes.ReportDefinitionStateRequired);
 
         try
         {
             var prepared = await PrepareQuery(definition, context, ct);
             definition = prepared.Definition;
             var contextParameters = prepared.Parameters;
-            candidate.State = await executor.PrepareSavedState(definition, candidate.State, contextParameters, ct);
+            // DefinitionFailure runs first on every route and answers a changed state that is
+            // null with the route's own state code.
+            candidate.State = await executor.PrepareSavedState(definition, candidate.State!, contextParameters, ct);
             if (definition.RestrictsRowsPerCaller) ClearSchemaCaches(candidate.State);
             return null;
         }

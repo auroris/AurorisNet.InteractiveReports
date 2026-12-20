@@ -606,6 +606,59 @@ public sealed class InteractiveReportAuthorizationHttpTests
     }
 
     [Fact]
+    public async Task A_state_that_an_authorizer_removes_is_refused_with_the_routes_own_state_code()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var remove = false;
+        await using var host = await Start((reports, _) =>
+            reports.UseAuthorization((request, _) =>
+            {
+                if (remove && request.Resource.Candidate is { } candidate) candidate.State = null;
+                return ValueTask.FromResult(true);
+            }),
+            administrators: ["admin"]);
+        async Task<(HttpStatusCode Status, string? Code)> Send(HttpMethod method, string path, object body)
+        {
+            using var response = await host.Client.SendAsync(Request(method, path, "admin", body), ct);
+            return (response.StatusCode, response.IsSuccessStatusCode
+                ? null
+                : (await ReadJson(response)).GetProperty("code").GetString());
+        }
+
+        using var save = await host.Client.SendAsync(
+            Request(HttpMethod.Post, "/api/reports/orders/saved", "admin", new { title = "Kept", state = new { search = "kept" } }), ct);
+        Assert.Equal(HttpStatusCode.Created, save.StatusCode);
+        var id = (await ReadJson(save)).GetProperty("id").GetInt64();
+
+        // The request carried state each time; the authorizer left the candidate without one.
+        // Each route answers with its own code, and none answers IR-1308.
+        remove = true;
+        Assert.Equal(
+            (HttpStatusCode.BadRequest, "IR-1302"),
+            await Send(HttpMethod.Post, "/api/reports/orders/saved", new { title = "Emptied", state = new { } }));
+        Assert.Equal(
+            (HttpStatusCode.BadRequest, "IR-1302"),
+            await Send(HttpMethod.Put, $"/api/reports/{id}", new { title = "Renamed", state = new { } }));
+        Assert.Equal(
+            (HttpStatusCode.BadRequest, "IR-1302"),
+            await Send(HttpMethod.Put, $"/api/reports/{id}", new { title = "Renamed" }));
+        Assert.Equal(
+            (HttpStatusCode.BadRequest, "IR-1307"),
+            await Send(HttpMethod.Post, "/api/reports/admin/orders/documents", new { title = "Imported", state = new { } }));
+
+        // Nothing was stored or changed by the refused requests.
+        remove = false;
+        using var load = await host.Client.SendAsync(Request(HttpMethod.Get, $"/api/reports/orders/{id}", "admin"), ct);
+        Assert.Equal(HttpStatusCode.OK, load.StatusCode);
+        var loaded = (await ReadJson(load)).GetProperty("result");
+        Assert.Equal("kept", loaded.GetProperty("document").GetProperty("search").GetString());
+        using var list = await host.Client.SendAsync(Request(HttpMethod.Get, "/api/reports/orders", "admin"), ct);
+        var titles = (await ReadJson(list)).EnumerateArray().Select(item => item.GetProperty("title").GetString()).ToList();
+        Assert.Contains("Kept", titles);
+        Assert.DoesNotContain(titles, title => title is "Emptied" or "Renamed" or "Imported");
+    }
+
+    [Fact]
     public async Task Authorization_mutation_is_validated_before_any_definition_is_stored()
     {
         long? proposedId = null;

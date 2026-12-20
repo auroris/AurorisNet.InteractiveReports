@@ -568,7 +568,7 @@ Every failure of a data route is one JSON object:
 | `IR-1202` | The report could not be processed. |
 | `IR-1300`, `IR-1303` | The save or update request is not valid JSON. |
 | `IR-1301` | The saved-report title must have 1 to 200 characters. |
-| `IR-1302`, `IR-1308` | The request must include report state. |
+| `IR-1302` | The request must include report state. |
 | `IR-1304` | The owner must be a non-empty identity value of at most 400 characters. |
 | `IR-1305`, `IR-1306`, `IR-1307` | An uploaded document file is not valid JSON, has an invalid title, or has no state. |
 | `IR-1309` | A saved report with this title already exists. |

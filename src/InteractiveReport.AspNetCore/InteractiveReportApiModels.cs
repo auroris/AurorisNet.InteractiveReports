@@ -60,6 +60,8 @@ public static class InteractiveReportErrorCodes
     public const string MalformedReportDocument = "IR-1305";
     public const string ReportDocumentTitleInvalid = "IR-1306";
     public const string ReportDocumentStateRequired = "IR-1307";
+    // No route answers with IR-1308: a save or update without state answers IR-1302 and an
+    // import answers IR-1307. The constant stays so that code which names it still compiles.
     public const string ReportDefinitionStateRequired = "IR-1308";
     public const string SavedReportTitleConflict = "IR-1309";
     public const string ConfiguredReportTitleConflict = "IR-1310";
