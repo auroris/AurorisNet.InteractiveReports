@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Window } from "happy-dom";
-import { hydratedResult, reportState } from "./report-state-fixture.js";
+import { hydratedResult, reportState, settle } from "./report-state-fixture.js";
 import { reportControlNames } from "../../src/client/report/schema.js";
 
 const window = new Window({ url: "https://host.example/" });
@@ -121,8 +121,7 @@ test("invalid initial query does not fall back to another default", async () => 
     const report = document.createElement("interactive-report");
     report.setAttribute("report", "orders"); report.apiBase = "/embedding"; report.initialDocument = reportState();
     document.body.append(report);
-    for (let attempt = 0; attempt < 100 && !report.shadowRoot.querySelector('[role="alert"]')?.textContent; attempt++)
-        await new Promise(resolve => setTimeout(resolve, 5));
+    await settle(() => report.shadowRoot.querySelector('[role="alert"]')?.textContent);
     assert.match(report.shadowRoot.querySelector('[role="alert"]').textContent, /Invalid starting document/);
     assert.equal(requests.some(request => request.path.includes("/default")), false);
     report.remove(); failQuery = false;

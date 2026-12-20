@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Window } from "happy-dom";
-import { hydratedResult, reportState } from "./report-state-fixture.js";
+import { hydratedResult, reportState, settle } from "./report-state-fixture.js";
 import { reportControlNames } from "../../src/client/report/schema.js";
 
 const window = new Window({ url: "https://host.example/dashboard" });
@@ -151,11 +151,6 @@ globalThis.fetch = (url, options = {}) => {
 };
 
 await import("../../src/InteractiveReport.Client.Json/Ui/dist/ir.js");
-
-const settle = async condition => {
-    for (let attempt = 0; attempt < 60 && !condition(); attempt++)
-        await new Promise(resolve => setTimeout(resolve, 5));
-};
 
 async function mount() {
     const report = document.createElement("interactive-report");

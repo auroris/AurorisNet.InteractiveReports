@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { Window } from "happy-dom";
 import { reportControlNames } from "../../src/client/report/schema.js";
-import { hydratedResult, reportState } from "./report-state-fixture.js";
+import { hydratedResult, reportState, settle } from "./report-state-fixture.js";
 
 test("a hydrated KPI element renders its named metric roles and formats without loading the chart module", async t => {
     const window = new Window({ url: "https://host.example/report" });
@@ -43,7 +43,7 @@ test("a hydrated KPI element renders its named metric roles and formats without 
     document.body.append(report);
     t.after(() => report.remove());
     const root = report.shadowRoot;
-    for (let i = 0; i < 200 && !root.querySelector("dl dd"); i++) await new Promise(resolve => setTimeout(resolve, 5));
+    await settle(() => root.querySelector("dl dd"));
     const tiles = [...root.querySelectorAll("dl > div")];
     assert.equal(tiles.length, 3);
     assert.deepEqual(tiles.map(tile => tile.querySelector("dd").textContent), ["123.40", "0", ""]);

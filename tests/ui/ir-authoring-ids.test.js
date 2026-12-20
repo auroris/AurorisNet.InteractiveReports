@@ -6,6 +6,7 @@ import { computeDialog, filterDialog, highlightDialog } from "../../src/client/r
 import { groupByDialog, pivotDialog } from "../../src/client/report/dialogs/view.js";
 import { terminalComposableLocation } from "../../src/client/report/state.js";
 import { reportControlNames } from "../../src/client/report/schema.js";
+import { settle } from "./report-state-fixture.js";
 
 const window = new Window({ url: "https://host.example/report" });
 function Option(text = "", value = "", defaultSelected = false, selected = false) {
@@ -30,11 +31,6 @@ const columns = [
     { name: "STATUS", label: "Status", type: "text" },
     { name: "AMOUNT", label: "Amount", type: "number" },
 ];
-
-const settle = async condition => {
-    for (let attempt = 0; attempt < 40 && !condition(); attempt++)
-        await new Promise(resolve => setTimeout(resolve, 5));
-};
 
 function widget() {
     const host = document.createElement("div");
