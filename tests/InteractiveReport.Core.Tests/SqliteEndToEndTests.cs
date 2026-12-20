@@ -533,7 +533,7 @@ public sealed class SqliteEndToEndTests : IClassFixture<SqliteE2EFixture>
     }
 
     [Fact]
-    public async Task Lov_authored_text_matches_exactly_or_by_asterisk_wildcard_without_case()
+    public async Task Text_filters_match_exactly_or_by_asterisk_wildcard_without_case()
     {
         var exact = await _executor.Query(Definition, Doc(source: new StageLayer
         {

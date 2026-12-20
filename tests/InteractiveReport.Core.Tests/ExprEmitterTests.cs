@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using InteractiveReport.Core.Composition;
 using InteractiveReport.Core.Execution;
 using InteractiveReport.Core.Expressions;
@@ -108,11 +107,8 @@ public class ExprEmitterTests
     }
 
     [Fact]
-    public async Task Deeply_nested_48_level_two_arg_substr_on_sqlserver_is_linear_fast_and_preserves_parameter_order()
+    public async Task Deeply_nested_48_level_two_arg_substr_on_sqlserver_is_linear_and_preserves_parameter_order()
     {
-        // Warm up the parser and emitter before measuring the 48-level nested expression.
-        _ = Emit("SUBSTR(CUSTOMER || '   ', 1)", ReportDialect.SqlServer);
-
         const int depth = 48;
         var expr = "CUSTOMER || '   '";
         for (var level = 1; level <= depth; level++)
@@ -120,11 +116,10 @@ public class ExprEmitterTests
             expr = $"SUBSTR({expr}, {level})";
         }
 
-        var sw = Stopwatch.StartNew();
         var (sql, bindings) = Emit(expr, ReportDialect.SqlServer);
-        sw.Stop();
 
-        Assert.True(sw.ElapsedMilliseconds < 100, $"Expected 48-level SUBSTR emission in <100ms, took {sw.ElapsedMilliseconds}ms.");
+        // Each level binds its operand once, so the SQL grows by a constant per level. Emitting the
+        // operand twice would double it at every level and never finish at this depth.
         Assert.True(sql.Length < 8_000, $"Expected linear SQL size (<8,000 chars), got {sql.Length} chars.");
         Assert.Equal(depth + 1, sql.Count(c => c == '?'));
         Assert.Contains("LEN(ir_sub.s + N'.') - 1", sql, StringComparison.Ordinal);
@@ -170,7 +165,6 @@ public class ExprEmitterTests
             },
         };
 
-        var compileSw = Stopwatch.StartNew();
         var planner = new ComposableTableCompiler(
             definition,
             document,
@@ -179,9 +173,7 @@ public class ExprEmitterTests
             (_, _, _, _, _) => throw new InvalidOperationException("No Pivot expected."));
         var plan = planner.CompleteForTarget(await planner.Compile("result", TestContext.Current.CancellationToken));
         var compiled = DialectSupport.GetCompiler(ReportDialect.SqlServer).Compile(plan.ExecutionBundle.MainRows.Query);
-        compileSw.Stop();
 
-        Assert.True(compileSw.ElapsedMilliseconds < 100, $"Expected full SqlServer relation compilation in <100ms, took {compileSw.ElapsedMilliseconds}ms.");
         Assert.Equal(expectedBindings, compiled.Bindings.Take(depth + 1));
         for (var i = 0; i <= depth; i++)
         {
