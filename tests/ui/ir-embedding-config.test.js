@@ -164,12 +164,12 @@ test("Download offers CSV and HTML without host configuration and follows the do
     report.remove();
 });
 
-test("the empty message replaces the stock text, repaints without a query, and gives way when removed", async () => {
+test("the empty message replaces the stock text, repaints without a query, and gives way when removed", async t => {
     emptyResult = true;
-    let report;
-    try {
-        report = await mount(element => element.setAttribute("empty-message", "No orders match."));
-    } finally { emptyResult = false; }
+    t.after(() => { emptyResult = false; });
+    const report = await mount(element => element.setAttribute("empty-message", "No orders match."));
+    t.after(() => report.remove());
+    emptyResult = false;
     const emptyCell = () => report.shadowRoot.querySelector("tbody td")?.textContent;
     const sent = requests.length;
     assert.equal(emptyCell(), "No orders match.");
@@ -183,5 +183,4 @@ test("the empty message replaces the stock text, repaints without a query, and g
     assert.equal(report.hasAttribute("empty-message"), false);
     assert.equal(emptyCell(), "No data found.");
     assert.equal(requests.length, sent);
-    report.remove();
 });

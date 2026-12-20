@@ -189,21 +189,22 @@ const notices = admin => [...admin.shadowRoot.querySelectorAll(".ir-banner-ok")]
 const confirmationOf = admin => admin.shadowRoot.querySelector("dialog.ir-dialog-modal");
 const decline = admin => confirmationOf(admin).querySelector(".ir-dialog-footer .ir-btn:not(.ir-btn-primary)").click();
 
-test("publishing follows the row's scope: a private report becomes global and a global one private", async () => {
+test("publishing follows the row's scope: a private report becomes global and a global one private", async t => {
     asAdministrator();
     const admin = await mount();
+    t.after(() => admin.remove());
 
     await admin.onAction({ command: "toggleGlobal", row: listedRow });
     await admin.onAction({ command: "toggleGlobal", row: { ...listedRow, SCOPE: "Global" } });
 
     assert.deepEqual(savedCalls, [{ isGlobal: true }, { isGlobal: false }]);
     assert.deepEqual(notices(admin), ["“Regional” is now global.", "“Regional” is now private to grace-id."]);
-    admin.remove();
 });
 
-test("making a report the default asks first, and declining changes nothing", async () => {
+test("making a report the default asks first, and declining changes nothing", async t => {
     asAdministrator();
     const admin = await mount();
+    t.after(() => admin.remove());
 
     let action = admin.onAction({ command: "makeDefault", row: listedRow });
     assert.match(confirmationOf(admin).querySelector(".ir-confirm-text").textContent,
@@ -218,12 +219,12 @@ test("making a report the default asks first, and declining changes nothing", as
     await action;
     assert.deepEqual(savedCalls, [{ isDefault: true }]);
     assert.deepEqual(notices(admin), ["“Regional” is now the default report."]);
-    admin.remove();
 });
 
-test("the Make Default confirmation names its action on its button", async () => {
+test("the Make Default confirmation names its action on its button", async t => {
     asAdministrator();
     const admin = await mount();
+    t.after(() => admin.remove());
 
     const action = admin.onAction({ command: "makeDefault", row: listedRow });
     const confirmation = confirmationOf(admin);
@@ -232,12 +233,12 @@ test("the Make Default confirmation names its action on its button", async () =>
         "nothing is deleted, so the button must not say Delete");
     decline(admin);
     await action;
-    admin.remove();
 });
 
-test("deleting asks first and says whose report goes; declining deletes nothing", async () => {
+test("deleting asks first and says whose report goes; declining deletes nothing", async t => {
     asAdministrator();
     const admin = await mount();
+    t.after(() => admin.remove());
 
     let action = admin.onAction({ command: "delete", row: listedRow });
     assert.match(confirmationOf(admin).querySelector(".ir-confirm-text").textContent,
@@ -255,12 +256,12 @@ test("deleting asks first and says whose report goes; declining deletes nothing"
     await action;
     assert.deepEqual(deleteCalls, ["/admin-api/21"]);
     assert.deepEqual(notices(admin), ["“Regional” deleted."]);
-    admin.remove();
 });
 
-test("a row without a key and an unknown command do nothing, and a refused action shows the server's answer", async () => {
+test("a row without a key and an unknown command do nothing, and a refused action shows the server's answer", async t => {
     asAdministrator();
     const admin = await mount();
+    t.after(() => admin.remove());
 
     await admin.onAction({ command: "delete", row: { TITLE: "No key" } });
     await admin.onAction({ command: "delete", row: null });
@@ -272,12 +273,12 @@ test("a row without a key and an unknown command do nothing, and a refused actio
     await admin.onAction({ command: "toggleGlobal", row: { ...listedRow, ID: 22 } });
     assert.match(admin.shadowRoot.querySelector(".ir-banner-error").textContent, /HTTP 404/);
     assert.deepEqual(notices(admin), [], "a refused change is not announced as made");
-    admin.remove();
 });
 
-test("an upload that is not JSON is refused before any request", async () => {
+test("an upload that is not JSON is refused before any request", async t => {
     asAdministrator();
     const admin = await mount();
+    t.after(() => admin.remove());
     admin.uploadDocument();
     const dialog = admin.shadowRoot.querySelector(".ir-dialog");
     dialog.querySelector('input[type="file"]').files = [new window.File(["{"], "broken.report.json", { type: "application/json" })];
@@ -288,7 +289,6 @@ test("an upload that is not JSON is refused before any request", async () => {
     assert.equal(errorBox.textContent, "The selected file is not valid JSON.");
     assert.deepEqual(documentCalls, []);
     assert.equal(Boolean(admin.shadowRoot.querySelector(".ir-dialog")), true, "the window stays open for another file");
-    admin.remove();
 });
 
 test("a document download keeps the server's file name and falls back to the family's when there is none", async t => {
@@ -296,6 +296,7 @@ test("a document download keeps the server's file name and falls back to the fam
     t.mock.method(window.HTMLAnchorElement.prototype, "click", function () { files.push(this.download); });
     asAdministrator();
     const admin = await mount();
+    t.after(() => admin.remove());
 
     await admin.onAction({ command: "download", row: { ...listedRow, ID: 42 } });
     await admin.onAction({ command: "download", row: { ...listedRow, ID: 43 } });
@@ -305,7 +306,6 @@ test("a document download keeps the server's file name and falls back to the fam
         { path: "/admin-api/admin/saved/42/document", method: "GET" },
         { path: "/admin-api/admin/saved/43/document", method: "GET" },
     ]);
-    admin.remove();
 });
 
 test("the listing action opens the owner picker and closing it cancels the lookup", async t => {

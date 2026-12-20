@@ -119,8 +119,9 @@ test("the Help button survives an empty feature list and opens the packaged guid
     report.remove();
 });
 
-test("a contents link scrolls to its heading inside the window and does not navigate", async () => {
+test("a contents link scrolls to its heading inside the window and does not navigate", async t => {
     const report = await mount();
+    t.after(() => report.remove());
     report.shadowRoot.querySelector("[part~=toolbar] > button[aria-label]").click();
     const dialog = report.shadowRoot.querySelector(".ir-help-window");
     await settle(() => dialog.querySelector(".ir-help"));
@@ -142,9 +143,6 @@ test("a contents link scrolls to its heading inside the window and does not navi
     click('a[href="#removed"]');
     assert.equal(scrolled, 1);
     assert.deepEqual(handled, [true, false], "a link to a heading the guide lacks is left to the browser");
-
-    dialog.querySelector(".ir-dialog-x").click();
-    report.remove();
 });
 
 // The English-fallback and missing-page cases live in ir-help-fallback.test.js: the guide is

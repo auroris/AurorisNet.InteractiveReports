@@ -242,8 +242,9 @@ const headerEntry = (report, column, label) => {
 const postedDocument = () => JSON.parse(requests.findLast(request => request.path.endsWith("/query")).body);
 const queriesSent = () => requests.filter(request => request.path.endsWith("/query")).length;
 
-test("header menu picks sort and hide the column in the active table's document", async () => {
+test("header menu picks sort and hide the column in the active table's document", async t => {
     const report = await mount();
+    t.after(() => report.remove());
     let completed = 0;
     report.addEventListener("ir-query-complete", () => completed++);
     const sent = queriesSent();
@@ -266,11 +267,11 @@ test("header menu picks sort and hide the column in the active table's document"
     const last = headerEntry(report, "Notes", "Hide Column");
     assert.equal(last.disabled, true, "the last displayed column cannot be hidden");
     assert.equal(queriesSent(), sent + 3);
-    report.remove();
 });
 
-test("the header menu's Control Break adds the column to the active table's breaks", async () => {
+test("the header menu's Control Break adds the column to the active table's breaks", async t => {
     const report = await mount();
+    t.after(() => report.remove());
     let completed = 0;
     report.addEventListener("ir-query-complete", () => completed++);
 
@@ -282,11 +283,11 @@ test("the header menu's Control Break adds the column to the active table's brea
         ["Label: first", "Label: second"]);
     assert.equal(report.shadowRoot.querySelectorAll("thead th").length, 2,
         "the break column moves from the header row into the group headings");
-    report.remove();
 });
 
-test("a host hides the definition's edit and create links with null and brings them back with undefined", async () => {
+test("a host hides the definition's edit and create links with null and brings them back with undefined", async t => {
     const report = await mount();
+    t.after(() => report.remove());
     const pencil = () => report.shadowRoot.querySelector("tbody a.ir-cell-edit")?.getAttribute("href") ?? null;
     const create = () => report.shadowRoot.querySelector(".ir-createbtn")?.getAttribute("href") ?? null;
     const headers = () => report.shadowRoot.querySelectorAll("thead th").length;
@@ -308,5 +309,4 @@ test("a host hides the definition's edit and create links with null and brings t
     report.createLink = { url: "/host/rows/new" };
     assert.deepEqual([pencil(), create()], ["/host/rows/41", "/host/rows/new"], "an override replaces the definition's link");
     assert.equal(requests.length, sent, "link changes repaint the report without a request");
-    report.remove();
 });
