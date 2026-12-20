@@ -90,9 +90,14 @@ globalThis.fetch = async (url, options = {}) => {
             result: resultFor(hydratedResult(defaultDocument).document),
         });
     }
-    if (path.endsWith("/query")) return json(resultFor(JSON.parse(options.body)));
+    if (path.endsWith("/query")) {
+        await heldQueries;
+        return json(resultFor(JSON.parse(options.body)));
+    }
     return new Response(null, { status: 404 });
 };
+// A promise a test sets to keep query answers back until it resolves it.
+let heldQueries = null;
 
 await import("../../src/InteractiveReport.Client.Json/Ui/dist/ir.js");
 
@@ -283,6 +288,34 @@ test("the header menu's Control Break adds the column to the active table's brea
         ["Label: first", "Label: second"]);
     assert.equal(report.shadowRoot.querySelectorAll("thead th").length, 2,
         "the break column moves from the header row into the group headings");
+});
+
+test("a column whose Control Break is still on its way to the server offers Remove Control Break", async t => {
+    const report = await mount();
+    t.after(() => report.remove());
+    let completed = 0;
+    report.addEventListener("ir-query-complete", () => completed++);
+    let answer;
+    heldQueries = new Promise(resolve => { answer = resolve; });
+    t.after(() => { heldQueries = null; answer(); });
+    const sent = queriesSent();
+
+    headerEntry(report, "Label", "Control Break").click();
+    assert.equal(queriesSent(), sent + 1);
+    // A break column loses its header once the answer is drawn. Until then the header is still there, and
+    // its menu reads the working document, where the column already breaks.
+    const remove = headerEntry(report, "Label", "Remove Control Break");
+    assert.equal(remove.classList.contains("ir-checked"), true, "the entry is ticked");
+    remove.click();
+    assert.equal(queriesSent(), sent + 1, "the second pick waits for the answer in flight");
+
+    answer();
+    await settle(() => completed === 2);
+    assert.equal(queriesSent(), sent + 2, "one follow-up query carries the second pick");
+    assert.deepEqual(composableOf(postedDocument(), "break").breaks, [], "and it has no break left");
+    assert.equal(report.shadowRoot.querySelectorAll("tr.ir-break-header").length, 0);
+    assert.equal(report.shadowRoot.querySelectorAll("thead th").length, 3, "the Label header stays");
+    headerEntry(report, "Label", "Control Break");
 });
 
 test("a host hides the definition's edit and create links with null and brings them back with undefined", async t => {
