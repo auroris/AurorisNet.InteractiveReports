@@ -299,6 +299,36 @@ public sealed class FeatureWhitelistHttpTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Download_refuses_an_unknown_format_and_matches_a_known_one_without_case()
+    {
+        var ct = TestContext.Current.CancellationToken;
+
+        using var unknown = await _client.PostAsJsonAsync("/api/download/open/xlsx", new { }, ct);
+        Assert.Equal(HttpStatusCode.BadRequest, unknown.StatusCode);
+        var problem = await ReadJson(unknown);
+        Assert.Equal("IR-1101", problem.GetProperty("code").GetString());
+        Assert.Equal(
+            "format 'xlsx' is not supported; supported formats: csv, html",
+            problem.GetProperty("details").GetString());
+        Assert.Null(unknown.Content.Headers.ContentDisposition);
+
+        // The format is refused before the report is looked up, so the answer is the same for a
+        // report that does not exist or that the caller may not export.
+        foreach (var name in new[] { "no-such-report", "locked" })
+        {
+            using var refused = await _client.PostAsJsonAsync($"/api/download/{name}/xlsx", new { }, ct);
+            Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+            Assert.Equal("IR-1101", (await ReadJson(refused)).GetProperty("code").GetString());
+        }
+
+        using var upper = await _client.PostAsJsonAsync("/api/download/open/CSV", new { }, ct);
+        Assert.Equal(HttpStatusCode.OK, upper.StatusCode);
+        Assert.Equal("text/csv", upper.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("Orders-print.csv", upper.Content.Headers.ContentDisposition!.FileNameStar);
+        Assert.Contains("Id,Label\r\n", await upper.Content.ReadAsStringAsync(ct));
+    }
+
+    [Fact]
     public async Task Schema_carries_the_resolved_feature_set()
     {
         var open = await GetJson("/api/reports/open/schema");

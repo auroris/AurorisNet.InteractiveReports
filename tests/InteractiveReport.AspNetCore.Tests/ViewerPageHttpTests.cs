@@ -105,12 +105,60 @@ public sealed class ViewerPageHttpTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, unknown.StatusCode);
         Assert.Contains("report=\"unknown\"", await unknown.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
 
-        using var hostile = await _client.GetAsync("/api/reports/unknown/view?saved-report=%22%3E%3Cimg%3E", TestContext.Current.CancellationToken);
+        // "><script>alert(1)</script> as the saved-report value, then "><script>alert(1) as the report name.
+        using var hostile = await _client.GetAsync(
+            "/api/reports/unknown/view?saved-report=%22%3E%3Cscript%3Ealert(1)%3C/script%3E", TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.OK, hostile.StatusCode);
         var html = await hostile.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
-        Assert.DoesNotContain("<script>", html.Replace("<script type=\"module\"", ""));
-        Assert.DoesNotContain("\"><img>", html);
-        Assert.Contains("saved-report=", html);
+        Assert.DoesNotContain("<script>", html);
+        Assert.DoesNotContain("\"><script", html);
+        Assert.Contains("<interactive-report report=\"unknown\" saved-report=\"&quot;&gt;&lt;script&gt;", html);
+
+        using var hostileName = await _client.GetAsync(
+            "/api/reports/%22%3E%3Cscript%3Ealert(1)/view", TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, hostileName.StatusCode);
+        var named = await hostileName.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.DoesNotContain("<script>", named);
+        Assert.DoesNotContain("\"><script", named);
+        Assert.Contains("<title>&quot;&gt;&lt;script&gt;", named);
+        Assert.Contains("<interactive-report report=\"&quot;&gt;&lt;script&gt;", named);
+        // The script address is the mapped prefix, whatever the name holds.
+        Assert.Contains("<script type=\"module\" src=\"/api/reports/ui/ir.js\"></script>", named);
+    }
+
+    [Fact]
+    public async Task The_packaged_script_is_served_with_validators_and_only_embedded_names_exist()
+    {
+        var ct = TestContext.Current.CancellationToken;
+
+        using var script = await _client.GetAsync("/api/reports/ui/ir.js", ct);
+        Assert.Equal(HttpStatusCode.OK, script.StatusCode);
+        Assert.Equal("text/javascript", script.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("no-cache", script.Headers.CacheControl?.ToString());
+        var tag = script.Headers.ETag;
+        Assert.NotNull(tag);
+        Assert.False(tag.IsWeak);
+        Assert.NotEmpty(await script.Content.ReadAsByteArrayAsync(ct));
+
+        // A browser that already holds this build gets no body back.
+        using var revalidate = new HttpRequestMessage(HttpMethod.Get, "/api/reports/ui/ir.js");
+        revalidate.Headers.IfNoneMatch.Add(tag);
+        using var unchanged = await _client.SendAsync(revalidate, ct);
+        Assert.Equal(HttpStatusCode.NotModified, unchanged.StatusCode);
+        Assert.Equal(tag, unchanged.Headers.ETag);
+        Assert.Empty(await unchanged.Content.ReadAsByteArrayAsync(ct));
+
+        using var stale = new HttpRequestMessage(HttpMethod.Get, "/api/reports/ui/ir.js");
+        stale.Headers.IfNoneMatch.Add(new EntityTagHeaderValue("\"0000000000000000\""));
+        using var changed = await _client.SendAsync(stale, ct);
+        Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
+
+        // The name is a key into the embedded resources and never a path.
+        foreach (var missing in new[] { "nope.js", "..%2Fappsettings.json", "ir.js.bak" })
+        {
+            using var response = await _client.GetAsync("/api/reports/ui/" + missing, ct);
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        }
     }
 
     [Fact]

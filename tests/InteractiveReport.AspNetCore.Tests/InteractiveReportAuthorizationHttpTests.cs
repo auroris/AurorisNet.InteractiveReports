@@ -488,6 +488,100 @@ public sealed class InteractiveReportAuthorizationHttpTests
     }
 
     [Fact]
+    public async Task Save_refuses_a_malformed_body_a_bad_title_and_a_missing_state_with_their_own_codes()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await Start();
+        async Task<(HttpStatusCode Status, string? Code)> Save(object body)
+        {
+            using var response = await host.Client.SendAsync(
+                Request(HttpMethod.Post, "/api/reports/orders/saved", "alice", body), ct);
+            return (response.StatusCode, response.IsSuccessStatusCode
+                ? null
+                : (await ReadJson(response)).GetProperty("code").GetString());
+        }
+
+        using var malformed = Request(HttpMethod.Post, "/api/reports/orders/saved", "alice");
+        malformed.Content = new StringContent("{\"title\":", Encoding.UTF8, "application/json");
+        using var rejected = await host.Client.SendAsync(malformed, ct);
+        Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+        Assert.Equal("IR-1300", (await ReadJson(rejected)).GetProperty("code").GetString());
+
+        Assert.Equal((HttpStatusCode.BadRequest, "IR-1301"), await Save(new { state = new { } }));
+        Assert.Equal((HttpStatusCode.BadRequest, "IR-1301"), await Save(new { title = "   ", state = new { } }));
+        Assert.Equal((HttpStatusCode.BadRequest, "IR-1301"), await Save(new { title = new string('t', 201), state = new { } }));
+        Assert.Equal((HttpStatusCode.BadRequest, "IR-1302"), await Save(new { title = "No state" }));
+        // The title limit is 200 characters after trimming, and that title is saved.
+        Assert.Equal((HttpStatusCode.Created, (string?)null), await Save(new { title = " " + new string('t', 200) + " ", state = new { } }));
+    }
+
+    [Fact]
+    public async Task Update_and_import_refuse_malformed_and_incomplete_requests_with_their_own_codes()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await Start(administrators: ["admin"]);
+        async Task<string?> Code(HttpMethod method, string path, object? body, string? raw = null)
+        {
+            using var request = Request(method, path, "admin", body);
+            if (raw is not null) request.Content = new StringContent(raw, Encoding.UTF8, "application/json");
+            using var response = await host.Client.SendAsync(request, ct);
+            if (response.IsSuccessStatusCode) return null;
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            return (await ReadJson(response)).GetProperty("code").GetString();
+        }
+
+        using var save = await host.Client.SendAsync(
+            Request(HttpMethod.Post, "/api/reports/orders/saved", "admin", new { title = "Mine", state = new { } }), ct);
+        Assert.Equal(HttpStatusCode.Created, save.StatusCode);
+        var update = $"/api/reports/{(await ReadJson(save)).GetProperty("id").GetInt64()}";
+
+        Assert.Equal("IR-1303", await Code(HttpMethod.Put, update, null, "{\"title\":"));
+        Assert.Equal("IR-1303", await Code(HttpMethod.Put, update, null, "null"));
+        Assert.Equal("IR-1301", await Code(HttpMethod.Put, update, new { title = "  " }));
+        Assert.Equal("IR-1301", await Code(HttpMethod.Put, update, new { title = new string('t', 201) }));
+        Assert.Null(await Code(HttpMethod.Put, update, new { title = new string('t', 200) }));
+
+        const string import = "/api/reports/admin/orders/documents";
+        Assert.Equal("IR-1305", await Code(HttpMethod.Post, import, null, "{\"title\":"));
+        Assert.Equal("IR-1306", await Code(HttpMethod.Post, import, new { state = new { } }));
+        Assert.Equal("IR-1306", await Code(HttpMethod.Post, import, new { title = new string('t', 201), state = new { } }));
+        Assert.Equal("IR-1307", await Code(HttpMethod.Post, import, new { title = "No state" }));
+        Assert.Null(await Code(HttpMethod.Post, import, new { title = "Imported", state = new { } }));
+    }
+
+    [Fact]
+    public async Task An_owner_longer_than_the_stored_column_is_a_validation_failure_not_a_storage_error()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var owner = new string('o', 401);
+        await using var host = await Start((reports, _) =>
+            reports.UseAuthorization((request, _) =>
+            {
+                if (request.Action == InteractiveReportAction.CreateSavedReport)
+                    request.Resource.Candidate!.Owner = owner;
+                return ValueTask.FromResult(true);
+            }),
+            administrators: ["admin"]);
+        async Task<HttpResponseMessage> Save(string title)
+            => await host.Client.SendAsync(
+                Request(HttpMethod.Post, "/api/reports/orders/saved", "admin", new { title, state = new { } }), ct);
+
+        using var tooLong = await Save("Reassigned too far");
+        Assert.Equal(HttpStatusCode.BadRequest, tooLong.StatusCode);
+        Assert.Equal("IR-1304", (await ReadJson(tooLong)).GetProperty("code").GetString());
+
+        owner = "   ";
+        using var blank = await Save("Reassigned to nobody");
+        Assert.Equal(HttpStatusCode.BadRequest, blank.StatusCode);
+        Assert.Equal("IR-1304", (await ReadJson(blank)).GetProperty("code").GetString());
+
+        // 400 characters is what the OWNER column holds on every dialect.
+        owner = new string('o', 400);
+        using var fits = await Save("Reassigned");
+        Assert.Equal(HttpStatusCode.Created, fits.StatusCode);
+    }
+
+    [Fact]
     public async Task Authorization_mutation_is_validated_before_any_definition_is_stored()
     {
         long? proposedId = null;
