@@ -50,7 +50,9 @@ export function withQuery(url, values) {
         if (value == null) parameters.delete(name);
         else parameters.set(name, String(value));
     }
-    return path + (parameters.size ? `?${parameters}` : "") + fragment;
+    // The serialized text, not URLSearchParams.size: browsers from before 2023 have no size and would drop the query.
+    const query = parameters.toString();
+    return path + (query ? `?${query}` : "") + fragment;
 }
 
 /**
