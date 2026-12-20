@@ -441,7 +441,9 @@ class ReportController {
                     if (modeOf(initial) === "calendar") initial.range = calendarRange(this, initial);
                     return { summary: null, result: await api(this.definitionUrl("query"), { method: "POST", body: initial }) };
                 }
-                if (!requestedSaved) return api(withQuery(this.definitionUrl("default"), size == null ? {} : { pageSize: size }));
+                // The page-size seed belongs to the default. A saved report keeps its own paging.
+                const loadDefault = () => api(withQuery(this.definitionUrl("default"), size == null ? {} : { pageSize: size }));
+                if (!requestedSaved) return loadDefault();
                 try {
                     return await api(this.definitionUrl(requestedSaved));
                 } catch (err) {
@@ -449,7 +451,7 @@ class ReportController {
                     // the default with a warning, as the in-widget saved-report path does,
                     // instead of leaving an empty shell with nothing to recover from.
                     if (err.status !== 404) throw err;
-                    const fallback = await api(this.definitionUrl("default"));
+                    const fallback = await loadDefault();
                     return { ...fallback, requestedUnavailable: true };
                 }
             };

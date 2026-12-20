@@ -483,6 +483,26 @@ test("a saved-report attribute naming a missing document falls back to the defau
     savedReports = [];
 });
 
+test("the default that stands in for a missing saved report is asked for with the first load's page size", async t => {
+    requests.length = 0;
+    const report = document.createElement("interactive-report");
+    report.setAttribute("report", "orders");
+    report.setAttribute("saved-report", MISSING_SAVED_ID);
+    report.setAttribute("initial-page-size", "8");
+    report.setAttribute("api-base", "/custom-report-api");
+    document.body.append(report);
+    t.after(() => report.remove());
+
+    await settle(() => report.shadowRoot.querySelector("tbody tr"));
+
+    const loads = requests.map(request => request.url).filter(url => /\/orders\/(\d+|default)(\?|$)/.test(url));
+    assert.deepEqual(loads, [
+        `/custom-report-api/orders/${MISSING_SAVED_ID}`,
+        "/custom-report-api/orders/default?pageSize=8",
+    ], "a saved report keeps its own paging; the default takes the seed");
+    assert.match(report.shadowRoot.textContent, /no longer available/);
+});
+
 test("the flagged default report represents the schema Default", async () => {
     requests.length = 0;
     savedReports = [{
