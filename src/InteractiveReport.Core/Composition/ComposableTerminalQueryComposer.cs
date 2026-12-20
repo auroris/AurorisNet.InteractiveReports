@@ -152,8 +152,8 @@ internal static class ComposableTerminalQueryComposer
                 _ => $"CAST({identifier} AS TEXT)",
             };
             query.WhereRaw(
-                $"LOWER({searchable}) LIKE ?{SqlLikePattern.EscapeClause}",
-                SqlLikePattern.Contains(search, dialect).ToLowerInvariant());
+                $"LOWER({searchable}) LIKE LOWER(?){SqlLikePattern.EscapeClause}",
+                SqlLikePattern.Contains(search, dialect));
         }
 
         query.OrderBy(physicalName).Limit(maxItems + 1);

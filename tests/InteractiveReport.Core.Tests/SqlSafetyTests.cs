@@ -35,12 +35,17 @@ public class SqlSafetyTests
     }
 
     [Fact]
-    public void Hostile_search_value_becomes_a_lowered_like_binding()
+    public void Hostile_search_value_becomes_an_escaped_like_binding_that_the_database_lowers()
     {
         var (sql, bindings) = Compile(Doc(search: "%' OR '1'='1"));
 
-        Assert.DoesNotContain("OR '1'='1", sql);
-        Assert.Contains(bindings, b => b is string s && s.Contains("%' or '1'='1"));
+        Assert.DoesNotContain("1'='1", sql, StringComparison.OrdinalIgnoreCase);
+        // The text reaches the database whole and in its own case, its wildcard escaped; the
+        // statement holds only LOWER around a placeholder.
+        Assert.Contains("LIKE LOWER(", sql);
+        var patterns = bindings.OfType<string>().Where(value => value.Contains("1'='1")).ToList();
+        Assert.NotEmpty(patterns);
+        Assert.All(patterns, pattern => Assert.Equal("%\\%' OR '1'='1%", pattern));
     }
 
     [Fact]

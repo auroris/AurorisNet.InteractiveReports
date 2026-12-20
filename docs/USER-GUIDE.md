@@ -91,6 +91,8 @@ The toolbar wraps onto more than one line when the window is narrow.
 
 Leave the scope on *All Text Columns*, type a word, and press Enter or **Go**. Every
 text column is searched for rows that **contain** the text anywhere, ignoring case.
+A report that reads a SQLite database ignores case for the letters A to Z only, so an
+accented letter matches in its exact case.
 A *Search* chip appears under the toolbar. To clear the search, remove the chip, or
 empty the box and press **Go**.
 

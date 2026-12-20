@@ -123,13 +123,15 @@ internal static class ComposableSqlPlanner
         if (textColumns.Count == 0) return source;
 
         // The toolbar text is a literal substring, never a pattern: one escaped binding per column.
-        var pattern = SqlLikePattern.Contains(search.Trim(), dialect).ToLowerInvariant();
+        // The database folds case on both sides, as text predicates do, so the column and the
+        // pattern always follow the same rule (SQLite's LOWER only folds ASCII letters).
+        var pattern = SqlLikePattern.Contains(search.Trim(), dialect);
         var query = Addressable(source);
         query.Where(nested =>
         {
             foreach (var column in textColumns)
                 nested.OrWhereRaw(
-                    $"LOWER({SqlKataSyntax.Identifier(dialect, source.PhysicalColumns[column.Name])}) LIKE ?{SqlLikePattern.EscapeClause}",
+                    $"LOWER({SqlKataSyntax.Identifier(dialect, source.PhysicalColumns[column.Name])}) LIKE LOWER(?){SqlLikePattern.EscapeClause}",
                     pattern);
             return nested;
         });

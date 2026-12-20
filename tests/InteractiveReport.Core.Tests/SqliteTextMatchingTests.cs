@@ -126,6 +126,24 @@ public sealed class SqliteTextMatchingTests : IReportConnectionFactory, IDisposa
     }
 
     [Fact]
+    public async Task Searches_find_text_by_its_own_accented_capital()
+    {
+        // SQLite leaves "É" alone on both sides, so the stored capital matches itself. Lowering
+        // the search text in .NET turned it into "é", which the unfolded column never equalled.
+        Assert.Equal([8L], await Ids(Definition(), search: "École"));
+        Assert.Equal([8L], await Ids(Definition(), search: "É"));
+
+        var values = await _executor.Lov(Definition(), new ReportLovRequest
+        {
+            Document = new ReportState(),
+            Table = "definition",
+            Column = "V",
+            Search = "École",
+        }, NoParams, TestContext.Current.CancellationToken);
+        Assert.Equal(["École"], values.Items);
+    }
+
+    [Fact]
     public async Task Text_predicates_find_text_by_its_own_accented_capital()
     {
         Assert.Equal([8L], await Ids(Definition(), "CONTAINS(V, 'École')"));

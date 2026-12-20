@@ -226,8 +226,9 @@ public sealed class SqlKataRelationLowererTests
         Assert.IsType<BoundMetadataRelation>(metadata);
         Assert.Equal(sql.Sql, repeatedSql.Sql);
         Assert.Equal(sql.Bindings, repeatedSql.Bindings);
-        // The search binding is lower-cased and LIKE-escaped in managed code on every dialect.
-        Assert.Equal([2m, 10m, "%acme%", "%acme%"], sql.Bindings);
+        // The search binding is LIKE-escaped in managed code and keeps its case: the database
+        // lowers it, with the same LOWER that it applies to the column.
+        Assert.Equal([2m, 10m, "%Acme%", "%Acme%"], sql.Bindings);
         Assert.Equal(ExpectedPipelineSql, CanonicalizeSql(sql.Sql));
         Assert.Equal(4, lowered.StageCount);
         Assert.Equal(
@@ -486,8 +487,8 @@ public sealed class SqlKataRelationLowererTests
         Assert.Equal(
             PhysicalInContractOrder(secondLoweredBefore),
             PhysicalInContractOrder(secondLoweredAfter));
-        Assert.Equal(["%acme%", "%acme%"], firstBefore.Bindings);
-        Assert.Equal(["%open%", "%open%"], secondBefore.Bindings);
+        Assert.Equal(["%Acme%", "%Acme%"], firstBefore.Bindings);
+        Assert.Equal(["%Open%", "%Open%"], secondBefore.Bindings);
         Assert.Equal(1, firstLoweredBefore.StageCount);
         Assert.Equal(1, secondLoweredBefore.StageCount);
         Assert.Equal(
@@ -623,7 +624,7 @@ public sealed class SqlKataRelationLowererTests
         + "(SELECT CUSTOMER AS __irc0, STATUS AS __irc1, AMOUNT AS __irc2 FROM "
         + "(SELECT CUSTOMER, STATUS, AMOUNT FROM ORDERS) ir_base) ir_rel_0) ir_rel_1) "
         + "ir_rel_2 WHERE (__irc3 >= ?)) ir_rel_3 WHERE "
-        + "(LOWER(__irc0) LIKE ? ESCAPE '\\' OR LOWER(__irc1) LIKE ? ESCAPE '\\')";
+        + "(LOWER(__irc0) LIKE LOWER(?) ESCAPE '\\' OR LOWER(__irc1) LIKE LOWER(?) ESCAPE '\\')";
 
     private const string ExpectedPipelinePlan =
         """

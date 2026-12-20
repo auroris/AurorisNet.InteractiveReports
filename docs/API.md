@@ -521,7 +521,7 @@ Content-Type: application/json
 }
 ```
 
-The server compiles the complete posted document, so its filters and computed columns apply, and reads the one column of its active table. `table` must name that active table. `search` is an optional partial match that ignores case, applied before the limit of 50. The route authorizes the `Query` action.
+The server compiles the complete posted document, so its filters and computed columns apply, and reads the one column of its active table. `table` must name that active table. `search` is an optional partial match that ignores case, applied before the limit of 50. On SQLite, case folding is ASCII-only, so accented letters match by exact case. The route authorizes the `Query` action.
 
 ## Errors
 
