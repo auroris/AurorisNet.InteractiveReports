@@ -262,6 +262,12 @@ public static class EndpointExtensions
             {
                 throw;
             }
+            catch (BadHttpRequestException ex) when (ex.StatusCode == StatusCodes.Status413PayloadTooLarge)
+            {
+                // Save, update and import read the same bounded document as query, list of values
+                // and download, so an oversized body carries the same coded answer.
+                return InteractiveReportHttpResult.Error(InteractiveReportErrorCodes.ReportDocumentTooLarge, ex.StatusCode);
+            }
             catch (BadHttpRequestException ex)
             {
                 return Results.StatusCode(ex.StatusCode);

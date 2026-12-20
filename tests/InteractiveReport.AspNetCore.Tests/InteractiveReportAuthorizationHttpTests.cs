@@ -70,6 +70,44 @@ public sealed class InteractiveReportAuthorizationHttpTests
         }
     }
 
+    [Theory]
+    [InlineData("POST", "/api/reports/orders/saved", "IR-1300")]
+    [InlineData("PUT", "/api/reports/{id}", "IR-1303")]
+    [InlineData("POST", "/api/reports/admin/orders/documents", "IR-1305")]
+    public async Task Save_update_and_import_answer_an_oversized_body_with_the_document_size_code(
+        string method, string path, string malformedCode)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await Start(administrators: ["admin"]);
+        using var save = await host.Client.SendAsync(
+            Request(HttpMethod.Post, "/api/reports/orders/saved", "admin", new { title = "Target", state = new { } }), ct);
+        Assert.Equal(HttpStatusCode.Created, save.StatusCode);
+        path = path.Replace("{id}", (await ReadJson(save)).GetProperty("id").GetInt64().ToString());
+        async Task<(HttpStatusCode Status, string? Code, string? Title)> Send(int bytes, bool declareLength)
+        {
+            using var request = Request(new HttpMethod(method), path, "admin");
+            var body = new byte[bytes];
+            Array.Fill(body, (byte)' ');
+            // A stream of unknown length is sent chunked, so the limit is met while reading.
+            request.Content = declareLength ? new ByteArrayContent(body) : new StreamContent(new UnknownLengthStream(body));
+            request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+            using var response = await host.Client.SendAsync(request, ct);
+            var error = await ReadJson(response);
+            return (response.StatusCode, error.GetProperty("code").GetString(), error.GetProperty("title").GetString());
+        }
+
+        const int limit = 1024 * 1024;
+        Assert.Equal(
+            (HttpStatusCode.RequestEntityTooLarge, "IR-1104", "Report document too large"),
+            await Send(limit + 1, declareLength: true));
+        Assert.Equal(
+            (HttpStatusCode.RequestEntityTooLarge, "IR-1104", "Report document too large"),
+            await Send(limit + 1, declareLength: false));
+        // Exactly 1 MiB is read; being blank, it is the route's malformed request.
+        var atLimit = await Send(limit, declareLength: true);
+        Assert.Equal((HttpStatusCode.BadRequest, malformedCode), (atLimit.Status, atLimit.Code));
+    }
+
     [Fact]
     public async Task The_identity_diagnostic_is_not_found_unless_the_host_turns_it_on()
     {
@@ -1338,5 +1376,27 @@ public sealed class InteractiveReportAuthorizationHttpTests
             SqliteConnection.ClearAllPools();
             if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, recursive: true);
         }
+    }
+
+    /// <summary>A request body whose length the client cannot know, so it is sent chunked.</summary>
+    private sealed class UnknownLengthStream(byte[] content) : Stream
+    {
+        private readonly MemoryStream _inner = new(content, writable: false);
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => _inner.Read(buffer, offset, count);
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 }
