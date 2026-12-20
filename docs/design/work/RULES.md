@@ -27,7 +27,7 @@ When in doubt, write the smaller, more literal version.
 
 - **Match the surrounding file.** Read two or three neighbouring functions first and copy their style: naming, error messages, JSDoc blocks on every function, and the `Invariant:` and `Protocol contract:` comment forms.
 - **Localization.** Every user-visible string goes through `w.t(...)` with a key added to both `src/client/locales/en.js` and `src/client/locales/fr-CA.js`, in the existing block for that namespace. Month and weekday names come from `Intl.DateTimeFormat`, never from the locale files.
-- **Server parity.** Every change to the C# engine has the same change in `src/browser-server`, with the same error messages, and a test in `tests/browser-server`.
+- **Server parity.** The static demo runs the C# engine itself, built from `samples/BrowserDemo`, so an engine change is written once. A change to a route or an error response has the same change in the demo's transport in `src/demo`, with the same error messages, and a test in `tests/demo`.
 - **Four databases.** SQL changes work on SQL Server, PostgreSQL, Oracle (11g and later) and SQLite. Copy the pattern of the nearest existing dialect switch in `ExprFunctionEmitter.cs` or `ComposableSqlPlanner.cs`.
 - **Documents are data.** Every new document field is a closed vocabulary or a column name resolved against the schema. User values become SQL parameters. Never interpolate a document value into SQL text.
 - **Accessibility.** Keep every existing accessible name and role. New controls have labels, and keyboard behavior matches the existing dialogs and menus.
