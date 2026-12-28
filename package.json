@@ -30,10 +30,10 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",
-    "chart.js": "^4.6.3",
+    "chart.js": "^4.6.4",
     "esbuild": "^0.28.2",
     "happy-dom": "^21.0.4",
-    "marked": "^18.4.2",
+    "marked": "^18.4.4",
     "preact-host": "npm:preact@10.28.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -42,7 +42,7 @@
   },
   "dependencies": {
     "big.js": "7.0.1",
-    "intl-messageformat": "12.2.1",
+    "intl-messageformat": "12.2.2",
     "preact": "^10.29.8"
   }
 }
