@@ -10,7 +10,7 @@ import { mount } from "../../core/preact-mount.js";
 import { pickerColumns, ColorPick, ColumnSelect, Field } from "../components/fields.js";
 import { openDialog } from "../../core/dialog.js";
 import { featureEnabled, typeOf } from "../schema.js";
-import { structuralTableColumns, tableContext, visibleTableColumnNames } from "../table.js";
+import { defaultColumnHeading, tableContext, visibleTableColumnNames } from "../table.js";
 import { lookupValue, sameColumn, setMapEntry } from "../state.js";
 import { MAX_MASK_LENGTH, maskIsValid, masksFor } from "../render/format.js";
 import { formatForColumn, renderColumnValue } from "../render/column-renderers.js";
@@ -292,11 +292,9 @@ export function renameDialog(w, col) {
     const computedRule = (ctx.node(w.doc, "compute")?.computed ?? [])
         .find(c => sameColumn(c.id, col));
     const column = ctx.columns.find(c => sameColumn(c.name, col));
-    const structuralColumn = structuralTableColumns(w)
-        .find(c => sameColumn(c.name, col));
     const schemaDefault = computedRule
         ? computedRule.id
-        : structuralColumn?.label
+        : defaultColumnHeading(w, col)
             ?? w.schema?.columns?.find(c => sameColumn(c.name, col))?.label
             ?? column?.label
             ?? col;

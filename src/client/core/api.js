@@ -2,7 +2,7 @@
 // export. Shared by the report widget (ir.js) and the admin widget (ir-admin.js).
 
 import { parseReportJson, stringifyReportJson } from "../../shared/report-json.js";
-import { errorReference, localizedError, translate } from "./localization.js";
+import { errorReference, localizedError, localizedExpressionError, translate } from "./localization.js";
 
 /**
  * Default API prefix for a widget with no api-base attribute: the prefix this script was served from.
@@ -60,9 +60,10 @@ export function withQuery(url, values) {
  *
  * @param {object} error - The decoded server error document (`code`, `title`, `description`, `details`).
  * @param {string|Element|object|null} [locale=null] - The locale or DOM context used to localize a recognized error code.
+ * @param {{expressionPaths?: boolean}} [options={}] - Whether a refused expression is introduced by its place in the document.
  * @returns {Array<string>} Sanitized title, description, and details in display order.
  */
-function serverErrorLines(error, locale = null) {
+function serverErrorLines(error, locale = null, { expressionPaths = true } = {}) {
     const lines = [];
     const localized = error.code ? localizedError(error.code, locale) : null;
     const title = localized?.title ?? error.title;
@@ -70,7 +71,16 @@ function serverErrorLines(error, locale = null) {
     const description = localized?.description ?? error.description;
     if (description)
         lines.push(...String(description).split(/\r?\n/).filter(Boolean));
-    if (error.details)
+    // The details repeat the validation messages as text. The map keeps each message apart from its path.
+    if (error.validation && typeof error.validation === "object") {
+        for (const [path, messages] of Object.entries(error.validation)) {
+            const expression = /\.expr$/i.test(path);
+            for (const message of [messages].flat()) {
+                const text = expression ? localizedExpressionError(String(message), locale) : String(message);
+                lines.push(!path || expression && !expressionPaths ? text : `${path}: ${text}`);
+            }
+        }
+    } else if (error.details)
         lines.push(...String(error.details).split(/\r?\n/).filter(Boolean));
     return lines;
 }
@@ -104,13 +114,15 @@ export class ApiError extends Error {
  *
  * @param {Error|string|object} err - The error value to normalize for display.
  * @param {string} [locale=null] - The locale used for translation and value formatting.
+ * @param {{expressionPaths?: boolean}} [options={}] - Whether a refused expression is introduced by its place in the
+ *   document. An editor that shows the expression leaves the place out.
  * @returns {Array<string>} The displayable error messages.
  */
-export function errorLines(err, locale = null) {
+export function errorLines(err, locale = null, options = {}) {
     if (typeof err === "string") return [err];
     const error = err?.error;
     if (!error || typeof error !== "object") return [err?.message || translate(locale, "error.generic")];
-    const lines = serverErrorLines(error, locale);
+    const lines = serverErrorLines(error, locale, options);
     if (!lines.length) lines.push(err.message || translate(locale, "error.http", { status: err.status }));
     return lines;
 }

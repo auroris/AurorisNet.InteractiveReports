@@ -119,7 +119,7 @@ test("a search, a page change and an empty result are announced, and the first l
 
     await search(report, "ottawa");
     const first = region.textContent;
-    assert.match(first, /^1 – 1 of 1 /);
+    assert.equal(first, "1 – 1 of 1 row");
     await search(report, "regina");
     assert.notEqual(region.textContent, first, "the same text again must still change the region, or nothing is said");
     assert.equal(region.textContent.trim(), first.trim());

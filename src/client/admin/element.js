@@ -464,6 +464,7 @@ export class InteractiveReportAdminElement extends WidgetElement {
             title: this.t("admin.uploadTitle"),
             width: "30rem",
             applyLabel: this.t("admin.upload"),
+            expressionPaths: true,
             build: body => mount(this, body, h(Fragment, null,
                 h(Field, { label: this.t("admin.reportName") },
                     h("select", { class: "ir-select", required: true, ref: reportInput },

@@ -210,7 +210,7 @@ export function closeDialogsOwnedBy(host) {
  * stays open on failure. Omit onApply for a plain informational window. modal is reserved for short
  * confirmations.
  *
- * @param {{owner?: HTMLElement, title: string, width?: string, cls?: string, build: Function, applyLabel?: string, onApply?: Function, destructive?: boolean, modal?: boolean}} options - Ownership, content builder, apply behavior, sizing, and modality.
+ * @param {{owner?: HTMLElement, title: string, width?: string, cls?: string, build: Function, applyLabel?: string, onApply?: Function, destructive?: boolean, modal?: boolean, expressionPaths?: boolean}} options - Ownership, content builder, apply behavior, sizing, modality, and, for a window that takes a whole document, errors that name the place of a refused expression.
  * @returns {object} The mounted dialog controller, including `root`, `body`, `titleBar`, `close()`, and `setError()`.
  *
  * Side effects: closes popup menus, mounts a dialog, registers abortable global and local listeners, manages focus, and invokes the content builder.
@@ -225,6 +225,7 @@ export function openDialog({
     onApply,
     destructive = false,
     modal = false,
+    expressionPaths = false,
 }) {
     closePopups();
     const root = owner?.shadowRoot ?? document;
@@ -274,7 +275,7 @@ export function openDialog({
         setError(err) {
             errorBox.replaceChildren();
             if (err == null) { errorBox.hidden = true; return; }
-            const messages = errorLines(err, owner);
+            const messages = errorLines(err, owner, { expressionPaths });
             if (err?.traceId) messages.push(errorReference(err.traceId, owner));
             errorBox.append(...messages.map(message => el("div", {}, message)));
             errorBox.hidden = false;
