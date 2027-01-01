@@ -415,7 +415,10 @@ internal static class ExprBinder
         var anchor = values.FirstOrDefault(value => !IsProviderUnknown(value));
         if (anchor is null)
         {
-            contextualValues = values.ToArray();
+            // Nothing here says what the columns hold, so the stored values are compared as they are.
+            contextualValues = values
+                .Select(value => (ExprNode)(((ColumnRef)value) with { AssumedKind = ColumnKind.Other }))
+                .ToArray();
             expectedKind = values[0].Kind;
             mismatch = null;
             return true;

@@ -652,6 +652,22 @@ public sealed class ConfigurationReportDefinitionStoreTests
         Assert.Contains("helpText must not be blank", error.Message);
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("bool")]
+    [InlineData("integer")]
+    public async Task An_unknown_column_type_fails_fast(string type)
+    {
+        var def = OrdersDefinition();
+        def.Columns = new() { ["ORDER_ID"] = new ReportColumnOverride { Type = type } };
+        using var store = StoreFor(def);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(
+            async () => await store.Find("orders", TestContext.Current.CancellationToken));
+
+        Assert.Contains("columns['ORDER_ID'].type must be 'text', 'number' or 'date'", error.Message);
+    }
+
     [Fact]
     public async Task A_label_in_both_maps_fails_fast()
     {
@@ -745,7 +761,7 @@ public sealed class ConfigurationReportDefinitionStoreTests
                 Filterable = false,
                 HelpText = "Free-form notes.",
             },
-            ["ORDER_ID"] = new ReportColumnOverride { Label = "Order #" },
+            ["ORDER_ID"] = new ReportColumnOverride { Label = "Order #", Type = "text" },
         };
         using var store = StoreFor(def);
 
@@ -772,6 +788,7 @@ public sealed class ConfigurationReportDefinitionStoreTests
         Assert.False(notes.Filterable);
         Assert.Equal("Free-form notes.", notes.HelpText);
         Assert.Equal("Order #", snapshot.Columns["ORDER_ID"].Label);
+        Assert.Equal("text", snapshot.Columns["ORDER_ID"].Type);
         Assert.Equal("Order #", snapshot.GetEffectiveColumnLabels()!["ORDER_ID"]);
     }
 

@@ -343,6 +343,13 @@ public sealed class ReportColumnOverride
 
     /// <summary>Gets or sets optional help text shown at the bottom of the column's header menu.</summary>
     public string? HelpText { get; set; }
+    /// <summary>
+    /// Gets or sets what the column holds on SQLite: <c>text</c>, <c>number</c> or <c>date</c>. SQLite gives a
+    /// calculated column no type and stores dates as text, so only the developer knows. Other databases report
+    /// the type of every column, and the setting is ignored there. Null keeps the discovered type, and an
+    /// expression without one is treated as text.
+    /// </summary>
+    public string? Type { get; set; }
 }
 
 /// <summary>Defines how one server-owned base-query context parameter is resolved.</summary>

@@ -130,9 +130,11 @@ internal static class ComposableSqlPlanner
         query.Where(nested =>
         {
             foreach (var column in textColumns)
-                nested.OrWhereRaw(
-                    $"LOWER({SqlKataSyntax.Identifier(dialect, source.PhysicalColumns[column.Name])}) LIKE LOWER(?){SqlLikePattern.EscapeClause}",
-                    pattern);
+            {
+                var operand = SqlKataSyntax.TextOperand(
+                    dialect, column, SqlKataSyntax.Identifier(dialect, source.PhysicalColumns[column.Name]));
+                nested.OrWhereRaw($"LOWER({operand}) LIKE LOWER(?){SqlLikePattern.EscapeClause}", pattern);
+            }
             return nested;
         });
         return source with { Query = query, NestingDepth = source.NestingDepth + 1 };
@@ -594,6 +596,7 @@ internal static class ComposableSqlPlanner
                 AggregateFn.Count or AggregateFn.CountDistinct => typeof(long),
                 _ => typeof(decimal),
             },
+            HasKnownType = metric.Fn is not (AggregateFn.Min or AggregateFn.Max) || metric.Column.HasKnownType,
         };
 
     /// <summary>

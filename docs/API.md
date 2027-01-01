@@ -100,6 +100,30 @@ The SQL dialect always follows the connection. At startup the server creates eac
 - Context parameter names of the form `p0`, `p1`, and so on are reserved for the engine.
 - The marker `{{RowRestriction}}` asks the application's row-restriction callback for a predicate. Any other `{{...}}` expression in executable SQL is an error.
 
+### Column types
+
+Each column of the base query has one type: `text`, `number`, `date`, `bool` or `other`. The type decides which filters, expression functions, aggregates and format masks the report offers, and the toolbar search covers every `text` column.
+
+SQL Server, PostgreSQL and Oracle report the type of every column. SQLite does not: it gives a calculated column such as `COALESCE(NICKNAME, NAME)` or `PRICE * QTY` no type, and it has no date type, so a date in a `TEXT` column is text. Two rules apply there:
+
+- A calculated column is `text`. Search, the value picker and the text functions read it with `CAST(… AS TEXT)`. A comparison with a number or a date still uses the stored value, so `TOTAL > 5` works.
+- `columns.<NAME>.type` declares what a column holds, as `text`, `number` or `date`:
+
+```json
+{
+  "sql": "SELECT ID, PRICE * QTY AS TOTAL, PHONE, POSTED_AT FROM ITEMS",
+  "columns": {
+    "TOTAL": { "type": "number" },
+    "PHONE": { "type": "text" },
+    "POSTED_AT": { "type": "date" }
+  }
+}
+```
+
+Declare `number` for a calculated amount, to get sums, averages and number formats. Declare `date` for a column that holds ISO text such as `2026-12-31` or `2026-12-31T22:09:25Z`, to get date filters, date formats and the calendar. Declare `text` for an integer that is an identifier, so that search finds part of it. A declaration describes the stored values and does not convert them: a `number` column that holds the text `'12'` is compared as text, so cast it in the SQL.
+
+A declared type is ignored on the other databases. A column of a binary type is `other` unless its type is declared.
+
 ### Features
 
 `features` lists the feature tokens a report offers. Without the setting, a report offers all of them. Tokens are matched without regard to case, and an unknown or repeated token fails validation.
@@ -523,7 +547,7 @@ Content-Type: application/json
 }
 ```
 
-The server compiles the complete posted document, so its filters and computed columns apply, and reads the one column of its active table. `table` must name that active table. `search` is an optional partial match that ignores case, applied before the limit of 50. On SQLite, case folding is ASCII-only, so accented letters match by exact case. The route authorizes the `Query` action.
+The server compiles the complete posted document, so its filters and computed columns apply, and reads the one column of its active table. `table` must name that active table. `search` is an optional partial match that ignores case, applied before the limit of 50. On SQLite, case folding is ASCII-only, so accented letters match by exact case, and the values of a calculated column are returned as text. The route authorizes the `Query` action.
 
 ## Errors
 

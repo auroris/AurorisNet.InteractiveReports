@@ -659,6 +659,7 @@ internal sealed class ComposableTableCompiler
                 AggregateFn.Count or AggregateFn.CountDistinct => typeof(long),
                 _ => typeof(decimal),
             },
+            HasKnownType = function is not (AggregateFn.Min or AggregateFn.Max) || input.HasKnownType,
         };
 
     /// <summary>
@@ -830,6 +831,7 @@ internal sealed class ComposableTableCompiler
                             AggregateFn.Count or AggregateFn.CountDistinct => typeof(long),
                             _ => typeof(decimal),
                         },
+                        HasKnownType = metric.Fn is not (AggregateFn.Min or AggregateFn.Max) || metric.Column.HasKnownType,
                         IsNullable = true,
                     };
                     cells.Add(new PivotCellColumn(metric.Id, column));
