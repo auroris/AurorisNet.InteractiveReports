@@ -1595,7 +1595,8 @@ export function scopedSearchExpression(column, type, rawValue, context = null) {
         case "date":
             if (!/^\d{4}-\d{2}-\d{2}$/.test(value))
                 throw new Error(translate(context, "search.notDate", { value }));
-            return `${reference} = TO_DATE(${quote(value)})`;
+            // A column may carry a time of day, so the comparison is by day, as in "Filter by Value".
+            return `DATE_TRUNC('DAY', ${reference}) = TO_DATE(${quote(value)})`;
         case "bool": {
             const normalized = value.toLowerCase();
             const french = resolveLocale(context) === "fr-CA";

@@ -109,7 +109,7 @@ What you type depends on the column type:
 |---|---|---|
 | Text | Any text | Rows whose value contains the text, ignoring case |
 | Number | A number, for example `1234.5` or `1,234.5` | Rows equal to that number |
-| Date | A date as `YYYY-MM-DD`, for example `2026-03-31` | Rows equal to that date |
+| Date | A date as `YYYY-MM-DD`, for example `2026-03-31` | Rows on that day, at any time of day |
 | Yes/No | `true`, `false`, `1`, or `0` | Rows with that value |
 
 A value the column cannot understand shows an error, for example *"abc" is not a
