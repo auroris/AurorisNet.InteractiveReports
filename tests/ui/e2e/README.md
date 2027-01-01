@@ -12,6 +12,7 @@ Locators use accessible roles and labels through the elements' open shadow roots
 
 | File | Covers |
 |---|---|
+| `accessibility.spec.js` | Axe over the grid, its menus, every window and every view, in English with the light theme and in French with the dark one. |
 | `application.spec.js` | Report loading, a configured document, query, search, paging, changes of the element's attributes, a chart that follows the page's theme, CSV download, saved reports, the administration page, and what a non-administrator may do. |
 | `builder.spec.js` | The Visualize dialog: line, series, scatter and bubble charts, KPI tiles and a calendar built through the gallery, their previews and data tables, and the saved views reloaded. |
 | `calendar.spec.js` | Configuring a calendar, changing periods by keyboard, and opening an entry's edit link. |

@@ -308,7 +308,8 @@ export function renderChartView(w, container, chartModule, onPreviewPoints = nul
         ...(reason === "limit" ? [el("p", { class: "ir-dialog-note" }, translate(w, "chart.gapLimit", { limit: w.schema?.limits?.maxChartPoints ?? 1000 }))] : []),
         ...(!preview ? [el("details", { class: "ir-chart-data" },
             el("summary", {}, translate(w, "chart.viewData")),
-            el("div", { class: "ir-tablewrap" }, table))] : []));
+            // A long table scrolls inside this box. A named tab stop lets the arrow keys scroll it.
+            el("div", { class: "ir-tablewrap", tabIndex: 0, role: "region", "aria-label": translate(w, "chart.viewData") }, table))] : []));
 
     // Invariant: no 2d context (headless/print environments): the description and data table
     // still stand on their own; only the pixels are skipped.
