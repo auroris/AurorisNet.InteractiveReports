@@ -295,6 +295,8 @@ await calendar.getByRole("grid", { name: /February 15.*February 21/ }).waitFor()
 await calendar.locator('[data-day="2026-02-17"] [data-entry]').first().waitFor();
 await calendar.screenshot({ path: imagePath("calendar-week") });
 
+// The first week of the list is taller than the other views, and a clip has to lie inside the window.
+await page.setViewportSize({ width: 1080, height: 1200 });
 await calendar.getByRole("button", { name: "List", exact: true }).click();
 await calendar.getByRole("heading", { name: "Sunday, February 1, 2026" }).waitFor();
 await calendar.locator('[data-day="2026-02-01"] [data-entry]').first().waitFor();
