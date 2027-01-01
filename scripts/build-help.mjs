@@ -56,6 +56,8 @@ const css = `
 .ir-help p { margin: 8px 0; }
 .ir-help ul, .ir-help ol { margin: 8px 0; padding-left: 1.6em; }
 .ir-help li { margin: 3px 0; }
+/* The contents list: its links need 24 pixels from one to the next. */
+.ir-help ol li { margin: 5px 0; }
 .ir-help a { color: var(--ir-accent, #0572ce); }
 .ir-help img { display: block; max-width: 100%; height: auto; margin: 10px 0; border: 1px solid var(--ir-border, #d5dbe1); border-radius: 4px; }
 .ir-help table { border-collapse: collapse; width: 100%; margin: 8px 0; font-size: 12.5px; }
