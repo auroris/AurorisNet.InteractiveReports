@@ -26,7 +26,8 @@
 .hours { position:relative; height:36rem; overflow:hidden }
 .hour { height:calc(100% / 24); display:block; box-sizing:border-box; border-top:1px solid var(--ir-border-light); color:var(--ir-text-muted); font-size:.72em }
 .list section { border-bottom:1px solid var(--ir-border-light); padding:.4rem }
-.list .entry,.popup .entry { white-space:normal }
+/* Stacked entries are at least 24 pixels high, so a finger can pick one. */
+.list .entry,.popup .entry { white-space:normal; padding-block:4px }
 .legend { padding:0; list-style:none }
 .legend li { border-inline-start:.25rem solid; padding-inline:.4rem }
 .calendar footer { color:var(--ir-text-muted); padding-block:.4rem }

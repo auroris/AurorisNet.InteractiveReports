@@ -13,7 +13,7 @@
     white-space: inherit;
     cursor: pointer;
 }
-.headerButton:hover { background: var(--ir-th-hover); color: var(--ir-accent); }
+.headerButton:hover { background: var(--ir-th-hover); }
 .headerButton:focus-visible { outline: 2px solid var(--ir-accent); outline-offset: -2px; }
 .heading { display: inline-flex; align-items: center; gap: 4px; }
 :global(.ir-table) th:global(.ir-num) .headerButton { justify-content: flex-end; }
