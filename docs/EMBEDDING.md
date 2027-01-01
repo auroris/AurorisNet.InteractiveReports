@@ -185,7 +185,7 @@ report.disabled = false;
 
 ## Downloads and printing
 
-**Actions → Download** offers CSV, Excel and HTML. They need the file-download package on the server: see [File downloads](API.md#file-downloads). The element posts its working document to `{download-base}/{report}/{format}`.
+**Actions → Download** offers CSV and HTML. Both need the file-download package on the server: see [File downloads](API.md#file-downloads). The element posts its working document to `{download-base}/{report}/{format}`.
 
 `getExport` returns the same file to the page, which decides what to do with it:
 

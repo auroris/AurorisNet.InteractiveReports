@@ -74,6 +74,38 @@ A report definition is one entry under `InteractiveReport:Reports`. Its key is t
 
 The server validates every definition when the host starts and again when configuration reloads. A validation failure at startup stops the host. After a reload it produces a coded `500` response for requests to that report.
 
+### Settings and defaults
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `title` | Made from the report name | The report's display title. |
+| `dataSource`, `provider` or `connection` | One of them is required | See [Data sources](#data-sources). |
+| `sql` | Required | See [Base SQL](#base-sql). |
+| `authorization` | Signed-in users | `allowAnonymous` and `policy`. See [Authorization](AUTHORIZATION.md). |
+| `features` | All | See [Features](#features). |
+| `contextParams` | None | See [Context parameters](#context-parameters). |
+| `parameters` | None | See [Report parameters](#report-parameters). |
+| `timeZone` | The server's zone | IANA zone of parameter dates, and of the session on PostgreSQL and Oracle. |
+| `columns` | None | `label`, `hideLabel`, `helpText`, `sortable` and `filterable` are [column overrides](EMBEDDING.md#column-overrides). `type` is in [Column types](#column-types). |
+| `columnLabels` | None | Column name to display label, a shorter form of `columns.<NAME>.label`. |
+| `keyColumns` | None | See [Row order between pages](#row-order-between-pages). |
+| `defaultState` | All columns, no filter | The report state shown first. See [Saved reports](SAVED-REPORTS.md). |
+| `documentFiles` | None | Saved reports kept as JSON files. See [Saved reports](SAVED-REPORTS.md). |
+| `editLink`, `createLink` | None | See [Edit links](EMBEDDING.md#edit-links-create-buttons-and-column-overrides). |
+| `maxRows` | 100,000 | Row cap of unpaged queries and downloads. `0` or less means no cap. |
+| `maxExportRows` | `maxRows` | Row cap of downloads alone. `0` or less means no cap. |
+| `defaultPageSize` | 50 | Rows on a page at first. |
+| `maxPageSize` | 1,000 | The largest page a reader can choose. |
+| `maxPivotColumns` | 60 | Distinct columns of a pivot. |
+| `maxChartPoints` | 1,000 | Points of a chart. |
+| `maxChartSeries` | 12 | Series of a chart. |
+| `maxCalendarEvents` | 2,000 | Events of a calendar. |
+| `visualizationPreview` | `auto` | `auto` or `manual`. |
+| `commandTimeoutSeconds` | 30 | Timeout of each database command. |
+| `consistency` | `none` | `none` or `snapshot`. |
+
+[Row and time limits](#row-and-time-limits) explains the limits and the last settings.
+
 ### Data sources
 
 A definition sets `dataSource` or `connection`, never both.
@@ -148,6 +180,18 @@ SQL Server, PostgreSQL and Oracle report the type of every column. SQLite does n
 Declare `number` for a calculated amount, to get sums, averages and number formats. Declare `date` for a column that holds ISO text such as `2026-12-31` or `2026-12-31T22:09:25Z`, to get date filters, date formats and the calendar. Declare `text` for an integer that is an identifier, so that search finds part of it. A declaration describes the stored values and does not convert them: a `number` column that holds the text `'12'` is compared as text, so cast it in the SQL.
 
 A declared type is ignored on the other databases. A column of a binary type is `other` unless its type is declared.
+
+### Currency amounts
+
+A currency is part of a column's format mask, in the report state under `formats`. The mask is an Excel number format, so the symbol or code goes where the mask puts it:
+
+| Mask | English | Canadian French |
+|---|---|---|
+| `$#,##0.00` | `$1,234.50` | `$1 234,50` |
+| `#,##0.00 $` | `1,234.50 $` | `1 234,50 $` |
+| `#,##0.00 "CAD"` | `1,234.50 CAD` | `1 234,50 CAD` |
+
+The separators follow the reader's language. The symbol and its place do not, and no amount is converted. For readers of both languages, `#,##0.00 "CAD"` reads well in each.
 
 ### Row order between pages
 
