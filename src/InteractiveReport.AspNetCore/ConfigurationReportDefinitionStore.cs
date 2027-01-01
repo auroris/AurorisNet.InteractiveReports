@@ -337,6 +337,20 @@ public sealed partial class ConfigurationReportDefinitionStore :
             }
         }
 
+        if (def.KeyColumns is not null)
+        {
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var name in def.KeyColumns)
+            {
+                if (string.IsNullOrWhiteSpace(name))
+                    throw new InvalidOperationException(
+                        $"Report '{def.Name}': keyColumns contains a blank column name.");
+                if (!names.Add(name))
+                    throw new InvalidOperationException(
+                        $"Report '{def.Name}': keyColumns contains duplicate column '{name}' (names are case-insensitive).");
+            }
+        }
+
         if (def.DocumentFiles is not null)
         {
             var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

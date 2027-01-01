@@ -65,6 +65,10 @@ internal static class InteractiveReportSchemaFactory
     internal static InteractiveReportSchema Create(ReportDefinition definition, Core.Schema.ReportSchema columns,
         ReportState defaults, DateTimeOffset now, bool mayRequestAdministration, ILogger? logger = null)
     {
+        foreach (var key in definition.KeyColumns?.Where(name => !columns.TryGetValue(name, out _)) ?? [])
+            logger?.LogWarning(
+                "Report {Report}: keyColumns names column '{Column}', which the query does not return; it does not order the rows.",
+                definition.Name, key);
         var parameters = ReportParameters.Describe(definition, now);
         return new InteractiveReportSchema(
             Name: definition.Name,

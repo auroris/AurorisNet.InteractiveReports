@@ -149,6 +149,21 @@ Declare `number` for a calculated amount, to get sums, averages and number forma
 
 A declared type is ignored on the other databases. A column of a binary type is `other` unless its type is declared.
 
+### Row order between pages
+
+A page is a separate query, and a database may return rows with equal sort values in a different order each time. SQL Server promises no order for them under `OFFSET … FETCH`. A row can then appear on two pages while another appears on none.
+
+Name the columns that together identify a row, and the report adds them after the reader's sort:
+
+```json
+{
+  "sql": "SELECT ORDER_ID, CUSTOMER, STATUS FROM ORDERS",
+  "keyColumns": ["ORDER_ID"]
+}
+```
+
+The setting applies to every database, to downloads and to a report without a sort. A key column need not be visible. A group or pivot view orders by its own dimensions, which identify its rows, and skips a key that it no longer has. A name that the query does not return is skipped with a warning in the log. Without `keyColumns` the order of equal rows is the database's choice.
+
 ### Features
 
 `features` lists the feature tokens a report offers. Without the setting, a report offers all of them. Tokens are matched without regard to case, and an unknown or repeated token fails validation.

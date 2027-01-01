@@ -101,6 +101,8 @@ internal static class ComposableTerminalQueryComposer
 
         foreach (var sort in effectiveSorts)
             ApplySort(page, sort, rowRelation.PhysicalColumns[sort.Column.Name], dialect, text);
+        foreach (var key in KeyColumns(definition, relation.Schema, effectiveSorts))
+            page.OrderBy(rowRelation.PhysicalColumns[key]);
 
         if (cap.HasValue)
         {
@@ -334,6 +336,19 @@ internal static class ComposableTerminalQueryComposer
                 : new ValidSort(column, SortDir.Asc))
             .Concat(declared.Where(sort => !breakNames.Contains(sort.Column.Name)));
     }
+
+    /// <summary>
+    /// Returns the definition's key columns that the relation still has and that no sort covers already.
+    /// SQL Server refuses a column that appears twice in one ORDER BY.
+    /// </summary>
+    private static IEnumerable<string> KeyColumns(
+        ReportDefinition definition,
+        ReportSchema schema,
+        IReadOnlyList<ValidSort> sorts)
+        => (definition.KeyColumns ?? [])
+            .Where(key => schema.TryGetValue(key, out _)
+                && !sorts.Any(sort => string.Equals(sort.Column.Name, key, StringComparison.OrdinalIgnoreCase)))
+            .Distinct(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// Derives stable default sorts from the terminal shape.

@@ -159,6 +159,34 @@ public class LiveDialectTests
 
     [Theory]
     [MemberData(nameof(Dialects))]
+    public async Task Key_columns_keep_equal_sort_values_in_one_order_across_pages(ReportDialect dialect)
+    {
+        var live = LiveDb.For(dialect);
+        var definition = live.Definition();
+        definition.KeyColumns = ["ORDER_ID"];
+        var ids = new List<long>();
+        for (var index = 1; index <= 5; index++)
+        {
+            var page = await live.Executor.Query(definition, Doc(
+                source: new StageLayer { Sorts = [new SortRule { Col = "STATUS" }] },
+                page: new PageRequest { Index = index, Size = 2 }), NoParams, TestContext.Current.CancellationToken);
+            ids.AddRange(page.Rows.Select(row => Convert.ToInt64(row["ORDER_ID"])));
+        }
+        var all = await live.Executor.Query(definition, Doc(
+            source: new StageLayer { Sorts = [new SortRule { Col = "STATUS" }] },
+            page: new PageRequest { Index = 1, Size = 0 }), NoParams, TestContext.Current.CancellationToken);
+
+        Assert.Equal(10, ids.Distinct().Count());
+        Assert.Equal(all.Rows.Select(row => Convert.ToInt64(row["ORDER_ID"])), ids);
+        foreach (var status in all.Rows.GroupBy(row => row["STATUS"]))
+        {
+            var group = status.Select(row => Convert.ToInt64(row["ORDER_ID"])).ToList();
+            Assert.Equal(group.Order(), group);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Dialects))]
     public async Task Search_is_case_insensitive(ReportDialect dialect)
     {
         var live = LiveDb.For(dialect);

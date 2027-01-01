@@ -44,6 +44,28 @@ public sealed class CanonicalSqlGoldenTests
         Assert.Equal([10m, "%Acme%", "%Acme%", 5L, 5], compiled.Main.Bindings);
     }
 
+    [Theory]
+    [InlineData(ReportDialect.Sqlite, "ORDER BY \"__irc1\" DESC NULLS FIRST, \"__irc2\", \"__irc0\" LIMIT @p3 OFFSET @p4")]
+    [InlineData(ReportDialect.Postgres, "ORDER BY \"__irc1\" DESC NULLS FIRST, \"__irc2\", \"__irc0\" LIMIT @p3 OFFSET @p4")]
+    [InlineData(ReportDialect.Oracle, "ORDER BY \"__irc1\" DESC NULLS FIRST, \"__irc2\", \"__irc0\" OFFSET :p3 ROWS FETCH NEXT :p4 ROWS ONLY")]
+    [InlineData(ReportDialect.Oracle11g, "ORDER BY \"__irc1\" DESC NULLS FIRST, \"__irc2\", \"__irc0\") \"results_wrapper\" WHERE ROWNUM <= :p3) WHERE \"row_num\" > :p4")]
+    [InlineData(ReportDialect.SqlServer, "ORDER BY CASE WHEN [__irc1] IS NULL THEN 0 ELSE 1 END, [__irc1] DESC, [__irc2], [__irc0] OFFSET @p3 ROWS FETCH NEXT @p4 ROWS ONLY")]
+    public async Task Key_columns_are_the_last_sort_of_a_page(ReportDialect dialect, string expected)
+    {
+        // NOTES is the reader's own sort and MISSING is not a column: neither is added.
+        var compiled = await Compile(dialect, sorted: true, ["AMOUNT", "notes", "MISSING", "CUSTOMER"]);
+
+        Assert.EndsWith(expected, compiled.Main.Sql);
+        Assert.DoesNotContain("ORDER BY", compiled.Count.Sql);
+    }
+
+    [Fact]
+    public async Task Key_columns_order_a_page_that_has_no_sort()
+    {
+        var compiled = await Compile(ReportDialect.SqlServer, sorted: false, ["AMOUNT"]);
+        Assert.EndsWith("ORDER BY [__irc2] OFFSET @p3 ROWS FETCH NEXT @p4 ROWS ONLY", compiled.Main.Sql);
+    }
+
     private static GoldenSnapshot Expected(ReportDialect dialect)
         => dialect switch
         {
@@ -72,7 +94,8 @@ public sealed class CanonicalSqlGoldenTests
 
     private static async Task<(SqlResult Main, SqlResult Count)> Compile(
         ReportDialect dialect,
-        bool sorted)
+        bool sorted,
+        List<string>? keyColumns = null)
     {
         var definition = new ReportDefinition
         {
@@ -80,6 +103,7 @@ public sealed class CanonicalSqlGoldenTests
             Connection = "unused",
             Dialect = dialect,
             Sql = "SELECT CUSTOMER, NOTES, AMOUNT FROM ORDERS",
+            KeyColumns = keyColumns,
         };
         var schema = ReportSchema.Create(
             definition.Name,
