@@ -8,6 +8,7 @@ import { useState } from "preact/hooks";
 import { rules as classes } from "../../.generated/styles.js";
 import { mount } from "../../core/preact-mount.js";
 import { openDialog } from "../../core/dialog.js";
+import { columnMatchable } from "../schema.js";
 import { tableContext } from "../table.js";
 import {
     composableLocations,
@@ -43,11 +44,12 @@ const ownedHighlights = doc => composableLocations(doc)
 /** The expression palette and, for a predicate, its current-table value picker. */
 function RuleExpression({ w, editor, initial = "", columns, initialColumn, placeholder, result }) {
     const [value, setValue] = useState(initial);
-    const [column, setColumn] = useState(initialColumn ?? columns[0]?.name ?? "");
+    const pickable = columns.filter(columnMatchable);
+    const [column, setColumn] = useState(pickable.find(c => c.name === initialColumn)?.name ?? pickable[0]?.name ?? "");
     return h(Fragment, {},
-        result === "predicate" && h(Field, { label: w.t("lov.column") },
+        result === "predicate" && pickable.length > 0 && h(Field, { label: w.t("lov.column") },
             h("div", { class: classes.picker },
-                h(ColumnSelect, { columns: pickerColumns(w, columns), value: column, onChange: setColumn }),
+                h(ColumnSelect, { columns: pickerColumns(w, pickable), value: column, onChange: setColumn }),
                 h("button", { class: "ir-btn", type: "button", disabled: !column,
                     onClick: () => lovDialog(w, column, {
                         onPick: (picked, source, details) => editor.current?.set(valueFilterExpression(source, picked, details)),

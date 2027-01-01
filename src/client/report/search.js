@@ -7,6 +7,7 @@ import { toolbar as styles } from "../.generated/styles.js";
 import { Icon } from "../core/preact-mount.js";
 import { popupMenu } from "../core/menu.js";
 import { editTerminalComposable, scopedSearchExpression } from "./state.js";
+import { columnMatchable } from "./schema.js";
 import { tableContext } from "./table.js";
 
 /** Submits the native toolbar search field and anchors its column-scope menu. */
@@ -68,8 +69,7 @@ export function doSearch(w) {
  * Side effects: opens a popup menu whose selections update controller state.
  */
 export function openSearchScopeMenu(w, anchor) {
-    const searchableColumns = tableContext(w).filterColumns
-        .filter(c => ["text", "number", "date", "bool"].includes(c.type));
+    const searchableColumns = tableContext(w).filterColumns.filter(columnMatchable);
     popupMenu(anchor, [
         { label: w.t("menu.allTextColumns"), radio: true, checked: !w.searchScopeCol, onPick: () => setSearchScope(w, null) },
         "-",
