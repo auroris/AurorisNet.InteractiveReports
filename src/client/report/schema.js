@@ -195,6 +195,16 @@ export function columnSortable(w, name) { return columnOverride(w, name)?.sortab
  * @returns {boolean} `false` only when the definition explicitly disables filtering.
  */
 export function columnFilterable(w, name) { return columnOverride(w, name)?.filterable !== false; }
+const MATCHABLE_TYPES = ["text", "number", "date", "bool"];
+/**
+ * Determines whether a typed or picked value can become a filter on a column. A column of another type, such as
+ * binary data, has no value the expression language can write down. A calculated column has one of these types.
+ *
+ * @param {object} column - The column's schema entry.
+ * @returns {boolean} Whether "search one column" and the value picker can offer the column.
+ */
+export const columnMatchable = column => MATCHABLE_TYPES.includes(column?.type);
+
 /**
  * Returns the schema-provided help text for a column when available.
  *

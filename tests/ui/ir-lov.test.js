@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Window } from "happy-dom";
+import { translate } from "../../src/client/core/localization.js";
+import { closePopups } from "../../src/client/core/menu.js";
+import { filterDialog } from "../../src/client/report/dialogs/rules.js";
 import { lovDialog, valueFilterExpression } from "../../src/client/report/lov.js";
+import { openHeaderMenu } from "../../src/client/report/menus.js";
+import { openSearchScopeMenu } from "../../src/client/report/search.js";
 import { reportState } from "./report-state-fixture.js";
 
 test("LOV selections become portable complete filter expressions", () => {
@@ -113,4 +118,31 @@ test("LOV search debounces edits and ignores superseded responses and work after
     assert.equal(calls.length, 3);
     calls[2].resolve({ items: ["Closed"] });
     assert.equal(shadowRoot.querySelector('[role="dialog"]'), null);
+});
+
+test("a calculated column can be searched and picked from, and a column without writable values is not offered", t => {
+    const win = new Window({ url: "https://host.example/report" });
+    Object.assign(globalThis, { window: win, document: win.document, Node: win.Node, ShadowRoot: win.ShadowRoot });
+    const shadowRoot = document.body.appendChild(document.createElement("div")).attachShadow({ mode: "open" });
+    // COALESCE(...) on SQLite: the server reports the type it treats the column as.
+    const columns = [{ name: "AUTHOR", label: "Author", type: "text" }, { name: "PHOTO", label: "Photo", type: "other" }];
+    const w = { shadowRoot, doc: reportState(), schema: { columns, features: ["filter"] }, els: {},
+        t: (key, values) => translate("en", key, values) };
+    shadowRoot.innerHTML = "<table><thead><tr><th><button></button></th></tr></thead></table>";
+    const anchor = shadowRoot.querySelector("button");
+    const offered = open => {
+        open();
+        const labels = [...shadowRoot.querySelectorAll(".ir-menu-label")].map(label => label.textContent);
+        closePopups();
+        return labels;
+    };
+    assert.deepEqual(offered(() => openSearchScopeMenu(w, anchor)), ["All Text Columns", "Author"]);
+    assert.deepEqual(offered(() => openHeaderMenu(w, "AUTHOR", anchor)), ["Filter by Value…", "Filter…"]);
+    assert.deepEqual(offered(() => openHeaderMenu(w, "PHOTO", anchor)), ["Filter…"]);
+
+    filterDialog(w, { col: "PHOTO" });
+    const dialog = shadowRoot.querySelector('[role="dialog"]');
+    t.after(() => dialog.querySelector(".ir-dialog-x").click());
+    assert.deepEqual([...dialog.querySelectorAll("select option")].map(option => option.value), ["AUTHOR"]);
+    assert.equal(dialog.querySelector("textarea").value, "PHOTO = ", "the column can still be used in an expression");
 });

@@ -6,7 +6,7 @@
 
 import { recoverFocus } from "../core/focus.js";
 import { popupMenu } from "../core/menu.js";
-import { anyMutableFeature, columnFilterable, columnHelp, columnSortable, featureEnabled } from "./schema.js";
+import { anyMutableFeature, columnFilterable, columnHelp, columnMatchable, columnSortable, featureEnabled } from "./schema.js";
 import { tableContext, visibleTableColumnNames } from "./table.js";
 import { modeOf, sameColumn } from "./state.js";
 import { columnSettingsDialog, columnsDialog, renameDialog } from "./dialogs/columns.js";
@@ -215,7 +215,8 @@ export function openHeaderMenu(w, col, anchor) {
     const filterable = columnFilterable(w, col);
     const filterItems = filterable
         ? feature("filter",
-            { label: w.t("menu.filterByValue"), onPick: () => filterByLovDialog(w, col) },
+            ...(columnMatchable(ctx.columns.find(c => sameColumn(c.name, col)))
+                ? [{ label: w.t("menu.filterByValue"), onPick: () => filterByLovDialog(w, col) }] : []),
             { label: w.t("menu.filter"), onPick: () => filterDialog(w, { col }) })
         : [];
 
