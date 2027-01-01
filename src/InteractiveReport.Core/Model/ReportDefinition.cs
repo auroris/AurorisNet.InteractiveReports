@@ -177,6 +177,12 @@ public sealed class ReportDefinition
         return copy;
     }
 
+    /// <summary>
+    /// Gets or sets the base columns that together identify a row. They are added after the reader's sort, so
+    /// that rows with equal sort values keep one order and no row repeats or goes missing between pages.
+    /// A name that the query, or the view, does not return is skipped.
+    /// </summary>
+    public List<string>? KeyColumns { get; set; }
     /// <summary>Gets or sets the positive page size used when a request does not supply paging.</summary>
     public int DefaultPageSize { get; set; } = 50;
 

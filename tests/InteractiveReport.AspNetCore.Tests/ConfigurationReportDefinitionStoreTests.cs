@@ -668,6 +668,21 @@ public sealed class ConfigurationReportDefinitionStoreTests
         Assert.Contains("columns['ORDER_ID'].type must be 'text', 'number' or 'date'", error.Message);
     }
 
+    [Theory]
+    [InlineData(" ", "blank column name")]
+    [InlineData("order_id", "duplicate column 'order_id'")]
+    public async Task A_key_column_must_be_named_once(string second, string expected)
+    {
+        var def = OrdersDefinition();
+        def.KeyColumns = ["ORDER_ID", second];
+        using var store = StoreFor(def);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(
+            async () => await store.Find("orders", TestContext.Current.CancellationToken));
+
+        Assert.Contains(expected, error.Message);
+    }
+
     [Fact]
     public async Task A_label_in_both_maps_fails_fast()
     {
@@ -752,6 +767,7 @@ public sealed class ConfigurationReportDefinitionStoreTests
             Target = "_blank",
             Mode = "event",
         };
+        def.KeyColumns = ["ORDER_ID"];
         def.Columns = new()
         {
             ["NOTES"] = new ReportColumnOverride
@@ -780,6 +796,7 @@ public sealed class ConfigurationReportDefinitionStoreTests
         Assert.Equal("New order", snapshot.CreateLink.Label);
         Assert.Equal("_blank", snapshot.CreateLink.Target);
         Assert.Equal("event", snapshot.CreateLink.Mode);
+        Assert.Equal(["ORDER_ID"], snapshot.KeyColumns!);
         Assert.NotSame(def.Columns, snapshot.Columns);
         Assert.Contains("NOTES", snapshot.Columns!.Keys);   // map key casing intact
         var notes = snapshot.Columns["NOTES"];

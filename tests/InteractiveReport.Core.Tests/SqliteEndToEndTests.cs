@@ -571,6 +571,33 @@ public sealed class SqliteEndToEndTests : IClassFixture<SqliteE2EFixture>
     }
 
     [Fact]
+    public async Task Key_columns_order_rows_with_equal_sort_values_across_pages()
+    {
+        // The derived key runs against the stored order, so only the setting can produce this sequence.
+        var definition = Definition;
+        definition.Sql = "SELECT ORDER_ID, STATUS, -ORDER_ID AS REVERSED FROM ORDERS";
+        definition.KeyColumns = ["REVERSED"];
+        var seen = new List<(string Status, long Id)>();
+        for (var index = 1; index <= 4; index++)
+        {
+            var page = await _executor.Query(
+                definition,
+                Doc(source: new StageLayer { Sorts = [new SortRule { Col = "STATUS" }], Columns = ["ORDER_ID", "STATUS"] },
+                    page: new PageRequest { Index = index, Size = 3 }),
+                NoParams,
+                TestContext.Current.CancellationToken);
+            seen.AddRange(page.Rows.Select(row => ((string)row["STATUS"]!, (long)row["ORDER_ID"]!)));
+        }
+        Assert.Equal(10, seen.Count);
+        Assert.Equal(seen.OrderBy(row => row.Status, StringComparer.Ordinal).ThenByDescending(row => row.Id), seen);
+
+        // A group no longer has the key, and its dimensions already tell its rows apart.
+        var grouped = await _executor.Query(
+            definition, Doc(tail: [Group(["STATUS"])]), NoParams, TestContext.Current.CancellationToken);
+        Assert.Equal(grouped.Rows.Select(row => (string)row["STATUS"]!).Order(StringComparer.Ordinal), grouped.Rows.Select(row => (string)row["STATUS"]!));
+    }
+
+    [Fact]
     public async Task Lov_returns_only_the_first_50_distinct_items()
     {
         var definition = new ReportDefinition
