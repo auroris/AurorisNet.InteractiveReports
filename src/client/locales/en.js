@@ -286,6 +286,7 @@ export const messages = {
     "lov.loading": "Loading values…",
     "lov.empty": "No matching values.",
     "lov.truncated": "Showing the first 50 values. Type to narrow the list.",
+    "lov.count": "{count, plural, one {# value} other {# values}}",
     "lov.null": "(Null)",
     "lov.emptyValue": "(Empty)",
     "users.searchPlaceholder": "Search users or enter an identity value",
@@ -387,6 +388,7 @@ export const messages = {
     "grid.noData": "No data found.",
     "grid.blank": "(blank)",
     "grid.edit": "Edit",
+    "grid.editRow": "{label}: {row}",
 
     "chip.search": "Search",
     "chip.configurationRemoved": "{modes} configuration removed; it depended on {column}.",

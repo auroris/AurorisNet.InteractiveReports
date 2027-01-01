@@ -71,9 +71,9 @@ export function openSearchScopeMenu(w, anchor) {
     const searchableColumns = tableContext(w).filterColumns
         .filter(c => ["text", "number", "date", "bool"].includes(c.type));
     popupMenu(anchor, [
-        { label: w.t("menu.allTextColumns"), checked: !w.searchScopeCol, onPick: () => setSearchScope(w, null) },
+        { label: w.t("menu.allTextColumns"), radio: true, checked: !w.searchScopeCol, onPick: () => setSearchScope(w, null) },
         "-",
-        ...searchableColumns.map(c => ({ label: c.label, checked: w.searchScopeCol === c.name, onPick: () => setSearchScope(w, c.name) })),
+        ...searchableColumns.map(c => ({ label: c.label, radio: true, checked: w.searchScopeCol === c.name, onPick: () => setSearchScope(w, c.name) })),
     ]);
 }
 

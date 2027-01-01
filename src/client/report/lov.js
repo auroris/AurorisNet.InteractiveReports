@@ -87,6 +87,8 @@ function displayValue(w, column, value) {
 /** Renders the picker and owns its debounced lookups until the dialog is unmounted. */
 function LovPicker({ w, table, column, dialog, search, onPick }) {
     const [result, setResult] = useState(null);
+    const [current, setCurrent] = useState(0);
+    const list = useRef(null);
     const request = useRef(null);
     const timer = useRef(null);
 
@@ -101,7 +103,9 @@ function LovPicker({ w, table, column, dialog, search, onPick }) {
                 document: w.serialize(), table, column: column.name, search: search.current.value,
                 signal: controller.signal,
             });
-            if (!controller.signal.aborted) setResult(next);
+            if (controller.signal.aborted) return;
+            setCurrent(0);
+            setResult(next);
         } catch (error) {
             if (!controller.signal.aborted && error.name !== "AbortError") dialog.setError(error);
         }
@@ -112,17 +116,36 @@ function LovPicker({ w, table, column, dialog, search, onPick }) {
         return () => { clearTimeout(timer.current); request.current?.abort(); };
     }, []);
     const items = result?.items ?? [];
-    const status = !result ? w.t("lov.loading") : !items.length ? w.t("lov.empty") : result.truncated ? w.t("lov.truncated") : "";
+    const label = w.t("lov.title", { column: column.label });
+    const focusOption = index => list.current?.children[index]?.focus();
+    const moveInList = event => {
+        const last = items.length - 1;
+        const next = event.key === "ArrowDown" ? Math.min(current + 1, last)
+            : event.key === "ArrowUp" ? current - 1
+                : event.key === "Home" ? 0 : event.key === "End" ? last : null;
+        if (next === null) return;
+        event.preventDefault();
+        if (next < 0) search.current.focus();
+        else focusOption(next);
+    };
+    const status = !result ? w.t("lov.loading") : !items.length ? w.t("lov.empty") : result.truncated ? w.t("lov.truncated")
+        : w.t("lov.count", { count: items.length });
     return h(Fragment, {},
         h("input", { ref: search, class: "ir-input ir-input-wide", type: "search", maxLength: 200,
-            placeholder: w.t("lov.search"), "aria-label": w.t("lov.search"), onInput: () => {
+            placeholder: w.t("lov.search"), "aria-label": w.t("lov.search"), onKeyDown: event => {
+                if (event.key !== "ArrowDown" || !items.length) return;
+                event.preventDefault();
+                focusOption(current);
+            }, onInput: () => {
                 clearTimeout(timer.current);
                 timer.current = setTimeout(load, LOV_SEARCH_DEBOUNCE_MS);
             } }),
         h("p", { class: "ir-dialog-note" }, w.t("lov.matchHelp")),
         h("p", { class: "ir-dialog-note " + styles.status, "aria-live": "polite" }, status),
-        h("div", { class: styles.items, role: "listbox" }, items.map((value, i) =>
-            h("button", { key: i, type: "button", class: styles.item, role: "option", onClick: async () => {
+        // The list is one tab stop. The arrow keys move through it, and a button already answers Enter and Space.
+        items.length > 0 && h("div", { ref: list, class: styles.items, role: "listbox", "aria-label": label, onKeyDown: moveInList },
+            items.map((value, i) => h("button", { key: i, type: "button", class: styles.item, role: "option",
+                tabIndex: i === current ? 0 : -1, onFocus: () => setCurrent(i), onClick: async () => {
                 try {
                     await onPick(value, column, { typed: false });
                     dialog.close();

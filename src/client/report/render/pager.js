@@ -4,6 +4,7 @@
 // reset the page index back to 1.
 
 import { Fragment, h } from "preact";
+import { recoverFocus } from "../../core/focus.js";
 import { mount } from "../../core/preact-mount.js";
 import { pager as styles } from "../../.generated/styles.js";
 import { translate } from "../../core/localization.js";
@@ -94,25 +95,33 @@ function Pager({ w }) {
     // JavaScript number. This avoids deriving the last page from a lossy totalRows conversion.
     const lastIndex = all || zero ? 1 : Number(totalCount.div(size).round(0, 3).toFixed(0));
     const paginationEnabled = featureEnabled(w, "pagination");
+    // At either end the pressed button disables itself. The keyboard then goes on from the button that leads back.
+    const move = index => event => {
+        const button = event.currentTarget;
+        const group = button.parentElement;
+        gotoPage(w, index).then(() => {
+            if (button.disabled) recoverFocus(group.getRootNode(), ...group.querySelectorAll("[data-step]"));
+        });
+    };
 
     return h(Fragment, null,
         h("div", { class: styles.controls },
             h("button", {
                 type: "button", class: "ir-btn " + styles.button, disabled: !paginationEnabled || index <= 1,
-                "aria-label": translate(w, "pagination.first"), onClick: () => gotoPage(w, 1),
+                "aria-label": translate(w, "pagination.first"), onClick: move(1),
             }, "«"),
             h("button", {
                 type: "button", class: "ir-btn " + styles.button, disabled: !paginationEnabled || index <= 1,
-                "aria-label": translate(w, "pagination.previous"), onClick: () => gotoPage(w, index - 1),
+                "data-step": "", "aria-label": translate(w, "pagination.previous"), onClick: move(index - 1),
             }, "‹"),
             h("span", { class: styles.range }, rangeText(w)),
             h("button", {
                 type: "button", class: "ir-btn " + styles.button, disabled: !paginationEnabled || !hasNext,
-                "aria-label": translate(w, "pagination.next"), onClick: () => gotoPage(w, index + 1),
+                "data-step": "", "aria-label": translate(w, "pagination.next"), onClick: move(index + 1),
             }, "›"),
             h("button", {
                 type: "button", class: "ir-btn " + styles.button, disabled: !paginationEnabled || !hasNext,
-                "aria-label": translate(w, "pagination.last"), onClick: () => gotoPage(w, lastIndex),
+                "aria-label": translate(w, "pagination.last"), onClick: move(lastIndex),
             }, "»")),
         h("div", null, translate(w, "pagination.elapsed", { milliseconds: result.elapsedMs })));
 }

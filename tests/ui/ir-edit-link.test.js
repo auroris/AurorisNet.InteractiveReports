@@ -42,6 +42,19 @@ test("a placeholder named like an Object member reads the row's own column, neve
     assert.equal(substituteEditUrl("/orders/{toString}", { ID: 1 }), null, "a column the row lacks withholds the link");
 });
 
+test("the row's own text completes the pencil's name and leaves its tooltip alone", () => {
+    const named = (editLink, lang) => {
+        const context = host();
+        context.setAttribute("lang", lang);
+        return renderEditCell(editLink, { ID: 42 }, context, "Halifax");
+    };
+    const english = named({ urlTemplate: "/orders/{ID}/edit", label: "Edit order" }, "en");
+    assert.equal(english.getAttribute("aria-label"), "Edit order: Halifax");
+    assert.equal(english.getAttribute("title"), "Edit order");
+    const button = named({ urlTemplate: "/orders/{ID}/edit", mode: "event" }, "fr-CA");
+    assert.equal(button.getAttribute("aria-label"), "Modifier\u00a0: Halifax");
+});
+
 test("edit cells render icon-only anchors with accessible names and native navigation", () => {
     const editLink = { urlTemplate: "/orders/{ID}/edit", label: "Edit order", target: "_self" };
     const anchor = renderEditCell(editLink, { ID: 42 }, host());

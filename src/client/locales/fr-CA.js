@@ -286,6 +286,7 @@ export const messages = {
     "lov.loading": "Chargement des valeurs…",
     "lov.empty": "Aucune valeur correspondante.",
     "lov.truncated": "Affichage des 50 premières valeurs. Saisissez du texte pour préciser la recherche.",
+    "lov.count": "{count, plural, one {# valeur} other {# valeurs}}",
     "lov.null": "(Nulle)",
     "lov.emptyValue": "(Vide)",
     "users.searchPlaceholder": "Rechercher des utilisateurs ou entrer une valeur d’identité",
@@ -387,6 +388,7 @@ export const messages = {
     "grid.noData": "Aucune donnée trouvée.",
     "grid.blank": "(vide)",
     "grid.edit": "Modifier",
+    "grid.editRow": "{label} : {row}",
 
     "chip.search": "Recherche",
     "chip.configurationRemoved": "La configuration {modes} a été supprimée, car elle dépendait de {column}.",

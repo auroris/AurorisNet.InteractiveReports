@@ -9,7 +9,7 @@ import { columnSortable, headerLabelHidden, labelOf } from "../schema.js";
 import { tableContext } from "../table.js";
 import { composableLocations, normalizedHighlightRules } from "../state.js";
 import { formatAgg, formatInteger, fnLabel, hasFraction, parseReportNumber, FN_ORDER } from "./format.js";
-import { formatForColumn, renderColumnValue, renderTextValue } from "./column-renderers.js";
+import { cellText, formatForColumn, renderColumnValue, renderTextValue } from "./column-renderers.js";
 import { activeEditLink, renderEditCell } from "./edit-link.js";
 import { headerMenuAvailable, openHeaderMenu } from "../menus.js";
 import { columnClasses } from "../classes.js";
@@ -191,8 +191,12 @@ export function renderGrid(w, table) {
                 else rowStyle = style;
             }
         }
+        // The pencils would otherwise all have one name. The first value the row shows tells them apart.
+        let rowName = "";
+        if (editLink)
+            columnSettings.some(({ col, format }) => rowName = cellText(w, row, col, decimalCols.has(col.name), format).trim());
         bodyRows.push(h("tr", { key: r, class: "ir-row" },
-            editLink && valueCell(null, styles.editCell, rowStyle, renderEditCell(editLink, row, w)),
+            editLink && valueCell(null, styles.editCell, rowStyle, renderEditCell(editLink, row, w, rowName)),
             columnSettings.map(({ col, format, cellClasses, cellStyle }) => {
                 const highlight = cellStyles?.get(col.name.toLowerCase());
                 const style = rowStyle || highlight ? { ...cellStyle, ...rowStyle, ...highlight } : cellStyle;

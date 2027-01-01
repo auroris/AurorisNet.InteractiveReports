@@ -326,7 +326,7 @@ A report definition can add an edit link to each row, a create button to the too
 | Setting | Default | Meaning |
 |---|---|---|
 | `urlTemplate` | required | The address, with at least one `{COLUMN}` placeholder. At most 2048 characters. |
-| `label` | `Edit` | Accessible name and tooltip of the pencil. |
+| `label` | `Edit` | Tooltip of the pencil. Its accessible name adds the first value the row shows, as in *Edit order: 1042*. |
 | `target` | `_self` | Browsing target. `_blank` adds `rel="noopener"`. |
 | `mode` | `navigate` | `navigate` renders a link. `event` renders a button that only fires `ir-edit`. |
 

@@ -158,9 +158,10 @@ test("loads the stored default document, queries data, paginates from Actions, a
     await expect(submenu.locator(".ir-menu-item .ir-menu-label"))
         .toHaveText(["10", "25", "50", "100", "500", "1000", "All"]);
     await expect(submenu.locator(".ir-menu-item.ir-checked .ir-menu-label")).toHaveText("50");
+    await expect(submenu.getByRole("menuitemradio", { checked: true })).toHaveAccessibleName("50");
     await expect(submenu.locator(".ir-menu-item").first()).toBeFocused();
     await runAndWaitForQuery(page, () =>
-        submenu.getByRole("menuitem", { name: "10", exact: true }).click());
+        submenu.getByRole("menuitemradio", { name: "10", exact: true }).click());
     await expect(page.getByRole("menu")).toHaveCount(0);
     await expect(actions).toBeFocused();
     await expect(filteredRows).toHaveCount(10);
@@ -185,7 +186,7 @@ test("loads the stored default document, queries data, paginates from Actions, a
     await expect(page.getByRole("menu")).toHaveCount(1);
     await page.keyboard.press("ArrowRight");
     const allResponse = await runAndWaitForQuery(page, () =>
-        submenu.getByRole("menuitem", { name: "All", exact: true }).click());
+        submenu.getByRole("menuitemradio", { name: "All", exact: true }).click());
     const allResult = await allResponse.json();
     expect(allResult.page).toEqual({ index: 1, size: 0 });
     expect(allResult.rows).toHaveLength(Number(allResult.totalRows));
@@ -238,7 +239,7 @@ test("an open submenu survives the pointer crossing neighbouring entries on its 
     // Walk in a straight line from the Pagination entry to the last size. The line leaves the
     // Actions menu several entries below Pagination, so it crosses Control Break, Highlight and
     // friends; each of those would close the submenu were the pointer not measured to be aiming at it.
-    const target = submenu.getByRole("menuitem", { name: "1000", exact: true });
+    const target = submenu.getByRole("menuitemradio", { name: "1000", exact: true });
     const to = await target.boundingBox();
     await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 12 });
     await expect(pagination).toHaveAttribute("aria-expanded", "true");
@@ -993,7 +994,7 @@ test("a definition edit link and per-column overrides shape the managed report",
     await expect(editHeader).toHaveCSS("width", "32px");
     await expect(editCell).toHaveCSS("width", "32px");
     await expect(pencil).toHaveAttribute("href", /^\/orders\/\d+\/edit$/);
-    await expect(pencil).toHaveAttribute("aria-label", "Edit order");
+    await expect(pencil).toHaveAttribute("aria-label", /^Edit order: \d+$/);
     await expect(pencil).toHaveAttribute("target", "_self");
 
     // The definition's create button joins the toolbar as a real anchor.

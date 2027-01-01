@@ -293,7 +293,9 @@ Opens a list of the distinct values the column currently holds, taking the other
 filters into account. The list shows the first 50 values; type in the search box to
 narrow it. `(Null)` stands for rows with no value and `(Empty)` for an empty text.
 
-- Click a value to filter on it. Text matches exactly, ignoring case.
+- Click a value to filter on it. Text matches exactly, ignoring case. From the keyboard,
+  press ↓ in the search box to enter the list, move with ↑ and ↓ or Home and End, and press
+  Enter to choose.
 - Or type a value and press **Use Typed Value**. Typed text also matches exactly unless
   it contains `*`, which matches any run of characters: `Acme*` matches everything that
   starts with "Acme". Type `\*` to match a literal asterisk.
