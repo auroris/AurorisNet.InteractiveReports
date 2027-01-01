@@ -263,16 +263,15 @@ public sealed class SqliteEndToEndTests : IClassFixture<SqliteE2EFixture>
     }
 
     [Fact]
-    public async Task Sqlite_discovery_types_expression_columns_as_other()
+    public async Task Sqlite_discovery_types_expression_columns_as_open_text()
     {
         // Microsoft.Data.Sqlite has no decltype for expression columns on the
-        // zero-row probe, so CASE/literal columns discover as Other. The admin
-        // listing's SCOPE/ACTION_* columns depend on this staying contained
-        // (renderers key off the format, never the kind) — pin it so a provider
-        // change is loud.
+        // zero-row probe, so CASE/literal columns are read as text whose type stays
+        // open: a comparison with a number still uses the stored value.
         var schema = await _executor.GetSchema(ActionDefinition, NoParams, TestContext.Current.CancellationToken);
 
-        Assert.Equal(ColumnKind.Other, schema.Lookup["ACTION_APPROVE"].Kind);
+        Assert.Equal(ColumnKind.Text, schema.Lookup["ACTION_APPROVE"].Kind);
+        Assert.False(schema.Lookup["ACTION_APPROVE"].HasKnownType);
         Assert.Equal(ColumnKind.Text, schema.Lookup["CUSTOMER"].Kind);
     }
 
@@ -592,8 +591,9 @@ public sealed class SqliteEndToEndTests : IClassFixture<SqliteE2EFixture>
         }, NoParams, TestContext.Current.CancellationToken);
 
         Assert.Equal(ReportExecutor.MaxLovItems, result.Items.Count);
-        Assert.Equal(1L, result.Items[0]);
-        Assert.Equal(50L, result.Items[^1]);
+        // A calculated column has no type on SQLite: its values are offered as text, in their own order.
+        Assert.Equal("1", result.Items[0]);
+        Assert.Equal("50", result.Items[^1]);
         Assert.True(result.Truncated);
     }
 
@@ -2590,7 +2590,7 @@ public sealed class SqliteEndToEndTests : IClassFixture<SqliteE2EFixture>
             }
         });
         var def = Definition;
-        if (scenario == "other") def.Sql = "SELECT STATUS, AMOUNT, X'01' AS RAW FROM ORDERS";
+        if (scenario == "other") def.Sql = "SELECT STATUS, AMOUNT, RAW FROM ORDERS CROSS JOIN BINARY_DATA";
         var error = await Assert.ThrowsAsync<ReportValidationException>(() =>
             _executor.Query(def, Doc(tail: [table]), NoParams, TestContext.Current.CancellationToken));
         Assert.Contains(error.Errors, e => e.Path == "tables.chart1.composables[0]." + field);
@@ -2773,6 +2773,7 @@ public sealed class SqliteE2EFixture : IReportConnectionFactory, IDisposable
                 NOTES    TEXT NULL,
                 ORDER_DATE TEXT NOT NULL
             );
+            CREATE TABLE BINARY_DATA (RAW BLOB);
             INSERT INTO ORDERS (CUSTOMER, STATUS, AMOUNT, NOTES, ORDER_DATE) VALUES
                 ('Acme Corp',   'SHIPPED',   9000, 'rush',       '2025-11-03'),
                 ('Globex',      'SHIPPED',   7500, NULL,         '2025-07-21'),

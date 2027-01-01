@@ -169,11 +169,14 @@ internal sealed class EmitContext(
                 break;
 
             case ColumnRef c:
-                _sb.Append(SqlKataSyntax.Identifier(Dialect,
+                var column = SqlKataSyntax.Identifier(Dialect,
                     physicalColumns is not null
                     && physicalColumns.TryGetValue(c.Column.Name, out var physical)
                         ? physical
-                        : c.Column.Name));
+                        : c.Column.Name);
+                _sb.Append(c.Kind == ColumnKind.Text
+                    ? SqlKataSyntax.TextOperand(Dialect, c.Column, column)
+                    : column);
                 break;
 
             case UnaryMinus u:

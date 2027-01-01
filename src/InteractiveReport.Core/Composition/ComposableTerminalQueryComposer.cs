@@ -138,13 +138,25 @@ internal static class ComposableTerminalQueryComposer
         var dialect = definition.GetEffectiveDialect();
         var lovRelation = Isolate(relation);
         var physicalName = lovRelation.PhysicalColumns[column.Name];
-        var query = Addressable(lovRelation)
-            .Select(physicalName)
-            .Distinct();
+        var identifier = SqlKataSyntax.Identifier(dialect, physicalName);
+        var operand = SqlKataSyntax.TextOperand(dialect, column, identifier);
+        var query = Addressable(lovRelation);
+        if (operand == identifier)
+        {
+            query.Select(physicalName).Distinct().OrderBy(physicalName);
+        }
+        else
+        {
+            // A filter on a column without a provider type compares its text, so the picker offers that
+            // text: a stored 5.0 is '5.0' here, and not the 5 a JSON number would show. Grouping keeps
+            // the stored values' own order, in which 9 comes before 10.
+            query.SelectRaw($"{operand} AS {SqlKataSyntax.Identifier(dialect, lovRelation.Names.Column())}")
+                .GroupByRaw(operand)
+                .OrderByRaw($"MIN({identifier})");
+        }
 
         if (!string.IsNullOrEmpty(search))
         {
-            var identifier = SqlKataSyntax.Identifier(dialect, physicalName);
             var searchable = dialect switch
             {
                 ReportDialect.SqlServer => $"CONVERT(NVARCHAR(4000), {identifier})",
@@ -156,7 +168,7 @@ internal static class ComposableTerminalQueryComposer
                 SqlLikePattern.Contains(search, dialect));
         }
 
-        query.OrderBy(physicalName).Limit(maxItems + 1);
+        query.Limit(maxItems + 1);
         return new MappedQuery(query, [column.Name]);
     }
 

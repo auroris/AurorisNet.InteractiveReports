@@ -79,18 +79,13 @@ public static class SchemaDiscovery
                     throw new InvalidOperationException(
                         $"Report '{def.Name}': base query returns an unnamed column (position {col.ColumnOrdinal}). Alias every expression.");
 
+                var (type, known) = ColumnType(col, dialect, DeclaredType(def, name));
                 columns.Add(new ColumnModel
                 {
                     Name = name,
                     Label = ColumnModel.Prettify(name),
-                    ClrType = ColumnType(col, dialect),
-                    // Provider constraint: microsoft.Data.Sqlite reports every source expression as
-                    // BLOB / byte[] during a zero-row probe. Only an origin column carries a
-                    // meaningful type there; treating the expression as a known BLOB would make
-                    // ordinary text/number literals impossible to filter.
-                    HasKnownType = col.DataType is not null
-                        && (dialect != ReportDialect.Sqlite
-                            || !string.IsNullOrWhiteSpace(col.BaseColumnName)),
+                    ClrType = type,
+                    HasKnownType = known,
                     IsNullable = col.AllowDBNull ?? true,
                 });
             }
@@ -99,19 +94,42 @@ public static class SchemaDiscovery
         }
     }
 
-    private static Type ColumnType(DbColumn column, ReportDialect dialect)
+    /// <summary>Returns the type the definition declares for a column, in lower case, or <see langword="null"/>.</summary>
+    private static string? DeclaredType(ReportDefinition def, string name)
+        => def.Columns?.FirstOrDefault(pair => string.Equals(pair.Key, name, StringComparison.OrdinalIgnoreCase))
+            .Value?.Type?.Trim().ToLowerInvariant();
+
+    /// <summary>
+    /// Resolves a column's CLR type and whether the provider vouches for it. Only SQLite leaves that open.
+    /// </summary>
+    private static (Type Type, bool Known) ColumnType(DbColumn column, ReportDialect dialect, string? declared)
     {
+        var type = column.DataType ?? typeof(object);
+        if (dialect != ReportDialect.Sqlite) return (type, column.DataType is not null);
+
+        // Provider constraint: Microsoft.Data.Sqlite reports every source expression as
+        // BLOB / byte[] during a zero-row probe. Only an origin column carries a meaningful type.
+        var known = column.DataType is not null && !string.IsNullOrWhiteSpace(column.BaseColumnName);
         // Microsoft.Data.Sqlite reads ISO dates as strings. Keep the declared temporal
         // kind for expression binding, date filters and calendar selection.
-        if (dialect == ReportDialect.Sqlite && column.DataType == typeof(string))
-        {
-            switch (column.DataTypeName?.ToUpperInvariant())
+        if (type == typeof(string))
+            type = column.DataTypeName?.ToUpperInvariant() switch
             {
-                case "DATE": return typeof(DateOnly);
-                case "DATETIME":
-                case "TIMESTAMP": return typeof(DateTime);
-            }
-        }
-        return column.DataType ?? typeof(object);
+                "DATE" => typeof(DateOnly),
+                "DATETIME" or "TIMESTAMP" => typeof(DateTime),
+                _ => type,
+            };
+
+        var kind = ColumnModel.GetKind(type);
+        return declared switch
+        {
+            "number" when !known || kind != ColumnKind.Number => (typeof(decimal), true),
+            "date" when !known || kind != ColumnKind.Date => (typeof(DateTime), true),
+            // Text stays open: the expression emitter casts such a column wherever text is needed,
+            // and a comparison with a number still compares the stored value.
+            "text" when !known || kind != ColumnKind.Text => (typeof(string), false),
+            null when !known => (typeof(string), false),
+            _ => (type, known),
+        };
     }
 }

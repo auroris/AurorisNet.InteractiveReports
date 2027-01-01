@@ -461,6 +461,9 @@ public sealed partial class ConfigurationReportDefinitionStore :
             if (over.HelpText is { Length: > 1000 })
                 throw new InvalidOperationException(
                     $"Report '{def.Name}': columns['{name}'].helpText must be at most 1000 characters.");
+            if (over.Type is not null && over.Type.Trim().ToLowerInvariant() is not ("text" or "number" or "date"))
+                throw new InvalidOperationException(
+                    $"Report '{def.Name}': columns['{name}'].type must be 'text', 'number' or 'date'.");
         }
 
         // Invariant: a definition contradicting itself is a config mistake, not saved-state

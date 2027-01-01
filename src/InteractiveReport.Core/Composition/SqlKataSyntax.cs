@@ -75,6 +75,19 @@ internal static class SqlKataSyntax
     }
 
     /// <summary>
+    /// Returns the SQL that reads a column as text. SQLite gives a calculated column no type, so a stored
+    /// number would not equal the text a reader typed; such a column is cast, and any other is left alone.
+    /// </summary>
+    /// <param name="dialect">The database dialect whose SQL rules apply.</param>
+    /// <param name="column">The column whose type knowledge decides.</param>
+    /// <param name="identifier">The quoted physical identifier of the column.</param>
+    /// <returns>The identifier, or a cast around it.</returns>
+    internal static string TextOperand(ReportDialect dialect, ColumnModel column, string identifier)
+        => dialect == ReportDialect.Sqlite && !column.HasKnownType
+            ? $"CAST({identifier} AS TEXT)"
+            : identifier;
+
+    /// <summary>
     /// Protects question marks while provider-neutral SQL composition rewrites it.
     /// </summary>
     /// <param name="text">The SQL fragment to protect.</param>

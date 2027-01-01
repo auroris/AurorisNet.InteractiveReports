@@ -368,5 +368,6 @@ await report.submitReportDocument(report.getReportDocument());
 | `sortable: false` | Removes sorting and control breaks for the column. |
 | `filterable: false` | Removes filtering for the column. |
 | `helpText` | A note at the bottom of the column's heading menu. At most 1000 characters. |
+| `type` | On SQLite, what the column holds: `text`, `number` or `date`. See [Column types](API.md#column-types). |
 
 The server enforces `sortable` and `filterable`: it moves a sort, break or filter that breaks the rule from a submitted document into the result's `ignored` list. A saved report made before the restriction still loads. A `defaultState` that sorts or breaks on a column marked `sortable: false` stops startup.
