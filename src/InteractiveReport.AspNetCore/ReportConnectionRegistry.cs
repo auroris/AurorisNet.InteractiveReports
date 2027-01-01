@@ -29,6 +29,8 @@ internal sealed class ReportConnectionRegistry : IReportConnectionFactory
 
     private readonly IReadOnlyDictionary<string, Func<IServiceProvider, DbConnection>> _codeFactories;
     private readonly IReadOnlyDictionary<string, ReportDialect> _declaredDialects;
+    private readonly SqliteTextOptions? _sqliteText;
+    private readonly IReadOnlyDictionary<string, SqliteTextOptions> _sqliteTextByConnection;
     private readonly IServiceProvider _services;
     private readonly IConfiguration _configuration;
     private readonly ConcurrentDictionary<string, SyntheticEntry> _synthetic = new(StringComparer.OrdinalIgnoreCase);
@@ -56,8 +58,15 @@ internal sealed class ReportConnectionRegistry : IReportConnectionFactory
         IReadOnlyDictionary<string, Func<IServiceProvider, DbConnection>> codeFactories,
         IReadOnlyDictionary<string, ReportDialect> declaredDialects,
         IServiceProvider services,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        SqliteTextOptions? sqliteText = null,
+        IReadOnlyDictionary<string, SqliteTextOptions>? sqliteTextByConnection = null)
     {
+        _sqliteText = sqliteText;
+        _sqliteTextByConnection = sqliteTextByConnection ?? new Dictionary<string, SqliteTextOptions>();
+        if (_sqliteTextByConnection.Keys.FirstOrDefault(name => !codeFactories.ContainsKey(name)) is { } unknown)
+            throw new InvalidOperationException(
+                $"UseSqliteText names connection '{unknown}', which AddConnection does not register.");
         _codeFactories = codeFactories;
         _declaredDialects = declaredDialects;
         _services = services;
@@ -143,6 +152,17 @@ internal sealed class ReportConnectionRegistry : IReportConnectionFactory
             return _sniffed.GetOrAdd(name, _ => SniffDialect(name, factory));
         throw UnknownConnection(name);
     }
+
+    /// <summary>
+    /// Returns the text function and collation that a connection's factory is known to register. A data source
+    /// is opened by this package, which registers nothing, so it has none.
+    /// </summary>
+    /// <param name="name">A registered or synthesized connection name.</param>
+    /// <returns>The connection's own options, the common ones, or <see langword="null"/>.</returns>
+    public SqliteTextOptions? ResolveSqliteText(string name)
+        => _sqliteTextByConnection.TryGetValue(name, out var own) ? own
+            : _codeFactories.ContainsKey(name) ? _sqliteText
+            : null;
 
     /// <summary>
     /// Maps saved-report options to the single concrete store target used by persistence, synchronization,

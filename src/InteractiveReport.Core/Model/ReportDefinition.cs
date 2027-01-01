@@ -94,6 +94,15 @@ public sealed class ReportDefinition
             $"Report '{Name}': dialect is unresolved — resolve it from the report's connection before execution.");
 
     /// <summary>
+    /// Gets or sets the SQL function and collation that the report's SQLite connection carries for matching and
+    /// ordering text. Like <see cref="Dialect"/>, it belongs to the connection: the definition store stamps it
+    /// and supersedes any configured value. Hosts that resolve definitions themselves may assign it. Other
+    /// dialects ignore it.
+    /// </summary>
+    public SqliteTextOptions? SqliteText { get; set; }
+    internal SqliteTextOptions? EffectiveSqliteText => Dialect == ReportDialect.Sqlite ? SqliteText : null;
+
+    /// <summary>
     /// Gets or sets the IANA zone used for reader parameter dates, such as <c>Pacific/Auckland</c>,
     /// pinned when the connection opens on engines that have session timezones — Oracle
     /// (<c>ALTER SESSION</c>) and PostgreSQL (<c>SET TIME ZONE</c>). This affects

@@ -114,7 +114,8 @@ internal static class ComposableSqlPlanner
     public static ComposableSqlRelation ApplySearch(
         ComposableSqlRelation source,
         string? search,
-        ReportDialect dialect)
+        ReportDialect dialect,
+        SqliteTextOptions? text = null)
     {
         if (string.IsNullOrWhiteSpace(search)) return source;
         var textColumns = source.Schema.Columns
@@ -126,6 +127,7 @@ internal static class ComposableSqlPlanner
         // The database folds case on both sides, as text predicates do, so the column and the
         // pattern always follow the same rule (SQLite's LOWER only folds ASCII letters).
         var pattern = SqlLikePattern.Contains(search.Trim(), dialect);
+        var fold = text?.FoldFunction ?? "LOWER";
         var query = Addressable(source);
         query.Where(nested =>
         {
@@ -133,7 +135,7 @@ internal static class ComposableSqlPlanner
             {
                 var operand = SqlKataSyntax.TextOperand(
                     dialect, column, SqlKataSyntax.Identifier(dialect, source.PhysicalColumns[column.Name]));
-                nested.OrWhereRaw($"LOWER({operand}) LIKE LOWER(?){SqlLikePattern.EscapeClause}", pattern);
+                nested.OrWhereRaw($"{fold}({operand}) LIKE {fold}(?){SqlLikePattern.EscapeClause}", pattern);
             }
             return nested;
         });
@@ -153,7 +155,8 @@ internal static class ComposableSqlPlanner
         ComposableSqlRelation source,
         CompiledRule<DefineColumnEffect> rule,
         ReportDialect dialect,
-        DateTime evaluationUtcNow)
+        DateTime evaluationUtcNow,
+        SqliteTextOptions? text = null)
     {
         var current = Addressable(source);
         var physical = new Dictionary<string, string>(
@@ -169,7 +172,8 @@ internal static class ComposableSqlPlanner
             dialect,
             evaluationUtcNow,
             physical,
-            alias);
+            alias,
+            text);
         physical[rule.Effect.Column.Name] = alias;
         current = new Query().From(current.As(source.Names.Relation()));
         var schema = source.Schema.Extend(source.SchemaName, [rule.Effect.Column]);
@@ -195,7 +199,8 @@ internal static class ComposableSqlPlanner
         ComposableSqlRelation source,
         IReadOnlyList<CompiledRule<IncludeRowEffect>> predicates,
         ReportDialect dialect,
-        DateTime evaluationUtcNow)
+        DateTime evaluationUtcNow,
+        SqliteTextOptions? text = null)
     {
         if (predicates.Count == 0) return source;
         var current = Addressable(source);
@@ -205,7 +210,8 @@ internal static class ComposableSqlPlanner
                 predicate,
                 dialect,
                 evaluationUtcNow,
-                source.PhysicalColumns);
+                source.PhysicalColumns,
+                text);
         return source with
         {
             Query = current,

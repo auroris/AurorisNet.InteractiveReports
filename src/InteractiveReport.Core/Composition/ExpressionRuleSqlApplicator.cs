@@ -27,13 +27,15 @@ internal static class ExpressionRuleSqlApplicator
         ReportDialect dialect,
         DateTime evaluationUtcNow,
         IReadOnlyDictionary<string, string>? physicalColumns = null,
-        string? physicalAlias = null)
+        string? physicalAlias = null,
+        SqliteTextOptions? text = null)
     {
         var (sql, bindings) = ExprEmitter.Emit(
             rule.Expression.Ast,
             dialect,
             evaluationUtcNow,
-            physicalColumns);
+            physicalColumns,
+            text);
         query.SelectRaw(
             $"{sql} AS {SqlKataSyntax.Identifier(dialect, physicalAlias ?? rule.Effect.Column.Name)}",
             bindings.ToArray());
@@ -53,13 +55,15 @@ internal static class ExpressionRuleSqlApplicator
         CompiledRule<IncludeRowEffect> rule,
         ReportDialect dialect,
         DateTime evaluationUtcNow,
-        IReadOnlyDictionary<string, string>? physicalColumns = null)
+        IReadOnlyDictionary<string, string>? physicalColumns = null,
+        SqliteTextOptions? text = null)
     {
         var (sql, bindings) = ExprEmitter.EmitCondition(
             rule.Expression.Ast,
             dialect,
             evaluationUtcNow,
-            physicalColumns);
+            physicalColumns,
+            text);
         query.WhereRaw(sql, bindings.ToArray());
     }
 
@@ -77,13 +81,15 @@ internal static class ExpressionRuleSqlApplicator
         CompiledRule<HighlightEffect> rule,
         ReportDialect dialect,
         DateTime evaluationUtcNow,
-        IReadOnlyDictionary<string, string>? physicalColumns = null)
+        IReadOnlyDictionary<string, string>? physicalColumns = null,
+        SqliteTextOptions? text = null)
     {
         var (sql, bindings) = ExprEmitter.EmitCondition(
             rule.Expression.Ast,
             dialect,
             evaluationUtcNow,
-            physicalColumns);
+            physicalColumns,
+            text);
         query.SelectRaw(
             $"CASE WHEN {sql} THEN 1 ELSE 0 END AS {SqlKataSyntax.Identifier(dialect, rule.Effect.ProjectionName)}",
             bindings.ToArray());
