@@ -104,7 +104,7 @@ See [Embedding](docs/EMBEDDING.md#attributes-and-properties) for every attribute
 | Guide | Covers |
 |---|---|
 | [Getting started](docs/GETTING-STARTED.md) & [Samples](samples/Minimal/README.md) | First report, data sources, saved reports, [Windows Auth sample](samples/WindowsAuthentication/README.md) |
-| [User guide](docs/USER-GUIDE.md) | Filters, pivots, charts, administration (same text as built-in `?` help) |
+| [User guide](docs/USER-GUIDE.md) | Filters, pivots, charts, administration (same text as built-in `?` help). The [French guide](docs/USER-GUIDE.fr-CA.md) is one page for readers. |
 | [Embedding](docs/EMBEDDING.md) | `<interactive-report>` attributes, JS API, events, theming, edit/create links |
 | [Integration API](docs/API.md) & [Authorization](docs/AUTHORIZATION.md) | All settings, REST routes, policies, row restrictions |
 | [Saved reports](docs/SAVED-REPORTS.md) & [GraphQL](docs/GRAPHQL.md) | Persistence, JSON report files, GraphQL adapter |

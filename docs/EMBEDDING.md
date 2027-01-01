@@ -28,7 +28,7 @@ The chart renderer, `ir-chart.js`, loads when a report or its **Visualize** prev
 | `download-base` | `downloadBase` | Prefix of the download route. Default: `api-base` with a final `reports` segment replaced by `download`, otherwise `/api/download`. |
 | `report-title` | `reportTitle` | Shows a heading. An empty value uses the report's title. Without the attribute there is no heading. |
 | `empty-message` | `emptyMessage` | Text shown when the result has no rows. Without it, or when it is empty, the element shows its own message. |
-| `controls` | `controls` | The controls to show: names separated by spaces, or an array on the property. An empty list hides every optional control. Without it, the report's `features` decide. |
+| `controls` | `controls` | The controls to show: names separated by spaces, or an array on the property. An empty list hides every optional control. A minus sign before a name hides that control, as in `-help`, and a list of only such names leaves the other controls to the report. Without the attribute, the report's `features` decide. |
 | `initial-page-size` | `initialPageSize` | Page size of the first load. It does not change the paging of a saved report opened by `saved-report`. |
 | `lang` | | Language of the UI. See [Language](#language). |
 | `theme` | `theme` | `light` or `dark`. Without it the element follows the page. See [Dark mode](#dark-mode). |
@@ -171,6 +171,8 @@ report.clearControlOverrides();
 
 The control names are the feature tokens: `search`, `columns`, `rename`, `columnSettings`, `filter`, `sort`, `pagination`, `controlBreak`, `highlight`, `aggregate`, `compute`, `groupBy`, `pivot`, `chart`, `calendar`, `savedReports` and `download`. Case is ignored.
 
+`help` is one more name, for the **?** button that opens the user guide. It is the element's own control and no report feature, so it shows unless the page hides it with `setControlEnabled("help", false)` or with `-help` in `controls`. A list that does not mention it leaves the button in place.
+
 Precedence is: an override set by `setControlEnabled` or `setControlOverrides`, then the `controls` list, then the report's `features`. Overrides stay when `report` changes.
 
 **Controls are presentation.** Showing a control gives the user no permission: the server still refuses a download or a save that the report's `features` or the application's rules do not allow. Hiding a control removes no permission either. See [Features](API.md#features).
@@ -252,6 +254,8 @@ The element includes English (`en`) and Canadian French (`fr-CA`). It uses the n
 ```
 
 The language covers the UI text, the headings a grouped or pivoted view generates, error messages, and the formatting of numbers and dates. The explanation of a refused expression is translated too. Report titles, column labels and data come from the application and stay as they are.
+
+The **?** button opens a full user guide in English and a one-page guide for readers in French.
 
 The packaged viewer and administration pages take their language from ASP.NET Core request localization when the application uses it, otherwise from the `Accept-Language` header.
 

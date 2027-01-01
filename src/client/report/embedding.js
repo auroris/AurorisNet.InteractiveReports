@@ -12,14 +12,22 @@ import { canonicalControlName } from "./schema.js";
  */
 export const emptyMessage = w => w.host?.getAttribute("empty-message") || translate(w, "grid.noData");
 
+/**
+ * Reads the host's `controls`: the names to show, each optionally written with a minus sign to hide it.
+ *
+ * @param {string|Array<string>|null|undefined} value - The attribute text or the property's array.
+ * @returns {Array<string>|null} Canonical names without repeats, or `null` when the host sets no list.
+ * @throws {TypeError} When the value is no list or holds an unknown name.
+ */
 export function controlList(value) {
     if (value == null) return null;
     const values = typeof value === "string" ? value.trim().split(/\s+/).filter(Boolean) : value;
     if (!Array.isArray(values)) throw new TypeError("controls must be a list of control names or null.");
     return [...new Set(values.map(name => {
-        const canonical = canonicalControlName(name);
+        const hide = typeof name === "string" && name.trim().startsWith("-");
+        const canonical = canonicalControlName(hide ? name.trim().slice(1) : name);
         if (!canonical) throw new TypeError(`Unknown report control: ${String(name)}`);
-        return canonical;
+        return hide ? "-" + canonical : canonical;
     }))];
 }
 

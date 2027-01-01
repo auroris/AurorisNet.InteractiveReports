@@ -14,7 +14,7 @@ const pages = new Map();
  * Resolves the packaged help page for a locale, falling back to English when the locale has no page.
  *
  * @param {string} locale - The widget's resolved locale.
- * @returns {Promise<string>} The help page markup.
+ * @returns {Promise<{locale: string, html: string}>} The help page markup and the language it is written in.
  *
  * Side effects: fetches the page once per locale and caches the pending or resolved result.
  */
@@ -25,7 +25,7 @@ function loadHelpPage(locale) {
             const response = await fetch(new URL(`./help.${candidate}.html`, import.meta.url).href, {
                 headers: { Accept: "text/html" },
             });
-            if (response.ok) return response.text();
+            if (response.ok) return { locale: candidate, html: await response.text() };
         }
         throw new Error("help.loadFailed");
     };
@@ -78,8 +78,11 @@ export function openHelpDialog(w) {
         event.preventDefault();
         target.scrollIntoView({ block: "start" });
     });
-    loadHelpPage(resolveLocale(w.host)).then(html => {
+    loadHelpPage(resolveLocale(w.host)).then(({ locale, html }) => {
         if (!container.isConnected) return;
+        // The page's own html element, which names its language, stays behind. A screen reader needs the language to
+        // pronounce the text, above all when the English guide stands in for a missing one.
+        container.lang = locale;
         container.replaceChildren(...helpNodes(html));
         container.focus({ preventScroll: true });
     }, () => {

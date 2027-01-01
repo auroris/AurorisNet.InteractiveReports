@@ -16,7 +16,10 @@ export const reportControlNames = Object.freeze([
     "savedReports", "download",
 ]);
 
-const controlNamesByToken = new Map(reportControlNames.map(name => [name.toLowerCase(), name]));
+/** Controls that belong to the element and not to a report's features. They show unless the host hides them. */
+const elementControlNames = Object.freeze(["help"]);
+
+const controlNamesByToken = new Map([...reportControlNames, ...elementControlNames].map(name => [name.toLowerCase(), name]));
 
 /**
  * Resolves a caller-supplied control name to its canonical protocol spelling.
@@ -145,11 +148,16 @@ export function serverFeatureEnabled(w, feature) {
  *
  * @param {object} w - The report controller containing server suggestions and client overrides.
  * @param {string} feature - The canonical report control name.
- * @returns {boolean} The client override when present; otherwise the server suggestion.
+ * @returns {boolean} The client override when present, then the host's `controls` list, then the server suggestion.
  */
 export function featureEnabled(w, feature) {
     if (w._controlOverrides?.has(feature)) return w._controlOverrides.get(feature);
-    if (w._declarativeControls != null) return w._declarativeControls.includes(feature);
+    const listed = w._declarativeControls;
+    if (listed?.includes("-" + feature)) return false;
+    // Hosts wrote their lists before the element had controls of its own, so leaving one out does not hide it.
+    if (elementControlNames.includes(feature)) return true;
+    // A list that only takes controls away leaves the choice of the others to the server.
+    if (listed && !(listed.length && listed.every(name => name.startsWith("-")))) return listed.includes(feature);
     return serverFeatureEnabled(w, feature);
 }
 
