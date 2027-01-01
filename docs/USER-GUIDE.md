@@ -89,10 +89,17 @@ The toolbar wraps onto more than one line when the window is narrow.
 
 ### Search all text columns
 
-Leave the scope on *All Text Columns*, type a word, and press Enter or **Go**. Every
-text column is searched for rows that **contain** the text anywhere, ignoring case.
-A report that reads a SQLite database ignores case for the letters A to Z only, so an
-accented letter matches in its exact case.
+Leave the scope on *All Text Columns*, type a word, and press Enter or **Go**. The report
+keeps the rows in which a text column **contains** the text anywhere, ignoring case.
+
+- Columns the report calculates as text are searched too, and so are columns you hid.
+  Columns of numbers, dates and yes/no values are not: use *Search one column* for those.
+- On a SQLite database, a date is stored as text, and a calculated column has no type of
+  its own unless the report's author gave it one. Both are searched as text.
+- How accents and capitals are compared is up to the database. SQLite by itself ignores
+  case for the letters A to Z only, so an accented letter matches in its exact case. The
+  application can teach it more.
+
 A *Search* chip appears under the toolbar. To clear the search, remove the chip, or
 empty the box and press **Go**.
 
@@ -109,7 +116,7 @@ What you type depends on the column type:
 |---|---|---|
 | Text | Any text | Rows whose value contains the text, ignoring case |
 | Number | A number, for example `1234.5` or `1,234.5` | Rows equal to that number |
-| Date | A date as `YYYY-MM-DD`, for example `2026-03-31` | Rows on that day, at any time of day |
+| Date | A date as `YYYY-MM-DD`, for example `2026-03-31` | Rows on that day, at any time of day. The day is the one in the data, which may be kept in UTC. |
 | Yes/No | `true`, `false`, `1`, or `0` | Rows with that value |
 
 A value the column cannot understand shows an error, for example *"abc" is not a
@@ -164,7 +171,8 @@ Click any column heading to open its menu.
 | **Filter…** | Opens the filter editor with this column already inserted. |
 
 Some entries are missing when the report's author has made a column unsortable or
-unfilterable. A short **help note** may appear at the bottom of the menu when the author
+unfilterable. **Filter by Value…** is also missing for a column whose values cannot be
+written as text, a number, a date or yes/no, such as an image stored in the database. A short **help note** may appear at the bottom of the menu when the author
 has described the column.
 
 The heading of a sorted column shows ▲ (ascending) or ▼ (descending). When more than
@@ -244,7 +252,9 @@ Format masks use the same codes as Excel's custom number and date formats, so a 
 you write here works unchanged in a spreadsheet. The **Preview** shows the result as you
 type, and the note under the box says when a mask is not understood; an unrecognized mask
 leaves the column in its default format. Separators and month names follow the report
-language, so `#,##0.00` shows `1 234,50` in French.
+language, so `#,##0.00` shows `1 234,50` in French. A currency sign does not: it stays where
+the mask puts it, so `$#,##0.00` shows `$1 234,50` in French. Write `#,##0.00 $` for a French
+report.
 
 **Numbers**
 
@@ -541,7 +551,15 @@ Computed columns can use other computed columns. Dates cannot be joined to text
 directly; convert them with `TO_STRING` first. A `CASE` without `ELSE` leaves the
 value empty for rows that match nothing.
 
-If an expression is wrong, the message under the dialog says what to fix and where.
+### Limits
+
+- An expression has at most 2,000 characters.
+- It may be nested at most 64 levels deep. Each operator in a chain counts as a level, so a
+  row of `OR`s may hold 63 of them. One more answers *expression nesting exceeds 64
+  levels*. To compare a column with many values, write `IN_LIST(UNIT, 'A', 'B', 'C')`
+  in place of `UNIT = 'A' OR UNIT = 'B' OR UNIT = 'C'`.
+
+If an expression is wrong, the message in the dialog says what to fix and where.
 The report keeps running with its previous settings until the expression is accepted.
 
 ---
@@ -664,8 +682,10 @@ between:
 Confirmations for deleting or resetting are small modal boxes: **Delete** or **Reset**
 confirms, **Cancel** or Esc backs out.
 
-The report is available in English and Canadian French; the page that hosts it chooses
-the language. Numbers, dates, and currencies follow that language.
+The report is available in English and Canadian French, and the page that hosts it chooses
+the language. The formats of numbers and dates follow that language; currency signs stay as
+the [format mask](#format-masks) has them. This guide exists in English only. In French, the
+**?** button opens a shorter guide to searching, filtering, downloading and printing.
 
 ---
 
