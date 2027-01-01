@@ -166,9 +166,9 @@ internal static class ExprFunctionEmitter
         bool leadingWildcard,
         bool trailingWildcard)
     {
-        context.Append("(LOWER(");
+        context.Append('(').Append(context.FoldFunction).Append('(');
         context.Visit(arguments[0]);
-        context.Append(") LIKE LOWER(");
+        context.Append(") LIKE ").Append(context.FoldFunction).Append('(');
 
         var leading = leadingWildcard ? "%" : "";
         var trailing = trailingWildcard ? "%" : "";
@@ -233,9 +233,9 @@ internal static class ExprFunctionEmitter
     public static void EmitWildcardMatch(EmitContext context, IReadOnlyList<ExprNode> arguments)
     {
         var pattern = (StringLit)arguments[1];
-        context.Append("(LOWER(");
+        context.Append('(').Append(context.FoldFunction).Append('(');
         context.Visit(arguments[0]);
-        context.Append(") LIKE LOWER(");
+        context.Append(") LIKE ").Append(context.FoldFunction).Append('(');
         context.AppendBinding(ToSqlLikePattern(pattern.Value, context.Dialect));
         context.Append(')');
         context.Append(SqlLikePattern.EscapeClause);

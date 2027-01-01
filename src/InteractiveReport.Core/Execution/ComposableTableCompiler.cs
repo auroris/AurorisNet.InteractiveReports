@@ -69,7 +69,8 @@ internal sealed class ComposableTableCompiler
         _readPivotGroups = readPivotGroups;
         _lowerer = new SqlKataRelationLowerer(
             definition.GetEffectiveDialect(),
-            evaluationUtcNow);
+            evaluationUtcNow,
+            definition.EffectiveSqliteText);
         _pivotIdentities = new DynamicPivotColumnIdentityRegistry(
             ReservedLogicalIds(document, definitionSchema));
     }

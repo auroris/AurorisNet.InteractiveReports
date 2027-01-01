@@ -1,7 +1,9 @@
 using System.Data.Common;
+using InteractiveReport.Core.Definitions;
 using InteractiveReport.Core.Model;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace InteractiveReport.AspNetCore.Tests;
 
@@ -128,6 +130,57 @@ public sealed class ConnectionRegistryTests
 
         Assert.Contains("AddConnection(\"ghost\"", error.Message);
         Assert.Contains("dataSource", error.Message);
+    }
+
+    [Fact]
+    public async Task Text_options_follow_the_connection_onto_its_definitions()
+    {
+        var common = new SqliteTextOptions { FoldFunction = "fold", Collation = "ORDER_FR" };
+        var own = new SqliteTextOptions { Collation = "ORDER_EN" };
+        var services = new ServiceCollection();
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["InteractiveReport:Reports:common:Connection"] = "common",
+            ["InteractiveReport:Reports:common:Sql"] = "SELECT 1 AS X",
+            ["InteractiveReport:Reports:common:SqliteText:FoldFunction"] = "configured",
+            ["InteractiveReport:Reports:own:Connection"] = "own",
+            ["InteractiveReport:Reports:own:Sql"] = "SELECT 1 AS X",
+            ["InteractiveReport:Reports:other:Connection"] = "other",
+            ["InteractiveReport:Reports:other:Sql"] = "SELECT 1 AS X",
+            ["InteractiveReport:Reports:source:DataSource"] = "Data Source=:memory:",
+            ["InteractiveReport:Reports:source:Provider"] = "sqlite",
+            ["InteractiveReport:Reports:source:Sql"] = "SELECT 1 AS X",
+            ["InteractiveReport:SavedReports:Connection"] = "common",
+        }).Build();
+        services.AddSingleton<IConfiguration>(configuration);
+        services.AddInteractiveReports(configuration)
+            .UseSqliteText(common)
+            .UseSqliteText("OWN", own)
+            .AddConnection("common", _ => new SqliteConnection("Data Source=:memory:"))
+            .AddConnection("own", _ => new SqliteConnection("Data Source=:memory:"))
+            .AddConnection("other", _ => new SqliteConnection("Data Source=:memory:"), ReportDialect.Postgres);
+        await using var provider = services.BuildServiceProvider();
+        var store = provider.GetRequiredService<IReportDefinitionStore>();
+
+        async Task<SqliteTextOptions?> Text(string name)
+            => (await store.Find(name, TestContext.Current.CancellationToken))!.SqliteText;
+        Assert.Equal(common, await Text("common"));
+        Assert.Equal(own, await Text("own"));
+        Assert.Null(await Text("other"));
+        Assert.Null(await Text("source"));
+        Assert.Equal(common, await Text("__saved-reports"));
+    }
+
+    [Fact]
+    public void Text_options_for_a_connection_that_does_not_exist_are_refused()
+    {
+        var error = Assert.Throws<InvalidOperationException>(() => new ReportConnectionRegistry(
+            new Dictionary<string, Func<IServiceProvider, DbConnection>>(StringComparer.OrdinalIgnoreCase),
+            new Dictionary<string, ReportDialect>(StringComparer.OrdinalIgnoreCase),
+            NullServices.Instance,
+            new ConfigurationBuilder().Build(),
+            sqliteTextByConnection: new Dictionary<string, SqliteTextOptions> { ["ghost"] = new() { Collation = "C" } }));
+        Assert.Contains("'ghost'", error.Message);
     }
 
     [Fact]

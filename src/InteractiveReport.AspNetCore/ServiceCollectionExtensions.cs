@@ -73,7 +73,9 @@ public static class ServiceCollectionExtensions
             builder.Connections,
             builder.ConnectionDialects,
             sp,
-            sp.GetRequiredService<IConfiguration>()));
+            sp.GetRequiredService<IConfiguration>(),
+            builder.SqliteText,
+            builder.SqliteTextByConnection));
         services.AddSingleton<IReportConnectionFactory>(sp => sp.GetRequiredService<ReportConnectionRegistry>());
         services.AddSingleton<IAdministratorStore>(sp => new SqlAdministratorStore(
             () =>
@@ -133,6 +135,13 @@ public sealed class InteractiveReportBuilder
 
     /// <summary>Gets explicitly registered dialects; other connection dialects are detected from their types.</summary>
     internal Dictionary<string, ReportDialect> ConnectionDialects { get; }
+        = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Gets the text options of SQLite connections without options of their own.</summary>
+    internal SqliteTextOptions? SqliteText { get; private set; }
+
+    /// <summary>Gets the text options keyed by connection name.</summary>
+    internal Dictionary<string, SqliteTextOptions> SqliteTextByConnection { get; }
         = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
@@ -201,6 +210,36 @@ public sealed class InteractiveReportBuilder
     {
         Connections[name] = factory;
         ConnectionDialects[name] = dialect;
+        return this;
+    }
+
+    /// <summary>
+    /// Names the SQL function and the collation that the factories of this application's SQLite connections
+    /// register, for every SQLite connection added with <c>AddConnection</c>. Calling it again replaces them.
+    /// </summary>
+    /// <param name="options">The function that folds text for matching and the collation that orders it; either may be absent.</param>
+    /// <returns>This builder for additional fluent configuration.</returns>
+    /// <remarks>
+    /// A report's <c>dataSource</c> is opened by the package, which registers nothing, so it is not affected.
+    /// </remarks>
+    public InteractiveReportBuilder UseSqliteText(SqliteTextOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        SqliteText = options;
+        return this;
+    }
+
+    /// <summary>
+    /// Names the SQL function and the collation for one connection, in place of the common ones.
+    /// </summary>
+    /// <param name="connection">The name given to <c>AddConnection</c>, before or after this call.</param>
+    /// <param name="options">The function and the collation; empty options turn the common ones off for this connection.</param>
+    /// <returns>This builder for additional fluent configuration.</returns>
+    public InteractiveReportBuilder UseSqliteText(string connection, SqliteTextOptions options)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(connection);
+        ArgumentNullException.ThrowIfNull(options);
+        SqliteTextByConnection[connection] = options;
         return this;
     }
 

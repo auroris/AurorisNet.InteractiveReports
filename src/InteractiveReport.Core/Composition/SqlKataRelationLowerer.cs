@@ -16,6 +16,7 @@ internal sealed class SqlKataRelationLowerer
 {
     private readonly ReportDialect _dialect;
     private readonly DateTime _evaluationUtcNow;
+    private readonly SqliteTextOptions? _text;
 
     /// <summary>
     /// Initializes a lowering visitor for one dialect and one request-stable evaluation time.
@@ -24,8 +25,10 @@ internal sealed class SqlKataRelationLowerer
     /// <param name="evaluationUtcNow">The fixed UTC timestamp used to evaluate time-sensitive expressions consistently throughout the request.</param>
     public SqlKataRelationLowerer(
         ReportDialect dialect,
-        DateTime evaluationUtcNow)
+        DateTime evaluationUtcNow,
+        SqliteTextOptions? text = null)
     {
+        _text = text;
         _dialect = dialect;
         _evaluationUtcNow = evaluationUtcNow;
     }
@@ -115,7 +118,8 @@ internal sealed class SqlKataRelationLowerer
             input.AsComposable(),
             rule,
             _dialect,
-            _evaluationUtcNow);
+            _evaluationUtcNow,
+            _text);
         return FromComposable(relation, node.Output);
     }
 
@@ -136,7 +140,8 @@ internal sealed class SqlKataRelationLowerer
             input.AsComposable(),
             rules,
             _dialect,
-            _evaluationUtcNow);
+            _evaluationUtcNow,
+            _text);
         return FromComposable(relation, node.Output);
     }
 
@@ -247,7 +252,8 @@ internal sealed class SqlKataRelationLowerer
         var relation = ComposableSqlPlanner.ApplySearch(
             input.AsComposable(),
             node.Search,
-            _dialect);
+            _dialect,
+            _text);
         return FromComposable(relation, node.Output);
     }
 

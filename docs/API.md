@@ -45,6 +45,7 @@ A convention on the route group and a report's own `authorization` setting are s
 |---|---|
 | `AddConnection(name, factory)` | Registers a factory that returns a new, unopened `DbConnection`. The SQL dialect is detected from the connection type. Registering a name again replaces it. |
 | `AddConnection(name, factory, dialect)` | The same, with a declared `ReportDialect`, for wrapper or profiler connection types. |
+| `UseSqliteText(options)`, `UseSqliteText(connection, options)` | Names a SQL function and a collation that the application registers on its SQLite connections. See [Text on SQLite](#text-on-sqlite). |
 | `UseLogger(logger)` | Sends the package's log events to one `ILogger`. See [Logging](#logging). |
 | `UseContextParameterResolver<T>()` | Replaces the claim-based resolver of [context parameters](#context-parameters). `T` is a singleton. |
 | `UseRowRestrictions(callback)` | Adds a callback that supplies a SQL predicate for reports whose `sql` contains `{{RowRestriction}}`. See [Row restrictions](AUTHORIZATION.md#row-restrictions). |
@@ -91,6 +92,30 @@ For `dataSource`, the server takes the provider from the definition's `provider`
 | `oracle` | `Oracle.ManagedDataAccess.Client` | `Oracle.ManagedDataAccess.Core` |
 
 The SQL dialect always follows the connection. At startup the server creates each `dataSource` connection once, unopened, to confirm that the driver is installed.
+
+### Text on SQLite
+
+SQLite changes the case of the letters A to Z only and orders text by code point. A search for `ecole` does not find `École`, and every name that starts with an accented letter comes after `Z`. An application that registers a function and a collation on its own SQLite connections can name them, and the reports then match and order text by them:
+
+```csharp
+using InteractiveReport.Core.Model;
+
+builder.Services.AddInteractiveReports(builder.Configuration)
+    .AddConnection("MainDb", _ =>
+    {
+        var connection = new SqliteConnection("Data Source=reports.db");
+        connection.CreateFunction("app_fold", (string? text) => text is null ? null : Fold(text), isDeterministic: true);
+        connection.CreateCollation("APP_ORDER", (left, right) => French.Compare(left, right));
+        return connection;
+    })
+    .UseSqliteText(new SqliteTextOptions { FoldFunction = "app_fold", Collation = "APP_ORDER" });
+```
+
+- `FoldFunction` takes the place of `LOWER` on both the column and the searched text: in the toolbar search, the search of the value picker, `CONTAINS`, `STARTS_WITH`, `ENDS_WITH` and `WILDCARD_MATCH`, and in an `=` or `<>` comparison that applies `LOWER`, or `UPPER`, to both sides. The function must return `NULL` for `NULL` and leave `%`, `_` and `\` as they are.
+- `Collation` is added to `ORDER BY` for text columns. Two values that it holds equal are then ordered by code point. The headings of a pivot keep code-point order.
+- Groups, control breaks and distinct values are still told apart exactly.
+
+Both are off by default. With a connection name as its first argument, `UseSqliteText` sets the options of that connection alone. The setting applies to SQLite connections registered with `AddConnection`. A `dataSource` is opened by the package, which registers nothing, so it keeps SQLite's own rules. Code that fills in a `ReportDefinition` without `ReportDefinitionCompiler` sets `ReportDefinition.SqliteText` itself.
 
 ### Base SQL
 
@@ -547,7 +572,7 @@ Content-Type: application/json
 }
 ```
 
-The server compiles the complete posted document, so its filters and computed columns apply, and reads the one column of its active table. `table` must name that active table. `search` is an optional partial match that ignores case, applied before the limit of 50. On SQLite, case folding is ASCII-only, so accented letters match by exact case, and the values of a calculated column are returned as text. The route authorizes the `Query` action.
+The server compiles the complete posted document, so its filters and computed columns apply, and reads the one column of its active table. `table` must name that active table. `search` is an optional partial match that ignores case, applied before the limit of 50. On SQLite, case folding is ASCII-only unless the application [names its own function](#text-on-sqlite), so accented letters match by exact case, and the values of a calculated column are returned as text. The route authorizes the `Query` action.
 
 ## Errors
 

@@ -45,9 +45,10 @@ public static class ExprEmitter
         ExprNode ast,
         ReportDialect dialect,
         DateTime evaluationUtcNow,
-        IReadOnlyDictionary<string, string>? physicalColumns)
+        IReadOnlyDictionary<string, string>? physicalColumns,
+        SqliteTextOptions? text = null)
     {
-        var ctx = new EmitContext(dialect, evaluationUtcNow, physicalColumns);
+        var ctx = new EmitContext(dialect, evaluationUtcNow, physicalColumns, text);
         ctx.Visit(ast);
         return (ctx.Sql, ctx.Bindings);
     }
@@ -78,9 +79,10 @@ public static class ExprEmitter
         ExprNode ast,
         ReportDialect dialect,
         DateTime evaluationUtcNow,
-        IReadOnlyDictionary<string, string>? physicalColumns)
+        IReadOnlyDictionary<string, string>? physicalColumns,
+        SqliteTextOptions? text = null)
     {
-        var ctx = new EmitContext(dialect, evaluationUtcNow, physicalColumns);
+        var ctx = new EmitContext(dialect, evaluationUtcNow, physicalColumns, text);
         ctx.VisitCondition(ast);
         return (ctx.Sql, ctx.Bindings);
     }
@@ -93,13 +95,16 @@ public static class ExprEmitter
 internal sealed class EmitContext(
     ReportDialect dialect,
     DateTime evaluationUtcNow,
-    IReadOnlyDictionary<string, string>? physicalColumns = null)
+    IReadOnlyDictionary<string, string>? physicalColumns = null,
+    SqliteTextOptions? text = null)
 {
     private readonly StringBuilder _sb = new();
     private readonly List<object> _bindings = [];
 
     /// <summary>Gets the SQL dialect used by this emission.</summary>
     public ReportDialect Dialect { get; } = dialect;
+    /// <summary>Gets the SQL function that both sides of a match that ignores case go through.</summary>
+    public string FoldFunction { get; } = text?.FoldFunction ?? "LOWER";
     /// <summary>Gets the evaluation time normalized to a UTC <see cref="DateTime"/>.</summary>
     public DateTime EvaluationUtcNow { get; } = EvaluationTime(evaluationUtcNow, dialect);
 
@@ -201,6 +206,18 @@ internal sealed class EmitContext(
 
             case DateAdd d:
                 ExprFunctionEmitter.EmitDateAdd(this, d);
+                break;
+
+            case Comparison { Op: "=" or "<>", Left: FuncCall left, Right: FuncCall right } c
+                when text?.FoldFunction is not null
+                    && left.Name is "LOWER" or "UPPER"
+                    && left.Name == right.Name:
+                // Changing the case of both sides is how an expression asks for a match that ignores it.
+                _sb.Append('(').Append(FoldFunction).Append('(');
+                Visit(left.Args[0]);
+                _sb.Append(") ").Append(c.Op).Append(' ').Append(FoldFunction).Append('(');
+                Visit(right.Args[0]);
+                _sb.Append("))");
                 break;
 
             case Comparison c:

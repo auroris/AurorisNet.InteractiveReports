@@ -40,6 +40,7 @@ internal static class ComposableTerminalQueryComposer
         (DateOnly From, DateOnly To)? range)
     {
         var dialect = definition.GetEffectiveDialect();
+        var text = definition.EffectiveSqliteText;
         // ComposableSqlRelation still owns a mutable physical-name allocator.
         // Every terminal role receives an independent snapshot so adding a footer or break
         // query cannot rename aliases in an unrelated statement.
@@ -78,6 +79,7 @@ internal static class ComposableTerminalQueryComposer
                 terminal.Aggregates,
                 effectiveSorts,
                 dialect,
+                text,
                 definition.MaxRows);
 
         var projection = terminal.ProjectionColumns.ToList();
@@ -92,12 +94,13 @@ internal static class ComposableTerminalQueryComposer
                 rule,
                 dialect,
                 evaluationUtcNow,
-                rowRelation.PhysicalColumns);
+                rowRelation.PhysicalColumns,
+                text);
             publicNames.Add(rule.Effect.ProjectionName);
         }
 
         foreach (var sort in effectiveSorts)
-            ApplySort(page, sort, rowRelation.PhysicalColumns[sort.Column.Name], dialect);
+            ApplySort(page, sort, rowRelation.PhysicalColumns[sort.Column.Name], dialect, text);
 
         if (cap.HasValue)
         {
@@ -136,6 +139,7 @@ internal static class ComposableTerminalQueryComposer
         int maxItems)
     {
         var dialect = definition.GetEffectiveDialect();
+        var text = definition.EffectiveSqliteText;
         var lovRelation = Isolate(relation);
         var physicalName = lovRelation.PhysicalColumns[column.Name];
         var identifier = SqlKataSyntax.Identifier(dialect, physicalName);
@@ -143,7 +147,11 @@ internal static class ComposableTerminalQueryComposer
         var query = Addressable(lovRelation);
         if (operand == identifier)
         {
-            query.Select(physicalName).Distinct().OrderBy(physicalName);
+            query.Select(physicalName).Distinct();
+            if (text?.Collation is { } collation && column.Kind == ColumnKind.Text)
+                query.OrderByRaw(CollatedOrder(identifier, collation));
+            else
+                query.OrderBy(physicalName);
         }
         else
         {
@@ -152,7 +160,9 @@ internal static class ComposableTerminalQueryComposer
             // the stored values' own order, in which 9 comes before 10.
             query.SelectRaw($"{operand} AS {SqlKataSyntax.Identifier(dialect, lovRelation.Names.Column())}")
                 .GroupByRaw(operand)
-                .OrderByRaw($"MIN({identifier})");
+                .OrderByRaw(text?.Collation is { } collation
+                    ? CollatedOrder($"MIN({identifier})", collation)
+                    : $"MIN({identifier})");
         }
 
         if (!string.IsNullOrEmpty(search))
@@ -163,8 +173,9 @@ internal static class ComposableTerminalQueryComposer
                 ReportDialect.Oracle or ReportDialect.Oracle11g => $"TO_CHAR({identifier})",
                 _ => $"CAST({identifier} AS TEXT)",
             };
+            var fold = text?.FoldFunction ?? "LOWER";
             query.WhereRaw(
-                $"LOWER({searchable}) LIKE LOWER(?){SqlLikePattern.EscapeClause}",
+                $"{fold}({searchable}) LIKE {fold}(?){SqlLikePattern.EscapeClause}",
                 SqlLikePattern.Contains(search, dialect));
         }
 
@@ -219,6 +230,7 @@ internal static class ComposableTerminalQueryComposer
         IReadOnlyList<ValidAggregate> aggregates,
         IReadOnlyList<ValidSort> effectiveSorts,
         ReportDialect dialect,
+        SqliteTextOptions? text,
         int maxRows)
     {
         var used = new HashSet<string>(
@@ -245,7 +257,7 @@ internal static class ComposableTerminalQueryComposer
             .ToList();
         var query = ComposableSqlPlanner.Project(grouped, projected);
         foreach (var sort in effectiveSorts.Take(breaks.Count))
-            ApplySort(query, sort, grouped.PhysicalColumns[sort.Column.Name], dialect);
+            ApplySort(query, sort, grouped.PhysicalColumns[sort.Column.Name], dialect, text);
         // Every page request materializes the whole subtotal set, one row per group. A break on a
         // high-cardinality column cannot produce more groups than the relation has rows, so the
         // definition's row ceiling bounds this query exactly as it bounds an unpaged export.
@@ -351,6 +363,13 @@ internal static class ComposableTerminalQueryComposer
     }
 
     /// <summary>
+    /// Orders by a collation first and then by the value itself. A collation may hold two different values
+    /// equal, and without the second key a control break on such a column would not stay in one piece.
+    /// </summary>
+    private static string CollatedOrder(string operand, string collation, string direction = "", string nulls = "")
+        => $"{operand} COLLATE {collation}{direction}{nulls}, {operand}{direction}";
+
+    /// <summary>
     /// Applies validated sort terms to a terminal SQL query.
     /// </summary>
     /// <param name="query">The mutable terminal query to order.</param>
@@ -362,8 +381,24 @@ internal static class ComposableTerminalQueryComposer
         Query query,
         ValidSort sort,
         string physicalName,
-        ReportDialect dialect)
+        ReportDialect dialect,
+        SqliteTextOptions? text)
     {
+        if (text?.Collation is { } collation && sort.Column.Kind == ColumnKind.Text)
+        {
+            var ordered = CollatedOrder(
+                SqlKataSyntax.Identifier(dialect, physicalName),
+                collation,
+                sort.Dir == SortDir.Asc ? " ASC" : " DESC",
+                sort.Nulls switch
+                {
+                    null => "",
+                    NullPlacement.First => " NULLS FIRST",
+                    _ => " NULLS LAST",
+                });
+            query.OrderByRaw(ordered);
+            return;
+        }
         if (sort.Nulls is null)
         {
             if (sort.Dir == SortDir.Asc) query.OrderBy(physicalName);

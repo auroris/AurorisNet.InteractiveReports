@@ -85,8 +85,10 @@ public sealed partial class ConfigurationReportDefinitionStore :
             // produces the normal sanitized configuration error without making persistence a
             // prerequisite for ordinary report definitions.
             var savedConfig = _registry.ResolveStoreConfig(_options.CurrentValue.SavedReports);
-            return ValueTask.FromResult<ReportDefinition?>(
-                SavedReportsListingDefinition.Create(savedConfig));
+            var listing = SavedReportsListingDefinition.Create(savedConfig);
+            if (listing.Dialect == ReportDialect.Sqlite)
+                listing.SqliteText = _registry.ResolveSqliteText(savedConfig.ConnectionName);
+            return ValueTask.FromResult<ReportDefinition?>(listing);
         }
 
         var reports = _options.CurrentValue.Reports;
@@ -180,6 +182,7 @@ public sealed partial class ConfigurationReportDefinitionStore :
         {
             def.Dialect = registry.ResolveDialect(def.Connection);
         }
+        def.SqliteText = def.Dialect == ReportDialect.Sqlite ? registry.ResolveSqliteText(def.Connection) : null;
 
         // The base SELECT becomes a derived table. Scan it using the connection's SQL syntax.
         bool endsWithOrderBy;
