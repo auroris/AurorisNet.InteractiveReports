@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Claims;
@@ -154,12 +155,82 @@ public sealed class ViewerPageHttpTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
 
         // The name is a key into the embedded resources and never a path.
-        foreach (var missing in new[] { "nope.js", "..%2Fappsettings.json", "ir.js.bak" })
+        foreach (var missing in new[] { "nope.js", "..%2Fappsettings.json", "ir.js.bak", "ir.js.br", "ir.js.gz" })
         {
             using var response = await _client.GetAsync("/api/reports/ui/" + missing, ct);
             Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         }
     }
+
+    [Theory]
+    [InlineData("ir.js")]
+    [InlineData("ir-admin.js")]
+    [InlineData("ir-chart.js")]
+    [InlineData("help.en.html")]
+    public async Task A_packaged_asset_is_served_in_the_form_that_the_browser_accepts(string file)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        async Task<HttpResponseMessage> Get(string? accept, EntityTagHeaderValue? held = null)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, "/api/reports/ui/" + file);
+            if (accept is not null) request.Headers.TryAddWithoutValidation("Accept-Encoding", accept);
+            if (held is not null) request.Headers.IfNoneMatch.Add(held);
+            return await _client.SendAsync(request, ct);
+        }
+
+        using var plain = await Get(null);
+        // `npm run build` makes the copies. Without that step there is only the plain form to serve.
+        var built = typeof(UiEndpoints).Assembly.GetManifestResourceNames();
+        Assert.SkipUnless(built.Contains($"InteractiveReport.Client.Json.Ui.{file}.br"), "Ui/dist holds no compressed copies");
+        var content = await plain.Content.ReadAsByteArrayAsync(ct);
+        Assert.Empty(plain.Content.Headers.ContentEncoding);
+        Assert.Equal(["Accept-Encoding"], plain.Headers.Vary);
+
+        using var brotli = await Get("gzip, deflate, br, zstd");
+        Assert.Equal(["br"], brotli.Content.Headers.ContentEncoding);
+        Assert.Equal(["Accept-Encoding"], brotli.Headers.Vary);
+        Assert.Equal(plain.Content.Headers.ContentType, brotli.Content.Headers.ContentType);
+        var packed = await brotli.Content.ReadAsByteArrayAsync(ct);
+        Assert.True(packed.Length < content.Length);
+        Assert.Equal(content, Unpack(new BrotliStream(new MemoryStream(packed), CompressionMode.Decompress)));
+
+        using var gzip = await Get("gzip");
+        Assert.Equal(["gzip"], gzip.Content.Headers.ContentEncoding);
+        Assert.Equal(content, Unpack(new GZipStream(await gzip.Content.ReadAsStreamAsync(ct), CompressionMode.Decompress)));
+
+        // Each form has its own tag, and a tag only spares the form it belongs to.
+        Assert.Equal(3, new[] { plain, brotli, gzip }.Select(response => response.Headers.ETag!.Tag).Distinct().Count());
+        using var held = await Get("br", brotli.Headers.ETag);
+        Assert.Equal(HttpStatusCode.NotModified, held.StatusCode);
+        Assert.Equal(["Accept-Encoding"], held.Headers.Vary);
+        Assert.Equal(brotli.Headers.ETag, held.Headers.ETag);
+        using var other = await Get("br", plain.Headers.ETag);
+        Assert.Equal(HttpStatusCode.OK, other.StatusCode);
+        using var weakened = await Get("br", new EntityTagHeaderValue(brotli.Headers.ETag!.Tag, isWeak: true));
+        Assert.Equal(HttpStatusCode.NotModified, weakened.StatusCode);
+
+        static byte[] Unpack(Stream stream)
+        {
+            using var result = new MemoryStream();
+            using (stream) stream.CopyTo(result);
+            return result.ToArray();
+        }
+    }
+
+    [Theory]
+    [InlineData("", null)]
+    [InlineData("br", "br")]
+    [InlineData("gzip, br", "br")]
+    [InlineData("br;q=0.5, gzip", "gzip")]
+    [InlineData("br;q=0, gzip;q=0.1", "gzip")]
+    [InlineData("deflate, zstd", null)]
+    [InlineData("*", "br")]
+    [InlineData("*;q=0, gzip", "gzip")]
+    [InlineData("identity, br;q=0.5", null)]
+    [InlineData("GZIP", "gzip")]
+    public void The_encoding_that_the_browser_ranks_highest_is_chosen(string accepted, string? expected)
+        => Assert.Equal(expected, UiEndpoints.ChooseEncoding(
+            accepted.Length == 0 ? [] : Microsoft.Net.Http.Headers.StringWithQualityHeaderValue.ParseList([accepted]), ["br", "gzip"]));
 
     [Fact]
     public async Task The_admin_shell_serves_the_admin_bundle()

@@ -16,22 +16,38 @@ internal static class UiEndpoints
 {
     private const string ResourcePrefix = "InteractiveReport.Client.Json.Ui.";
 
-    // ETags hash the content — an assembly-version tag would serve stale 304s across rebuilds
-    // of the same version (bitten during development, would bite ops too).
-    private static readonly Dictionary<string, (string ResourceName, string ETag)> Resources =
-        typeof(UiEndpoints).Assembly.GetManifestResourceNames()
-            .Where(n => n.StartsWith(ResourcePrefix, StringComparison.Ordinal))
-            .ToDictionary(
-                n => n[ResourcePrefix.Length..],
-                n => (n, ComputeETag(n)),
-                StringComparer.OrdinalIgnoreCase);
+    // The build puts a compressed copy beside an asset, under its name with one of these endings. Brotli comes
+    // first because it is the smaller of the two.
+    private static readonly (string Encoding, string Extension)[] Encodings = [("br", ".br"), ("gzip", ".gz")];
 
-    /// <summary>
-    /// Computes a stable content hash for one embedded asset.
-    /// </summary>
-    /// <param name="resourceName">The assembly manifest resource name.</param>
-    /// <returns>A quoted ETag derived from the embedded resource content.</returns>
-    /// <remarks>Reads and disposes the embedded resource stream.</remarks>
+    // ETags hash the content — an assembly-version tag would serve stale 304s across rebuilds
+    // of the same version (bitten during development, would bite ops too). Each encoding is a representation of
+    // its own, so each has the tag of its own bytes.
+    private static readonly Dictionary<string, Asset> Assets = Load();
+
+    private sealed record Representation(string Resource, string ETag);
+
+    private sealed record Asset(Representation Plain, IReadOnlyDictionary<string, Representation> Compressed);
+
+    private static Dictionary<string, Asset> Load()
+    {
+        var resources = typeof(UiEndpoints).Assembly.GetManifestResourceNames()
+            .Where(name => name.StartsWith(ResourcePrefix, StringComparison.Ordinal))
+            .ToDictionary(
+                name => name[ResourcePrefix.Length..],
+                name => new Representation(name, ComputeETag(name)),
+                StringComparer.OrdinalIgnoreCase);
+        // A copy is a form of its asset and no file that a browser can ask for by name.
+        return resources
+            .Where(pair => !Encodings.Any(encoding => pair.Key.EndsWith(encoding.Extension, StringComparison.OrdinalIgnoreCase)))
+            .ToDictionary(
+                pair => pair.Key,
+                pair => new Asset(pair.Value, Encodings
+                    .Where(encoding => resources.ContainsKey(pair.Key + encoding.Extension))
+                    .ToDictionary(encoding => encoding.Encoding, encoding => resources[pair.Key + encoding.Extension])),
+                StringComparer.OrdinalIgnoreCase);
+    }
+
     private static string ComputeETag(string resourceName)
     {
         using var stream = typeof(UiEndpoints).Assembly.GetManifestResourceStream(resourceName)!;
@@ -39,25 +55,67 @@ internal static class UiEndpoints
     }
 
     /// <summary>
-    /// Serves one known embedded asset with conditional-request and content-type handling.
+    /// Serves one packaged browser asset, compressed when the browser accepts an encoding that the package holds.
     /// </summary>
-    /// <param name="file">The route-relative embedded asset name.</param>
+    /// <param name="file">The requested asset name.</param>
     /// <param name="ctx">The current HTTP request and response context.</param>
-    /// <returns>The HTTP result to send to the client.</returns>
-    /// <remarks>Writes cache validators to the response and opens an embedded stream when the asset is returned.</remarks>
+    /// <returns>The asset, a not-modified answer when the browser holds the same form of it, or not found.</returns>
+    /// <remarks>Writes <c>Cache-Control</c>, <c>ETag</c>, <c>Vary</c> and <c>Content-Encoding</c>.</remarks>
     internal static IResult Serve(string file, HttpContext ctx)
     {
         // Invariant: pure dictionary lookup — the route value never touches the filesystem.
-        if (!Resources.TryGetValue(file, out var entry))
+        if (!Assets.TryGetValue(file, out var asset))
             return Results.NotFound();
 
+        var encoding = ChooseEncoding(
+            ctx.Request.GetTypedHeaders().AcceptEncoding,
+            Encodings.Select(known => known.Encoding).Where(asset.Compressed.ContainsKey));
+        var chosen = encoding is null ? asset.Plain : asset.Compressed[encoding];
         ctx.Response.Headers[HeaderNames.CacheControl] = "no-cache";
-        ctx.Response.Headers[HeaderNames.ETag] = entry.ETag;
-        if (ctx.Request.Headers.IfNoneMatch.Any(v => v == entry.ETag))
+        ctx.Response.Headers[HeaderNames.ETag] = chosen.ETag;
+        // Without this, a cache would hand the compressed form to a browser that did not ask for it.
+        if (asset.Compressed.Count > 0) ctx.Response.Headers.Append(HeaderNames.Vary, HeaderNames.AcceptEncoding);
+
+        // A server in between may have weakened the tag, for example by compressing an uncompressed answer.
+        var tag = new EntityTagHeaderValue(chosen.ETag);
+        if (ctx.Request.GetTypedHeaders().IfNoneMatch.Any(held =>
+                held.Equals(EntityTagHeaderValue.Any) || held.Compare(tag, useStrongComparison: false)))
             return Results.StatusCode(StatusCodes.Status304NotModified);
 
-        var stream = typeof(UiEndpoints).Assembly.GetManifestResourceStream(entry.ResourceName)!;
+        if (encoding is not null) ctx.Response.Headers[HeaderNames.ContentEncoding] = encoding;
+        var stream = typeof(UiEndpoints).Assembly.GetManifestResourceStream(chosen.Resource)!;
         return Results.Stream(stream, ContentType(file));
+    }
+
+    /// <summary>
+    /// Chooses the available encoding that the browser likes best. Between equals, the first available one wins.
+    /// </summary>
+    /// <param name="accepted">The parsed <c>Accept-Encoding</c> header.</param>
+    /// <param name="available">The encodings the asset has, the smallest form first.</param>
+    /// <returns>The encoding, or <see langword="null"/> for the plain asset.</returns>
+    internal static string? ChooseEncoding(
+        IList<StringWithQualityHeaderValue> accepted,
+        IEnumerable<string> available)
+    {
+        // A browser that sends no header accepts anything, but it also never asked for compression.
+        if (accepted.Count == 0) return null;
+        double? Quality(string name) => accepted
+            .Where(item => item.Value.Equals(name, StringComparison.OrdinalIgnoreCase))
+            .Select(item => item.Quality ?? 1)
+            .Cast<double?>()
+            .FirstOrDefault();
+        var others = Quality("*");
+        // The plain form is always acceptable unless the browser ranks it.
+        var best = Quality("identity") ?? 0;
+        string? chosen = null;
+        foreach (var encoding in available)
+        {
+            var quality = Quality(encoding) ?? others ?? 0;
+            if (quality <= 0 || quality < best || chosen is not null && quality == best) continue;
+            best = quality;
+            chosen = encoding;
+        }
+        return chosen;
     }
 
     /// <summary>

@@ -482,6 +482,8 @@ Directory entries come first, in the directory's order. Known identities follow 
 
 The table uses the default prefixes. Every route that reads a request body requires `Content-Type: application/json`, with or without a `charset`. ASP.NET Core routing answers another content type with an empty `415`, and the route answers a request with no `Content-Type` with `415` and `IR-1103`. A browser sends a POST without a content type to a same-site URL with the signed-in person's cookie and no CORS preflight, so the requirement keeps a page on a sibling subdomain from saving or uploading on that person's behalf. Responses carry `Cache-Control: no-store`, except the browser assets, which use `no-cache` with an `ETag`.
 
+The scripts and help pages are packed with a Brotli and a gzip copy, and the route serves the one that the browser's `Accept-Encoding` ranks highest, with `Vary: Accept-Encoding` and an `ETag` for each form. `ir.js` is then about 84 kB and not 310 kB, with no compression set up on the site. Response compression in ASP.NET Core or IIS leaves these answers alone, because they are encoded already.
+
 | Method and route | What it does |
 |---|---|
 | `GET /api/reports` | Lists the configured reports the caller may view, as `{ name, title }`, ordered by title. |

@@ -17,14 +17,15 @@ On Linux, install Chromium with `npx playwright install --with-deps chromium` so
 
 | Command | What it does |
 |---|---|
-| `npm run build` | Runs the three build steps below, in order. |
+| `npm run build` | Runs the build steps: `build:client`, `build:help`, `build:compress` and `build:dotnet`, in this order. |
 | `npm run build:client` | Bundles `src/client` with esbuild into `src/InteractiveReport.Client.Json/Ui/dist`: `ir.js`, `ir-admin.js` and `ir-chart.js`, with source maps. |
 | `npm run build:help` | Takes the documentation screenshots, then renders the user guide into `Ui/dist/help.en.html`. |
 | `npm run build:dotnet` | Builds `InteractiveReport.slnx`. |
+| `npm run build:compress` | Writes a Brotli and a gzip copy of each script and help page into `Ui/dist`. The client and help builds remove the old copies, so a page never gets an outdated one. Until this step runs, the server sends the files uncompressed. |
 | `npm run build:watch` | Rebuilds the bundles when a client source file changes. `npm run start:dev` is the same command. |
 | `npm run start` | Runs Workbench without building it. |
 
-`Ui/dist` is not committed. The `Client.Json` project embeds its files, so a fresh checkout must run the client build before it runs the packaged UI. A Release build and `dotnet pack` fail with instructions when the bundles are missing.
+`Ui/dist` is not committed. The `Client.Json` project embeds its files, so a fresh checkout must run the client build before it runs the packaged UI. A Release build and `dotnet pack` fail with instructions when the bundles are missing, and `dotnet pack` also when their compressed copies are.
 
 Put private Preact styles in a co-located `*.module.css` file and export its class map from `src/client/styles.js`. Components import that map from `src/client/.generated/styles.js`. The client build combines the module rules and shared `ir.css` into the stylesheet installed in each widget’s shadow root. Run `npm run build:client` before running source tests that import component styles directly. `npm test` includes this build, and watch mode picks up CSS-only edits.
 

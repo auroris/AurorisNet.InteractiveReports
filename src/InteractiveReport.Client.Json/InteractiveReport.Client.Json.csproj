@@ -30,6 +30,7 @@
   </Target>
   <Target Name="EnsureUiBundlesOnPack" BeforeTargets="GenerateNuspec">
     <Error Condition="!Exists('$(MSBuildProjectDirectory)\Ui\dist\ir.js') or !Exists('$(MSBuildProjectDirectory)\Ui\dist\ir-admin.js') or !Exists('$(MSBuildProjectDirectory)\Ui\dist\ir-chart.js')" Text="InteractiveReport.Client.Json: Ui\dist is missing the browser bundles (ir.js, ir-admin.js, ir-chart.js). Run 'npm ci &amp;&amp; npm run build' at the repository root first." />
+    <Error Condition="!Exists('$(MSBuildProjectDirectory)\Ui\dist\ir.js.br') or !Exists('$(MSBuildProjectDirectory)\Ui\dist\ir.js.gz')" Text="InteractiveReport.Client.Json: Ui\dist is missing the compressed copies of the browser bundles. Run 'npm run build' or 'npm run build:compress' at the repository root first." />
   </Target>
 
 </Project>
