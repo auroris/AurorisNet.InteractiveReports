@@ -74,6 +74,22 @@ public static class HtmlReportPresentation
 
     /// <summary>Renders a report with a plain-text line beneath the row counts.</summary>
     public static string Render(string title, ReportResult result, string scope, string pageSize, bool landscape, string? metadata)
+        => Render(title, result, scope, pageSize, landscape, metadata, culture: null);
+
+    /// <summary>
+    /// Renders the document in the language of a culture: its own words, the separators of numbers, the month and
+    /// weekday names of date masks, and the <c>lang</c> attribute.
+    /// </summary>
+    /// <param name="title">The heading and the document title.</param>
+    /// <param name="result">The report result to render.</param>
+    /// <param name="scope"><c>all</c> for every matching row, or <c>page</c> for the current page.</param>
+    /// <param name="pageSize">The paper size: <c>A3</c>, <c>A4</c>, <c>A5</c>, <c>Letter</c>, <c>Legal</c> or <c>Tabloid</c>.</param>
+    /// <param name="landscape">Whether the paper is turned on its side.</param>
+    /// <param name="metadata">An optional second line under the title, in the host's own words.</param>
+    /// <param name="culture">A French culture for Canadian French; any other, or null, for English.</param>
+    /// <returns>A complete HTML document with its styles included.</returns>
+    /// <exception cref="HtmlReportSizeLimitException">Thrown when the document exceeds <see cref="MaximumCharacters"/>.</exception>
+    public static string Render(string title, ReportResult result, string scope, string pageSize, bool landscape, string? metadata, CultureInfo? culture)
     {
         ArgumentNullException.ThrowIfNull(title);
         ArgumentNullException.ThrowIfNull(result);
@@ -84,22 +100,28 @@ public static class HtmlReportPresentation
             "A3" or "A4" or "A5" or "Letter" or "Legal" => pageSize + (landscape ? " landscape" : " portrait"),
             _ => throw new ArgumentOutOfRangeException(nameof(pageSize)),
         };
-        var table = CsvReportPresentation.Render(result);
+        var words = FileLanguage.For(culture);
+        var table = CsvReportPresentation.Render(result, words, words.Format);
         var hasTotals = result.Aggregates.Values.Any(v => v.Count > 0)
             || result.BreakTotals.Any(b => b.Aggregates.Values.Any(v => v.Count > 0));
         var columnCount = Math.Max(1, table.Columns.Count + (hasTotals ? 1 : 0));
-        var html = new StringBuilder("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>")
+        var html = new StringBuilder("<!doctype html><html lang=\"").Append(words.Format.Tag).Append("\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>")
             .Append(E(title)).Append("</title><style>")
             .Append("@page{size:").Append(paper)
             .Append(";margin:20mm 15mm}").Append(Styles)
             .Append("</style></head><body><main class=\"report\"><header class=\"report-header\"><h1 id=\"report-title\">").Append(E(title)).Append("</h1><p class=\"report-meta\">")
-            .Append(scope == "all" ? "All matching rows" : $"Current page ({result.Page.Index})")
-            .Append(" · ").Append(result.Rows.Count).Append(" of ").Append(result.TotalRows).Append(" rows</p>");
+            .Append(scope == "all" ? words.AllRows : words.CurrentPage(result.Page.Index))
+            .Append(" · ").Append(words.RowCount(result.Rows.Count, result.TotalRows)).Append("</p>");
         if (!string.IsNullOrEmpty(metadata))
             html.Append("<p class=\"report-meta\">").Append(E(metadata)).Append("</p>");
         html.Append("</header>");
         if (result.Ignored.Count > 0)
-            html.Append("<p class=\"notice\">Some saved settings no longer apply: ").Append(E(string.Join("; ", result.Ignored.Select(x => x.Detail)))).Append("</p>");
+        {
+            var details = E(string.Join("; ", result.Ignored.Select(x => x.Detail)));
+            // The server words each detail in English, whatever the language of the document.
+            html.Append("<p class=\"notice\">").Append(words.Ignored)
+                .Append(words == FileLanguage.English ? details : $"<span lang=\"en\">{details}</span>").Append("</p>");
+        }
         var isChart = false;
         var active = result.Document?.ActiveTable;
         var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -111,9 +133,9 @@ public static class HtmlReportPresentation
             active = activeTable.From;
         }
         html.Append("<div class=\"table-wrap\"><table aria-labelledby=\"report-title\" style=\"--column-count:").Append(columnCount).Append("\">");
-        if (isChart) html.Append("<caption>Chart data</caption>");
+        if (isChart) html.Append($"<caption>{words.ChartData}</caption>");
         html.Append("<thead><tr>");
-        if (hasTotals) html.Append("<th scope=\"col\" class=\"row-label\"><span class=\"visually-hidden\">Summary</span></th>");
+        if (hasTotals) html.Append($"<th scope=\"col\" class=\"row-label\"><span class=\"visually-hidden\">{words.Summary}</span></th>");
         foreach (var column in table.Columns)
             html.Append(column.Type == "number" ? "<th scope=\"col\" class=\"number\">" : "<th scope=\"col\">").Append(E(column.Label)).Append("</th>");
         html.Append("</tr></thead><tbody>");
@@ -124,17 +146,17 @@ public static class HtmlReportPresentation
             var group = source is null ? null : result.BreakTotals.FirstOrDefault(b => b.Key.All(k => source.TryGetValue(k.Key, out var value) && SameBreakValue(value, k.Value)));
             if (group != previous)
             {
-                if (previous is not null) Totals(previous.Aggregates, "Subtotal");
+                if (previous is not null) Totals(previous.Aggregates, words.Subtotal);
                 if (group is not null) html.Append("<tr class=\"break\"><th colspan=\"").Append(columnCount).Append("\">")
-                    .Append(E(string.Join(" · ", group.Key.Select(k => $"{table.Columns.FirstOrDefault(c => c.Name.Equals(k.Key, StringComparison.OrdinalIgnoreCase))?.Label ?? k.Key}: {Text(k.Value)}"))))
+                    .Append(E(string.Join(" · ", group.Key.Select(k => $"{table.Columns.FirstOrDefault(c => c.Name.Equals(k.Key, StringComparison.OrdinalIgnoreCase))?.Label ?? k.Key}{words.Colon} {words.Text(k.Value)}"))))
                     .Append("</th></tr>");
                 previous = group;
             }
             Row(table.Rows[index]);
         }
-        if (previous is not null && !result.BreakContinues) Totals(previous.Aggregates, "Subtotal");
-        if (table.Rows.Count == 0) html.Append("<tr><td class=\"empty\" colspan=\"").Append(columnCount).Append("\">No matching rows.</td></tr>");
-        if (table.Rows.Count == result.Rows.Count) Totals(result.Aggregates, "All matching rows", grand: true);
+        if (previous is not null && !result.BreakContinues) Totals(previous.Aggregates, words.Subtotal);
+        if (table.Rows.Count == 0) html.Append("<tr><td class=\"empty\" colspan=\"").Append(columnCount).Append("\">").Append(words.NoRows).Append("</td></tr>");
+        if (table.Rows.Count == result.Rows.Count) Totals(result.Aggregates, words.AllRows, grand: true);
         html.Append("</tbody></table></div></main></body></html>");
         CheckSize();
         return html.ToString();
@@ -153,7 +175,7 @@ public static class HtmlReportPresentation
             foreach (var column in table.Columns)
             {
                 values.TryGetValue(column.Name, out var value);
-                html.Append(column.Type == "number" ? "<td class=\"number\">" : "<td>").Append(E(Text(value))).Append("</td>");
+                html.Append(column.Type == "number" ? "<td class=\"number\">" : "<td>").Append(E(words.Text(value))).Append("</td>");
             }
             html.Append("</tr>");
             CheckSize();
@@ -168,8 +190,8 @@ public static class HtmlReportPresentation
                 var projected = CsvReportPresentation.Render(new ReportResult {
                     Columns = result.Columns, AvailableColumns = result.AvailableColumns, ConfiguredLabels = result.ConfiguredLabels,
                     Document = result.Document, Rows = [row], Page = result.Page, TotalRows = 1, Ignored = [],
-                });
-                Row(projected.Rows[0], $"{label} — {fn}", total: true, grand: grand);
+                }, words, words.Format);
+                Row(projected.Rows[0], $"{label} — {words.FunctionInText(fn)}", total: true, grand: grand);
             }
         }
     }
@@ -182,13 +204,6 @@ public static class HtmlReportPresentation
         if (right is long && left is double) return SameBreakValue(right, left);
         return Equals(left, right);
     }
-
-    private static string Text(object? value) => value switch {
-        null => "", CsvFormattedValue formatted => formatted.Text,
-        DateTime date => date.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
-        DateTimeOffset date => date.ToString("yyyy-MM-dd HH:mm:ss zzz", CultureInfo.InvariantCulture),
-        IFormattable formatted => formatted.ToString(null, CultureInfo.InvariantCulture), _ => value.ToString() ?? "",
-    };
 }
 
 /// <summary>The complete HTML document exceeds the supported export size.</summary>

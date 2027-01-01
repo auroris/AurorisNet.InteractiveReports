@@ -287,6 +287,41 @@ public sealed class FeatureWhitelistHttpTests : IAsyncLifetime
     }
 
     [Theory]
+    [InlineData("", null, "en")]
+    [InlineData("", "fr-CA,fr;q=0.9,en;q=0.8", "fr-CA")]
+    [InlineData("", "fr;q=0.2, en;q=0.9", "en")]
+    // The page's own language comes before the browser's preferences.
+    [InlineData("?appCulture=fr-CA", "en-US", "fr-CA")]
+    [InlineData("?APPCULTURE=fr", "en-US", "fr-CA")]
+    [InlineData("?appCulture=en-US", "fr-CA", "en")]
+    [InlineData("?appCulture=de", "fr-CA", "en")]
+    [InlineData("?appCulture=", "fr-CA", "fr-CA")]
+    public async Task A_file_is_written_in_the_language_of_the_page(string query, string? accept, string expected)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/download/open/html" + query) { Content = JsonContent.Create(new { }) };
+        if (accept is not null) request.Headers.TryAddWithoutValidation("Accept-Language", accept);
+        using var response = await _client.SendAsync(request, TestContext.Current.CancellationToken);
+        response.EnsureSuccessStatusCode();
+        var html = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.StartsWith($"<!doctype html><html lang=\"{expected}\">", html);
+        Assert.Contains(expected == "en" ? "2 of 2 rows" : "2 lignes sur 2", html);
+    }
+
+    [Fact]
+    public void A_host_writer_that_knows_no_language_is_still_called()
+    {
+        IInteractiveReportDownloadWriter writer = new PlainWriter();
+        Assert.Equal("orders.txt", writer.Write("orders", "txt", null!, "Title", System.Globalization.CultureInfo.GetCultureInfo("fr-CA")).FileName);
+    }
+
+    private sealed class PlainWriter : IInteractiveReportDownloadWriter
+    {
+        public IReadOnlyCollection<string> SupportedFormats => ["txt"];
+        public InteractiveReportDownloadFile Write(string reportName, string format, ReportResult result)
+            => new((_, _) => Task.CompletedTask, $"{reportName}.{format}", "text/plain");
+    }
+
+    [Theory]
     [InlineData("locked", HttpStatusCode.Forbidden, "IR-1100")]
     [InlineData("capped", HttpStatusCode.UnprocessableEntity, "IR-1102")]
     [InlineData("oversized", HttpStatusCode.UnprocessableEntity, "IR-1102")]

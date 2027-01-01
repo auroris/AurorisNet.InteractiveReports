@@ -27,10 +27,25 @@ public static class CsvReportPresentation
     /// label. Browser HTML and CSS have no CSV representation and are never emitted.
     /// </summary>
     public static CsvReportTable Render(ReportResult result)
+        => Render(result, culture: null);
+
+    /// <summary>
+    /// Projects the same table with the headings and total labels that the server makes up, such as
+    /// <c>sum(Amount)</c>, in the language of a culture. Values keep their invariant form, because a CSV file is
+    /// read by programs.
+    /// </summary>
+    /// <param name="result">The report result to project.</param>
+    /// <param name="culture">A French culture for Canadian French words; any other, or null, for English ones.</param>
+    /// <returns>The visible columns and the rows, formatted one at a time as they are read.</returns>
+    public static CsvReportTable Render(ReportResult result, CultureInfo? culture)
+        => Render(result, FileLanguage.For(culture), FormatLanguage.English);
+
+    /// <summary>Projects a result with its words in one language and its values formatted in another.</summary>
+    internal static CsvReportTable Render(ReportResult result, FileLanguage words, FormatLanguage values)
     {
         ArgumentNullException.ThrowIfNull(result);
 
-        var presentation = ResolvePresentation(result.Document, result.ConfiguredLabels);
+        var presentation = ResolvePresentation(result.Document, result.ConfiguredLabels, words);
         var metadata = result.AvailableColumns
             .Concat(result.Columns)
             .GroupBy(column => column.Name, StringComparer.OrdinalIgnoreCase)
@@ -38,9 +53,11 @@ public static class CsvReportPresentation
         var columns = result.Columns
             .Select(column => presentation.Labels.TryGetValue(column.Name, out var label)
                 ? column with { Label = label }
-                : column)
+                : presentation.Generated.Contains(column.Name)
+                    ? column with { Label = words.Heading(column.Label) }
+                    : column)
             .ToArray();
-        var totals = PivotTotals(result, columns, presentation.Pivot);
+        var totals = PivotTotals(result, columns, presentation.Pivot, words);
         var sourceRows = result.Rows.Concat(totals);
         var decimalColumns = columns
             .Where(column => IsNumber(column)
@@ -62,7 +79,8 @@ public static class CsvReportPresentation
                     column,
                     value,
                     format,
-                    decimalColumns.Contains(column.Name));
+                    decimalColumns.Contains(column.Name),
+                    values);
             }
             return (IReadOnlyDictionary<string, object?>)rendered;
         });
@@ -77,7 +95,8 @@ public static class CsvReportPresentation
         ColumnInfo column,
         object? value,
         ColumnFormat? format,
-        bool decimalColumn)
+        bool decimalColumn,
+        FormatLanguage language)
     {
         var renderer = format?.DisplayAs?.Trim();
         if (string.Equals(renderer, "action", StringComparison.OrdinalIgnoreCase))
@@ -89,7 +108,7 @@ public static class CsvReportPresentation
             var text = RawString(url).Trim();
             return IsAllowedUrl(text, image: true)
                 ? text
-                : Formatted(value, RenderText(value, column, decimalColumn, format.Mask));
+                : Formatted(value, RenderText(value, column, decimalColumn, format.Mask, language));
         }
 
         if (string.Equals(renderer, "link", StringComparison.OrdinalIgnoreCase))
@@ -111,7 +130,8 @@ public static class CsvReportPresentation
                 string.Equals(textColumn.Name, column.Name, StringComparison.OrdinalIgnoreCase)
                     ? decimalColumn
                     : HasFraction(textValue),
-                textFormat?.Mask);
+                textFormat?.Mask,
+                language);
             if (string.IsNullOrEmpty(text))
                 return IsAllowedUrl(url, image: false)
                     ? url
@@ -121,7 +141,7 @@ public static class CsvReportPresentation
 
         return format?.Mask is null
             ? value
-            : Formatted(value, RenderText(value, column, decimalColumn, format.Mask));
+            : Formatted(value, RenderText(value, column, decimalColumn, format.Mask, language));
     }
 
     /// <summary>
@@ -146,24 +166,25 @@ public static class CsvReportPresentation
         object? value,
         ColumnInfo column,
         bool decimalColumn,
-        string? mask)
+        string? mask,
+        FormatLanguage language)
     {
         if (value is null) return null;
 
         if (IsNumber(column) && TryDecimal(value, out var number))
         {
-            var masked = FormatCodes.FormatNumber(number, mask);
+            var masked = FormatCodes.FormatNumber(number, mask, language);
             if (masked is not null)
                 return masked;
             var unmasked = !decimalColumn && decimal.Truncate(number) == number
                 ? number.ToString("0", CultureInfo.InvariantCulture)
-                : number.ToString("N2", CultureInfo.InvariantCulture);
+                : language.Localize(number.ToString("N2", CultureInfo.InvariantCulture));
             return unmasked;
         }
 
         if (IsDate(column) && TryDate(value, out var date))
         {
-            return FormatCodes.FormatDate(date, mask)
+            return FormatCodes.FormatDate(date, mask, language)
                 ?? (date.TimeOfDay == TimeSpan.Zero
                     ? date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
                     : date.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture));
@@ -181,9 +202,11 @@ public static class CsvReportPresentation
 
     private static Presentation ResolvePresentation(
         ReportState? document,
-        IReadOnlyDictionary<string, string> configuredLabels)
+        IReadOnlyDictionary<string, string> configuredLabels,
+        FileLanguage words)
     {
         var chain = TableChain(document);
+        var generated = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var labels = new Dictionary<string, string>(configuredLabels, StringComparer.OrdinalIgnoreCase);
         var formats = new Dictionary<string, ColumnFormat>(StringComparer.OrdinalIgnoreCase);
         TableComposable? lastShape = null;
@@ -191,7 +214,8 @@ public static class CsvReportPresentation
         for (var index = 0; index < chain.Count; index++)
         {
             var table = chain[index];
-            labels = ProjectLabels(labels, table);
+            labels = ProjectLabels(labels, table, words);
+            generated = GeneratedHeadings(generated, table);
             if (index > 0)
             {
                 formats = ProjectFormats(formats, table);
@@ -222,12 +246,13 @@ public static class CsvReportPresentation
             }
         }
 
-        return new Presentation(labels, formats, lastShape);
+        return new Presentation(labels, formats, lastShape, generated);
     }
 
     private static Dictionary<string, string> ProjectLabels(
         IReadOnlyDictionary<string, string> inherited,
-        ReportTable table)
+        ReportTable table,
+        FileLanguage words)
     {
         var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var column in table.Schema ?? [])
@@ -241,10 +266,39 @@ public static class CsvReportPresentation
             var source = LabelSource(table, column);
             if (source is null || !inherited.TryGetValue(source, out var sourceLabel))
                 continue;
-            result[column.Name] = ReplaceAggregateSource(column.Label, sourceLabel);
+            result[column.Name] = words.Heading(ReplaceAggregateSource(column.Label, sourceLabel));
         }
         return result;
     }
+
+    /// <summary>
+    /// Names the columns whose own label was made up from an aggregate: the count and the metrics of a shape,
+    /// and those that a later table passes on.
+    /// </summary>
+    private static HashSet<string> GeneratedHeadings(IReadOnlySet<string> inherited, ReportTable table)
+    {
+        var shape = Shape(table);
+        var metrics = (shape?.Values ?? []).Select(metric => metric.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var dimensions = (shape?.By ?? []).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var group = shape?.Kind.Trim().Equals("group", StringComparison.OrdinalIgnoreCase) == true;
+        return (table.Schema ?? [])
+            .Where(column => shape is null
+                ? inherited.Contains(column.Name)
+                // One pivot metric leaves a cell with its key alone, which is data.
+                : column.PivotMetricId is not null ? metrics.Count > 1
+                : metrics.Contains(column.Name) || group && !dimensions.Contains(column.Name) && !column.Computed)
+            .Select(column => column.Name)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static TableComposable? Shape(ReportTable table)
+        => (table.Composables ?? []).LastOrDefault(composable =>
+        {
+            var kind = composable.Kind.Trim();
+            return kind.Equals("group", StringComparison.OrdinalIgnoreCase)
+                || kind.Equals("pivot", StringComparison.OrdinalIgnoreCase)
+                || kind.Equals("chart", StringComparison.OrdinalIgnoreCase);
+        });
 
     private static Dictionary<string, ColumnFormat> ProjectFormats(
         IReadOnlyDictionary<string, ColumnFormat> inherited,
@@ -264,13 +318,7 @@ public static class CsvReportPresentation
     private static string? LabelSource(ReportTable table, ColumnInfo column)
     {
         if (column.FormatSource is not null) return column.FormatSource;
-        var shape = (table.Composables ?? []).LastOrDefault(composable =>
-        {
-            var kind = composable.Kind.Trim();
-            return kind.Equals("group", StringComparison.OrdinalIgnoreCase)
-                || kind.Equals("pivot", StringComparison.OrdinalIgnoreCase)
-                || kind.Equals("chart", StringComparison.OrdinalIgnoreCase);
-        });
+        var shape = Shape(table);
         if (shape is null) return column.Name;
 
         if (shape.Kind.Equals("group", StringComparison.OrdinalIgnoreCase))
@@ -290,7 +338,8 @@ public static class CsvReportPresentation
     private static IReadOnlyList<IReadOnlyDictionary<string, object?>> PivotTotals(
         ReportResult result,
         IReadOnlyList<ColumnInfo> columns,
-        TableComposable? lastShape)
+        TableComposable? lastShape,
+        FileLanguage words)
     {
         if (lastShape is null
             || !lastShape.Kind.Trim().Equals("pivot", StringComparison.OrdinalIgnoreCase)
@@ -316,7 +365,7 @@ public static class CsvReportPresentation
             var total = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
             foreach (var dimension in dimensions)
                 total[dimension] = dimension.Equals(firstDimension, StringComparison.OrdinalIgnoreCase)
-                    ? $"{TotalLabel(function)}:"
+                    ? words.FunctionLabel(function) + words.Colon
                     : null;
 
             var hasValue = false;
@@ -371,13 +420,6 @@ public static class CsvReportPresentation
             ? $"{label[..(open + 1)]}{sourceLabel}{label[close..]}"
             : label;
     }
-
-    private static string TotalLabel(string function) => function switch
-    {
-        "avg" => "Average",
-        "countDistinct" => "Count Distinct",
-        _ => char.ToUpperInvariant(function[0]) + function[1..],
-    };
 
     private static ColumnFormat Copy(ColumnFormat source) => new()
     {
@@ -494,5 +536,6 @@ public static class CsvReportPresentation
     private sealed record Presentation(
         IReadOnlyDictionary<string, string> Labels,
         IReadOnlyDictionary<string, ColumnFormat> Formats,
-        TableComposable? Pivot);
+        TableComposable? Pivot,
+        IReadOnlySet<string> Generated);
 }

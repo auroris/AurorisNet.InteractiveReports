@@ -376,7 +376,18 @@ The file is named after the definition's `title`, or its name when it has none, 
 
 CSV applies the report's labels and format masks, writes a link column as its link text and an image column as its URL, and omits hidden renderer source columns. Text that a spreadsheet would read as a formula is neutralized. The file starts with a UTF-8 byte order mark.
 
-HTML is one document with its styles included: labels, masks, control breaks and totals, with a data table in place of a chart. It is refused with `422` and `IR-1102` when the row cap cut the result or the document exceeds 4,194,304 characters. `HtmlReportPresentation.Render(title, result)` produces the same HTML for the application's own printing or document service; its optional arguments choose `A4`, `Letter` or `Legal` paper and landscape orientation.
+HTML is one document with its styles included: labels, masks, control breaks and totals, with a data table in place of a chart. It is refused with `422` and `IR-1102` when the row cap cut the result or the document exceeds 4,194,304 characters. `HtmlReportPresentation.Render(title, result)` produces the same HTML for the application's own printing or document service; its optional arguments choose the paper (`A3`, `A4`, `A5`, `Letter`, `Legal` or `Tabloid`), landscape orientation, a line of the application's own text under the title and the culture.
+
+### Language of a file
+
+A file is written in English or Canadian French. The route takes the language from the query parameter `appCulture`, in which the browser element states the language of its page, then from the application's request localization, then from `Accept-Language`, and otherwise uses English. Any French culture gives Canadian French, and any other culture gives English.
+
+| Format | What follows the language |
+|---|---|
+| HTML | The `lang` attribute, every word the document adds, the headings the server makes up (`sum(Amount)` becomes `Somme de Amount`), the separators of numbers, and the month and weekday names of date masks. |
+| CSV | The headings the server makes up and the labels of pivot total rows. Values keep their invariant form, because programs read them. |
+
+The application's own code passes a `CultureInfo` to `HtmlReportPresentation.Render` or `CsvReportPresentation.Render`. Without one they write English. `InteractiveReportHttpRequest.Culture(http)` gives the culture that the route would choose for a request. An application's own `IInteractiveReportDownloadWriter` receives the culture when it implements the `Write` member that has one.
 
 An unknown format answers `400` with `IR-1101`. The formats come from the registered `IInteractiveReportDownloadWriter`, which an application can replace with its own.
 

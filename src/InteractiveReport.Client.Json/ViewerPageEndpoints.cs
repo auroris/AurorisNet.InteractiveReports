@@ -1,7 +1,6 @@
 using System.Text.Encodings.Web;
 using InteractiveReport.AspNetCore;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Localization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -31,7 +30,7 @@ internal static class ViewerPageEndpoints
 
         var prefix = HtmlEncoder.Default.Encode(StripSegments(ctx, segments: 2));
         var encodedName = HtmlEncoder.Default.Encode(name);
-        var language = Language(ctx);
+        var language = InteractiveReportLanguage.ForPage(ctx);
         var fallback = language == "fr-CA"
             ? $"Cette page nécessite JavaScript et le script de rapport fourni ({prefix}/ui/ir.js). Si ce message demeure affiché, le chargement du script a échoué."
             : $"This page needs JavaScript and the packaged report script ({prefix}/ui/ir.js). If this message persists, the script failed to load.";
@@ -75,7 +74,7 @@ internal static class ViewerPageEndpoints
         if (!Enabled(ctx)) return Results.NotFound();
 
         var prefix = HtmlEncoder.Default.Encode(StripSegments(ctx, segments: 1));
-        var language = Language(ctx);
+        var language = InteractiveReportLanguage.ForPage(ctx);
         var title = language == "fr-CA"
             ? "Administration des rapports enregistrés"
             : "Saved report administration";
@@ -129,62 +128,6 @@ internal static class ViewerPageEndpoints
         ctx.Response.Headers.Append("Content-Security-Policy", "img-src 'self' data:");
         ctx.Response.Headers.CacheControl = "no-store";
         return Results.Content(html, "text/html; charset=utf-8");
-    }
-
-    /// <summary>
-    /// Respects an application's RequestLocalization middleware when present, then negotiates the
-    /// two packaged locales directly for the standalone pages. Components embedded by a host continue to
-    /// inherit that host page's lang.
-    /// </summary>
-    /// <param name="ctx">The current HTTP request and response context.</param>
-    /// <returns>The selected supported language code.</returns>
-    private static string Language(HttpContext ctx)
-    {
-        var requestCulture = ctx.Features.Get<IRequestCultureFeature>()
-            ?.RequestCulture.UICulture.Name;
-        var configured = SupportedLanguage(requestCulture);
-        if (configured is not null) return configured;
-
-        var bestLanguage = "en";
-        var bestQuality = -1d;
-        foreach (var item in ctx.Request.Headers.AcceptLanguage.ToString().Split(','))
-        {
-            var parts = item.Trim().Split(';', 2);
-            var candidate = SupportedLanguage(parts[0]);
-            if (candidate is null) continue;
-
-            var quality = 1d;
-            if (parts.Length == 2)
-            {
-                var parameter = parts[1].Trim();
-                if (parameter.StartsWith("q=", StringComparison.OrdinalIgnoreCase)
-                    && (!double.TryParse(parameter[2..], System.Globalization.NumberStyles.AllowDecimalPoint,
-                        System.Globalization.CultureInfo.InvariantCulture, out quality)
-                        || quality <= 0))
-                    continue;
-            }
-            if (quality <= bestQuality) continue;
-            bestLanguage = candidate;
-            bestQuality = quality;
-        }
-        return bestLanguage;
-    }
-
-    /// <summary>
-    /// Maps a requested culture to one of the packaged UI languages.
-    /// </summary>
-    /// <param name="language">The requested locale or language tag.</param>
-    /// <returns>The supported language code, or <see langword="null"/> when no match exists.</returns>
-    private static string? SupportedLanguage(string? language)
-    {
-        if (string.IsNullOrWhiteSpace(language)) return null;
-        if (language.Equals("fr", StringComparison.OrdinalIgnoreCase)
-            || language.StartsWith("fr-", StringComparison.OrdinalIgnoreCase))
-            return "fr-CA";
-        if (language.Equals("en", StringComparison.OrdinalIgnoreCase)
-            || language.StartsWith("en-", StringComparison.OrdinalIgnoreCase))
-            return "en";
-        return null;
     }
 
     /// <summary>

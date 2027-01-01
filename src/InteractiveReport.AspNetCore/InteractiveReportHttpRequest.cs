@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Metadata;
@@ -50,6 +51,30 @@ public static class InteractiveReportHttpRequest
             RequestServices = http.RequestServices,
             TraceIdentifier = http.TraceIdentifier,
         };
+    }
+
+    /// <summary>The query parameter in which a page states its language to the download route.</summary>
+    public const string CultureParameter = "appCulture";
+
+    /// <summary>
+    /// Chooses the language of a file made for a request: the page's own language from
+    /// <see cref="CultureParameter"/>, then the application's request localization, then the browser's
+    /// <c>Accept-Language</c>, then English.
+    /// </summary>
+    /// <param name="http">The request to read.</param>
+    /// <returns>Canadian French or English, the two packaged languages.</returns>
+    public static CultureInfo Culture(HttpContext http)
+    {
+        ArgumentNullException.ThrowIfNull(http);
+        try
+        {
+            return CultureInfo.GetCultureInfo(InteractiveReportLanguage.ForDownload(http));
+        }
+        catch (CultureNotFoundException)
+        {
+            // A host in invariant globalization mode knows no culture by name.
+            return CultureInfo.InvariantCulture;
+        }
     }
 
     /// <summary>Bounds a posted report document, including requests sent without Content-Length.</summary>

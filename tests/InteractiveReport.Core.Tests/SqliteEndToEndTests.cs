@@ -1,4 +1,5 @@
 using System.Data.Common;
+using InteractiveReport.Client.FileDownload;
 using InteractiveReport.Core.Execution;
 using InteractiveReport.Core.Model;
 using InteractiveReport.Core.Schema;
@@ -273,6 +274,39 @@ public sealed class SqliteEndToEndTests : IClassFixture<SqliteE2EFixture>
         Assert.Equal(ColumnKind.Text, schema.Lookup["ACTION_APPROVE"].Kind);
         Assert.False(schema.Lookup["ACTION_APPROVE"].HasKnownType);
         Assert.Equal(ColumnKind.Text, schema.Lookup["CUSTOMER"].Kind);
+    }
+
+    [Fact]
+    public async Task French_files_translate_the_headings_that_the_server_makes_up_and_no_others()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var french = System.Globalization.CultureInfo.GetCultureInfo("fr-CA");
+        async Task<string[]> Headings(ReportState state)
+            => CsvReportPresentation.Render(await _executor.Query(Definition, state, NoParams, token), french)
+                .Columns.Select(column => column.Label).ToArray();
+        MetricRule[] metrics = [new() { Id = "ir1", Col = "AMOUNT", Fn = AggregateFn.Sum }, new() { Id = "ir2", Col = "CUSTOMER", Fn = AggregateFn.CountDistinct }];
+        var labels = new StageLayer { Labels = new() { ["AMOUNT"] = "Montant" } };
+
+        Assert.Equal(["Status", "Nombre", "Somme de Amount", "Nombre distinct de Customer"],
+            await Headings(Doc(tail: [Group(["STATUS"], metrics)])));
+        // A column renamed above the group keeps its name inside the heading, and a table below passes the heading on.
+        Assert.Equal(["Status", "Nombre", "Somme de Montant", "Nombre distinct de Customer"],
+            await Headings(Doc(source: labels, tail: [Group(["STATUS"], metrics), new ReportTable { Composables = [] }])));
+        // A heading that a person wrote is theirs, whatever it looks like.
+        Assert.Equal(["Status", "Count", "sum(x)", "Nombre distinct de Customer"],
+            await Headings(Doc(tail: [Group(["STATUS"], metrics, new StageLayer { Labels = new() { ["__count"] = "Count", ["ir1"] = "sum(x)" } })])));
+
+        var pivot = Pivot(["CUSTOMER"], ["STATUS"], metrics);
+        pivot.Composables![0].Totals = true;
+        var state = Doc(tail: [pivot]);
+        var table = CsvReportPresentation.Render(await _executor.Query(Definition, state, NoParams, token), french);
+        Assert.Contains("SHIPPED · Somme de Amount", table.Columns.Select(column => column.Label));
+        Assert.Contains("Somme\u00A0:", table.Rows.Select(row => row["CUSTOMER"]));
+        // CSV values are for programs and keep their invariant form.
+        Assert.DoesNotContain(table.Rows.SelectMany(row => row.Values).OfType<CsvFormattedValue>(), value => value.Text.Contains(','));
+        var english = CsvReportPresentation.Render(await _executor.Query(Definition, state, NoParams, token));
+        Assert.Contains("SHIPPED · sum(Amount)", english.Columns.Select(column => column.Label));
+        Assert.Contains("Sum:", english.Rows.Select(row => row["CUSTOMER"]));
     }
 
     [Fact]
