@@ -34,8 +34,9 @@
     --ir-chart-text: var(--ir-text-muted);
 
     /* UI component tokens (light theme defaults) */
-    --ir-control-border: #c3cbd3;
+    --ir-control-border: #828c96;
     --ir-btn-hover: #f0f3f6;
+    --ir-btn-shade: 0%;
     --ir-btn-primary-hover: #0468bc;
     --ir-btn-danger-hover: #99201a;
     --ir-chips-bg: #fbfcfd;
@@ -113,10 +114,11 @@
     --ir-chart-grid: var(--ir-border-light);
     --ir-chart-text: var(--ir-text-muted);
 
-    --ir-control-border: #444c56;
+    --ir-control-border: #747e89;
     --ir-btn-hover: #2d333b;
-    --ir-btn-primary-hover: #4ba3f0;
-    --ir-btn-danger-hover: #ec655e;
+    --ir-btn-shade: 25%;
+    --ir-btn-primary-hover: #2f77b6;
+    --ir-btn-danger-hover: #b5443d;
     --ir-chips-bg: #1b1f24;
     --ir-chip-border: #3d4550;
     --ir-table-th-color: #e1e7ec;
@@ -176,10 +178,11 @@
         --ir-chart-grid: var(--ir-border-light);
         --ir-chart-text: var(--ir-text-muted);
 
-        --ir-control-border: #444c56;
+        --ir-control-border: #747e89;
         --ir-btn-hover: #2d333b;
-        --ir-btn-primary-hover: #4ba3f0;
-        --ir-btn-danger-hover: #ec655e;
+        --ir-btn-shade: 25%;
+        --ir-btn-primary-hover: #2f77b6;
+        --ir-btn-danger-hover: #b5443d;
         --ir-chips-bg: #1b1f24;
         --ir-chip-border: #3d4550;
         --ir-table-th-color: #e1e7ec;
@@ -248,8 +251,9 @@
     --ir-chart-grid: var(--ir-border-light);
     --ir-chart-text: var(--ir-text-muted);
 
-    --ir-control-border: #c3cbd3;
+    --ir-control-border: #828c96;
     --ir-btn-hover: #f0f3f6;
+    --ir-btn-shade: 0%;
     --ir-btn-primary-hover: #0468bc;
     --ir-btn-danger-hover: #99201a;
     --ir-chips-bg: #fbfcfd;
@@ -321,8 +325,14 @@
 .ir-btn:hover:not(:disabled) { background: var(--ir-btn-hover); }
 .ir-btn:disabled { opacity: .45; cursor: default; }
 .ir-btn-primary { background: var(--ir-accent); border-color: var(--ir-accent); color: #fff; }
-.ir-btn-primary:hover:not(:disabled) { background: var(--ir-btn-primary-hover); }
 .ir-btn-danger { background: var(--ir-danger); border-color: var(--ir-danger); color: #fff; }
+/* The dark palette's accents are light enough to read as text on a dark surface, which leaves white too weak on them.
+   A filled button therefore shades its accent, whichever accent the host chose. */
+@supports (color: color-mix(in srgb, red, black)) {
+    .ir-btn-primary { background: color-mix(in srgb, var(--ir-accent), black var(--ir-btn-shade)); }
+    .ir-btn-danger { background: color-mix(in srgb, var(--ir-danger), black var(--ir-btn-shade)); }
+}
+.ir-btn-primary:hover:not(:disabled) { background: var(--ir-btn-primary-hover); }
 .ir-btn-danger:hover:not(:disabled) { background: var(--ir-btn-danger-hover); }
 
 .ir-input, .ir-select, .ir-textarea {

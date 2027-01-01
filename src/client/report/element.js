@@ -1401,7 +1401,7 @@ class ReportController {
      * Selects or creates the requested report view when the schema permits it.
      *
      * @param {string} mode - The built-in view mode requested by the toolbar.
-     * @returns {void} No value.
+     * @returns {Promise<void>|undefined} Settles when an existing view has been selected; undefined when nothing was applied.
      *
      * Side effects: may start an asynchronous state apply, show an ambiguity/unavailability error, or open the requested shape dialog.
      */
@@ -1411,8 +1411,7 @@ class ReportController {
         if (mode !== "grid" && !featureEnabled(this, mode)) return;
         const resolution = resolveView(this.doc, mode);
         if (resolution.candidate) {
-            this.applyOrBanner(d => selectView(d, mode, resolution.candidate.tableId));
-            return;
+            return this.applyOrBanner(d => selectView(d, mode, resolution.candidate.tableId));
         }
         if (resolution.status === "ambiguous") {
             const name = this.t(mode === "calendar" ? "calendar.label" : mode === "groupBy" ? "group.label" : `toolbar.${mode}`);

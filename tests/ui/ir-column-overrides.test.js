@@ -126,7 +126,9 @@ test("the edit pencil leads every grid row and withholds itself on null keys", a
     assert.equal(first.className, gridStyles.editCell);
     const anchor = first.querySelector("a.ir-cell-edit");
     assert.equal(anchor.getAttribute("href"), "/rows/41/edit", "the hidden ID builds the URL");
-    assert.equal(anchor.getAttribute("aria-label"), "Edit row");
+    assert.equal(anchor.getAttribute("aria-label"), `Edit row: ${rows[0].children[1].textContent}`,
+        "the first visible value tells one row's pencil from the next");
+    assert.equal(anchor.getAttribute("title"), "Edit row");
     assert.equal(!rows[1].children[0].querySelector("a"), true, "a NULL key withholds the pencil");
 
     // The grand-total row carries the leading cell too, keeping the Fn label in

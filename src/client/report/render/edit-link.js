@@ -62,20 +62,22 @@ export function substituteEditUrl(template, row) {
  * @param {object} editLink - The edit-link definition used to build the row-specific control.
  * @param {object} row - The result row supplying URL-template values and the event's row copy.
  * @param {object} w - The report controller or host element: localization context and event target.
+ * @param {string} [rowName=""] - The text that tells the row apart, which completes the control's accessible name.
  * @returns {string|HTMLAnchorElement|HTMLButtonElement} A detached pencil control, or an empty string when a required row value is absent.
  *
  * Side effects: creates a detached control and icon when the row supplies its link values; activating it dispatches `ir-edit`.
  */
-export function renderEditCell(editLink, row, w) {
+export function renderEditCell(editLink, row, w, rowName = "") {
     const href = substituteEditUrl(editLink.urlTemplate, row);
     if (href === null) return "";
     const label = editLink.label ?? translate(w, "grid.edit");
+    const name = rowName ? translate(w, "grid.editRow", { label, row: rowName }) : label;
     const detail = () => ({ url: href, row: { ...row } });
     if (eventMode(editLink)) {
         return el("button", {
             type: "button",
             class: "ir-cell-edit",
-            "aria-label": label,
+            "aria-label": name,
             title: label,
             onclick: () => dispatchLinkEvent(w, "ir-edit", detail()),
         }, icon("pencil"));
@@ -84,7 +86,7 @@ export function renderEditCell(editLink, row, w) {
     return el("a", {
         class: "ir-cell-edit",
         href,
-        "aria-label": label,
+        "aria-label": name,
         title: label,
         target: editLink.target,
         rel: blank ? "noopener" : undefined,

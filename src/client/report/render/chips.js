@@ -10,6 +10,7 @@
 // it there) but renders locked, with no toggle, edit, or remove action.
 
 import { h } from "preact";
+import { recoverFocus } from "../../core/focus.js";
 import { Icon, mount } from "../../core/preact-mount.js";
 import { chips as styles } from "../../.generated/styles.js";
 import { formatList } from "../../core/localization.js";
@@ -89,21 +90,18 @@ function chipToggle(w, kind, index, on, location) {
  * @param {number} index - The zero-based rule index within the owning collection.
  * @param {object} location - The rendered composable location used to recover current ownership.
  * @param {string|undefined} itemKey - A stable filter expression used when prior removals shifted indices.
- * @returns {void} No value.
+ * @returns {Promise<void>|undefined} Settles when the report has run without the setting, or its failure is shown.
  *
  * Side effects: may switch views, mutate state, clear the search input, run the report, remove dependent configuration, and show warnings or errors.
  */
 function chipRemove(w, kind, index, location, itemKey) {
-    if (kind === "view") {
-        w.switchView("grid");
-        return;
-    }
+    if (kind === "view") return w.switchView("grid");
     if (kind === "computed") {
         const found = mutableLocation(w.doc, location);
         const column = found?.composable?.computed?.[index]?.id;
         if (!column) return;
         let dropped = [];
-        w.apply(d => {
+        return w.apply(d => {
             dropped = found.source
                 ? removeInputComputedColumn(d, column)
                 : removeTerminalComputedColumn(d, column, found.tableId);
@@ -118,9 +116,8 @@ function chipRemove(w, kind, index, location, itemKey) {
                     "warn");
             }
         }).catch(err => w.showError(err));
-        return;
     }
-    w.applyOrBanner(d => {
+    return w.applyOrBanner(d => {
         switch (kind) {
             case "search": d.search = ""; w.els.search.value = ""; break;
             default: {
@@ -140,6 +137,23 @@ function chipRemove(w, kind, index, location, itemKey) {
             }
         }
     });
+}
+
+/**
+ * Keeps the keyboard in the chip strip after a chip has gone: on the chip that took its place, on the
+ * last one, or on the Actions button when the strip is empty.
+ *
+ * @param {object} w - The report controller whose toolbar holds the last candidates.
+ * @param {Element} strip - The chip strip.
+ * @param {number} position - The removed chip's former position in the strip.
+ * @returns {void} No value.
+ *
+ * Side effects: may focus a chip's remove button, its label, the Actions button or the search box.
+ */
+function focusAfterRemoval(w, strip, position) {
+    const chips = [...strip.children];
+    const next = chips[Math.min(position, chips.length - 1)];
+    recoverFocus(strip.getRootNode(), next?.querySelector("button:last-of-type"), w.els.actionsBtn, w.els.search);
 }
 
 /**
@@ -189,7 +203,12 @@ function chip({ w, kind, index, itemKey, text, colLabel, off, toggleable = true,
     }, colLabel && h("b", null, colLabel), colLabel && " ", text),
     removable && h("button", {
         type: "button", class: styles.remove, "aria-label": w.t("chip.remove", { name }), title: w.t("common.remove"),
-        onClick: () => chipRemove(w, kind, index, location, itemKey),
+        onClick: event => {
+            const removed = event.currentTarget.parentElement;
+            const strip = removed.parentElement;
+            const position = [...strip.children].indexOf(removed);
+            chipRemove(w, kind, index, location, itemKey)?.then(() => focusAfterRemoval(w, strip, position));
+        },
     }, h(Icon, { name: "close" })));
 }
 

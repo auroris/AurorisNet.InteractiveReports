@@ -66,7 +66,7 @@ export function columnsDialog(w) {
             const col = byName.get(name);
             return h("option", { key: name, value: name, selected: selected.has(name) }, col.computed ? `ƒ ${col.label}` : col.label);
         })));
-    const button = (text, key, onClick) => h("button", { type: "button", class: "ir-btn", title: w.t(key), onClick }, text);
+    const button = (text, key, onClick) => h("button", { type: "button", class: "ir-btn", title: w.t(key), "aria-label": w.t(key), onClick }, text);
     const draw = () => mount(w, body, h("div", { class: styles.shuttle },
         listbox("columns.doNotDisplay", hidden, hiddenList),
         h("div", { class: styles.buttons },

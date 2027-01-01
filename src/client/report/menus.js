@@ -4,6 +4,7 @@
 // the same Columns/Compute/Filter/Sort/Highlight surfaces
 // operate on whichever named table is active.
 
+import { recoverFocus } from "../core/focus.js";
 import { popupMenu } from "../core/menu.js";
 import { anyMutableFeature, columnFilterable, columnHelp, columnSortable, featureEnabled } from "./schema.js";
 import { tableContext, visibleTableColumnNames } from "./table.js";
@@ -55,6 +56,7 @@ function paginationEntry(w, enabled) {
         items: [
             ...pageSizeChoices(w).map(choice => ({
                 label: choice.label,
+                radio: true,
                 checked: choice.current,
                 onPick: () => applyPageSize(w, choice.size),
             })),
@@ -152,6 +154,16 @@ export function openActionsMenu(w, anchor) {
 export function openHeaderMenu(w, col, anchor) {
     const ctx = tableContext(w);
     const feature = (name, ...entries) => featureEnabled(w, name) ? entries : [];
+    // An entry that takes the column out of the table takes its heading along, and the keyboard's place with it. The
+    // heading that moves up, or the last one, takes over.
+    const table = anchor.closest("table");
+    const anchorRoot = anchor.getRootNode();
+    const headings = () => [...table.querySelectorAll("thead th button")];
+    const position = headings().indexOf(anchor);
+    const applyWithoutColumn = mutate => w.applyOrBanner(mutate).then(() => {
+        const left = headings();
+        recoverFocus(anchorRoot, left[Math.min(position, left.length - 1)], w.els.actionsBtn, w.els.search);
+    });
 
     // Sorting follows the current table, including generated Pivot cells.
     const sortable = columnSortable(w, col);
@@ -181,7 +193,7 @@ export function openHeaderMenu(w, col, anchor) {
         presentation.push({
             label: w.t("menu.hideColumn"),
             disabled: visible.length <= 1,
-            onPick: () => w.applyOrBanner(d => ctx.edit(d, "select", node => {
+            onPick: () => applyWithoutColumn(d => ctx.edit(d, "select", node => {
                 node.columns = visible.filter(n => !sameColumn(n, col));
             })),
         });
@@ -192,7 +204,7 @@ export function openHeaderMenu(w, col, anchor) {
         presentation.push({
             label: breaking ? w.t("menu.removeControlBreak") : w.t("break.title"),
             checked: breaking,
-            onPick: () => w.applyOrBanner(d => ctx.edit(d, "break", node => {
+            onPick: () => applyWithoutColumn(d => ctx.edit(d, "break", node => {
                 node.breaks = breaking
                     ? (node.breaks ?? []).filter(b => !sameColumn(b, col))
                     : [...(node.breaks ?? []), col];

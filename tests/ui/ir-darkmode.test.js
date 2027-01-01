@@ -98,6 +98,38 @@ test("component rules take their colours from theme tokens", () => {
         assert.deepEqual(literalColours(fs.readFileSync(path.join("src/client", name), "utf8")), [], name);
 });
 
+// WCAG relative luminance and contrast of two opaque #rrggbb colours.
+const channels = hex => [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16));
+const luminance = rgb => {
+    const [r, g, b] = rgb.map(value => value / 255).map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const contrast = (left, right) => {
+    const [light, dark] = [luminance(left), luminance(right)].sort((a, b) => b - a);
+    return (light + 0.05) / (dark + 0.05);
+};
+
+test("filled buttons and control borders have the contrast WCAG asks for, in both themes", () => {
+    for (const fill of ["accent", "danger"])
+        assert.match(irCss, new RegExp(`background: color-mix\\(in srgb, var\\(--ir-${fill}\\), black var\\(--ir-btn-shade\\)\\)`));
+    for (const name of ["defaults", "dark"]) {
+        const tokens = themeBlock(name).tokens;
+        const colour = token => channels(tokens.get(token));
+        const shade = 1 - parseFloat(tokens.get("--ir-btn-shade")) / 100;
+        const white = [255, 255, 255];
+        for (const [what, fill] of Object.entries({
+            "the primary button": colour("--ir-accent").map(value => value * shade),
+            "the primary button under the pointer": colour("--ir-btn-primary-hover"),
+            "the danger button": colour("--ir-danger").map(value => value * shade),
+            "the danger button under the pointer": colour("--ir-btn-danger-hover"),
+        })) assert.ok(contrast(white, fill) >= 4.5, `${name}: white on ${what} is ${contrast(white, fill).toFixed(2)}:1`);
+        for (const surface of ["--ir-bg", "--ir-bg-soft", "--ir-btn-hover"]) {
+            const found = contrast(colour("--ir-control-border"), colour(surface));
+            assert.ok(found >= 3, `${name}: a control's border on ${surface} is ${found.toFixed(2)}:1`);
+        }
+    }
+});
+
 test("InteractiveReportElement supports the theme attribute and property", () => {
     const ir = window.document.createElement("interactive-report");
     assert.equal(ir.theme, null);

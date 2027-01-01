@@ -123,6 +123,22 @@ function linkTextValue(w, row, col, decimal, format) {
         sourceFormat);
 }
 
+/**
+ * Returns the text a reader sees in a cell, without building the cell's link or button.
+ *
+ * @param {object} w - The report controller providing locale and format ancestry.
+ * @param {object} row - The result row containing the value.
+ * @param {object} col - The visible result column.
+ * @param {boolean} decimal - Whether the numeric value should retain decimal precision.
+ * @param {object} format - The column's effective format.
+ * @returns {string} The visible text; empty for an image, which shows none.
+ */
+export function cellText(w, row, col, decimal, format) {
+    const displayAs = String(format?.displayAs ?? "").toLowerCase();
+    if (displayAs === "image") return "";
+    return displayAs === "link" ? linkTextValue(w, row, col, decimal, format) : renderTextValue(w, row, col, decimal, format);
+}
+
 const renderers = {
     /**
      * Returns formatted text or a detached anchor when the configured row URL is safe.

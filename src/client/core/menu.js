@@ -355,10 +355,13 @@ function mountLevel(anchor, items, { mount, root, rootAnchor, pick, parentMenu =
             continue;
         }
         const parent = Array.isArray(item.items);
+        // The tick is decoration. A choice among several says which one holds through its role and state.
+        const choice = item.radio === true;
         const button = el("button", {
             type: "button",
             class: "ir-menu-item" + (item.checked ? " ir-checked" : "") + (parent ? " ir-menu-parent" : ""),
-            role: "menuitem",
+            role: choice ? "menuitemradio" : "menuitem",
+            "aria-checked": choice ? String(item.checked === true) : undefined,
             disabled: item.disabled === true,
             ...(parent ? { "aria-haspopup": "menu", "aria-expanded": "false" } : {}),
         }, el("span", { class: "ir-menu-check", "aria-hidden": "true" }, item.checked ? "✓" : ""),
@@ -491,7 +494,8 @@ function mountLevel(anchor, items, { mount, root, rootAnchor, pick, parentMenu =
  * the `"-"` separator token.
  *
  * @param {HTMLElement} anchor - The toolbar or column-header control that owns focus and ARIA state.
- * @param {Array<object|string>} items - Action definitions (`label`, `onPick`, `disabled`, `checked`, `hint`),
+ * @param {Array<object|string>} items - Action definitions (`label`, `onPick`, `disabled`, `checked`, `hint`, and
+ *   `radio` for one of several exclusive choices),
  *   submenu parents (`label`, `items`, optional `hint`/`disabled`), `{heading}`, `{note}`, or `"-"`.
  * @returns {HTMLDivElement} The mounted menu element.
  *
