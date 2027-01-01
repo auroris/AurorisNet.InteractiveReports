@@ -61,7 +61,8 @@ function helpNodes(html) {
  * Side effects: opens a dialog, fetches the help page, and renders it or an error inside the window.
  */
 export function openHelpDialog(w) {
-    const container = el("div", { class: "ir-help-content", tabIndex: -1 });
+    // The guide scrolls inside the window, so the keyboard must be able to reach it, with or without links in it.
+    const container = el("div", { class: "ir-help-content", tabIndex: 0, role: "region", "aria-label": w.t("help.title") });
     const dlg = openDialog({
         owner: w,
         title: w.t("help.title"),

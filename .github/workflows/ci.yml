@@ -93,4 +93,4 @@ jobs:
       - uses: auroris/AurorisNet.Build/actions/dependabot-release@main
         with:
           npm-ships: 'true'
-          npm-development-only: '@playwright/test,playwright,happy-dom'
+          npm-development-only: '@playwright/test,playwright,@axe-core/playwright,happy-dom'

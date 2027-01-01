@@ -99,14 +99,14 @@ The [release guide](https://github.com/auroris/AurorisNet.Build/blob/main/docs/r
 | NuGet | `test-dependencies` | xunit, the test SDK, coverlet, and the database drivers the tests use. |
 | NuGet | `dependencies` | Everything else, such as SqlKata. |
 | npm | `client` | Packages bundled into the browser UI or used to build the help page: esbuild, chart.js, big.js, intl-messageformat, marked, sharp. |
-| npm | `test-tooling` | Playwright and happy-dom. |
+| npm | `test-tooling` | Playwright, axe and happy-dom. |
 
 **CI** ([`ci.yml`](../.github/workflows/ci.yml)) runs on each pull request, on Windows: `scripts/pack.ps1`, then the published WebAssembly demo tests and the documentation tests. The live-database tests skip there, because no `IR_TEST_*` variable is set.
 
 **What starts a release.** After CI passes on a Dependabot pull request, the workflow merges it. Each week [`weekly-release.yml`](../.github/workflows/weekly-release.yml) starts `release.yml` once when an update merged since the last release ships:
 
 - a NuGet package that a project under `src/` references. The project files are read at merge time, so a new reference needs no workflow change;
-- any npm package except `@playwright/test`, `playwright` and `happy-dom`, because the browser bundle and help page are built from npm packages and embedded in `AurorisNet.InteractiveReports`.
+- any npm package except `@playwright/test`, `playwright`, `@axe-core/playwright` and `happy-dom`, because the browser bundle and help page are built from npm packages and embedded in `AurorisNet.InteractiveReports`.
 
 Updates of test packages, sample-only packages and workflow actions merge without a release.
 

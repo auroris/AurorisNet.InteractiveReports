@@ -42,7 +42,9 @@ npm run test:e2e
 
 Playwright starts a new Workbench process on `http://127.0.0.1:5042`, so stop a running Workbench first. Saved reports go to `test-results/ui/workbench-saved.db`, which keeps the tests away from `samples/Workbench/App_Data`. A failed test keeps its trace and screenshot under `test-results/ui`.
 
-The tests cover loading and querying, search, paging, CSV download, charts, saved reports across a page reload, the administration page, and what a non-administrator may do. They create saved reports with random names and delete them even when a test fails. The [tests' README](../tests/ui/e2e/README.md) describes the files.
+`accessibility.spec.js` runs [axe](https://github.com/dequelabs/axe-core) over the grid, the menus, the windows and the views, in English and French and in both themes. It fails on any breach of WCAG 2.2 level A or AA that axe can find, and names the element and the state it was in. Add a new window or view to it. `@axe-core/playwright` needs Node.js 22.12 or later.
+
+The other tests cover loading and querying, search, paging, CSV download, charts, saved reports across a page reload, the administration page, and what a non-administrator may do. They create saved reports with random names and delete them even when a test fails. The [tests' README](../tests/ui/e2e/README.md) describes the files.
 
 ## Live-database tests
 

@@ -96,12 +96,13 @@ updates:
         update-types:
           - "version-update:semver-major"
     groups:
-      # Playwright drives the browser suite and the documentation screenshots; happy-dom
-      # hosts the DOM unit tests. Neither is part of a package.
+      # Playwright drives the browser suite and the documentation screenshots; axe checks accessibility
+      # in that suite; happy-dom hosts the DOM unit tests. None is part of a package.
       test-tooling:
         patterns:
           - "@playwright/test"
           - "playwright*"
+          - "@axe-core/playwright"
           - "happy-dom"
         update-types:
           - minor
@@ -113,6 +114,7 @@ updates:
         exclude-patterns:
           - "@playwright/test"
           - "playwright*"
+          - "@axe-core/playwright"
           - "happy-dom"
         update-types:
           - minor
