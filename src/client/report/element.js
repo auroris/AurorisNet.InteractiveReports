@@ -30,7 +30,7 @@ import { renderChips } from "./render/chips.js";
 import { renderGrid } from "./render/grid.js";
 import { canRenderChart, renderChartView } from "./render/chart-view.js";
 import { renderKpiView } from "./render/kpi-view.js";
-import { renderPager } from "./render/pager.js";
+import { announceResult, renderPager } from "./render/pager.js";
 import { renderParameters } from "./render/parameters.js";
 import { calendarRange, renderCalendar } from "./calendar/view.js";
 import { openViewDialog } from "./dialogs/view.js";
@@ -365,6 +365,7 @@ class ReportController {
         this.els.tablewrap.hidden = false;
         unmountWithin(this, this.els.table);
         unmountWithin(this, this.els.pager);
+        this.els.resultStatus.textContent = "";
         unmountWithin(this, this.els.chips);
         this.els.chips.hidden = true;
         this.clearError();
@@ -1015,6 +1016,9 @@ class ReportController {
         renderChips(this, this.els.chips);
         this.renderView();
         renderPager(this, this.els.pager);
+        // The first load is part of the page's own loading, which a screen reader already reports. A
+        // result that newer edits are about to replace is not worth saying either.
+        if (source !== "initial" && !coalesced) announceResult(this);
         this.renderIgnored(result.ignored);
         this.refreshViewButtons();
         const EventType = this.ownerDocument?.defaultView?.CustomEvent ?? globalThis.CustomEvent;

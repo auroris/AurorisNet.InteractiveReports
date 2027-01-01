@@ -7,6 +7,7 @@ import { Fragment, h } from "preact";
 import { mount } from "../../core/preact-mount.js";
 import { pager as styles } from "../../.generated/styles.js";
 import { translate } from "../../core/localization.js";
+import { emptyMessage } from "../embedding.js";
 import { featureEnabled } from "../schema.js";
 import { modeOf } from "../state.js";
 import { formatInteger, parseReportNumber } from "./format.js";
@@ -35,6 +36,50 @@ export function renderPager(w, container) {
     mount(w, container, h(Pager, { w }));
 }
 
+/** Returns the total of a result as an exact number. */
+const totalOf = result => parseReportNumber(result.totalRows) ?? parseReportNumber(0);
+
+/**
+ * Formats which rows, groups or points of the whole result the current page shows.
+ *
+ * @param {object} w - The report controller providing the last result, the view mode, and localization.
+ * @returns {string} The range text, such as `1 – 50 of 500 rows`.
+ */
+function rangeText(w) {
+    const result = w.lastResult;
+    const { index, size } = result.page;
+    const total = totalOf(result);
+    const mode = modeOf(w.doc);
+    const unit = mode === "groupBy" ? "Groups" : mode === "chart" ? "Points" : "Rows";
+    if (total.eq(0)) return translate(w, `pagination.zero${unit}`, { count: 0 });
+    const start = size === 0 ? parseReportNumber(1) : parseReportNumber(index - 1).times(size).plus(1);
+    const end = start.plus(result.rows.length).minus(1);
+    return translate(w, `pagination.range${unit}`, {
+        start: formatInteger(start.toString(), w),
+        end: formatInteger(end.toString(), w),
+        total: formatInteger(total.toString(), w),
+    });
+}
+
+/**
+ * Tells assistive technology what the accepted result holds. Nothing else on the page is a live
+ * region for a search, filter, sort or page change, so a screen reader would say nothing.
+ *
+ * @param {object} w - The report controller providing the last result and the persistent status region.
+ * @returns {void} No value.
+ *
+ * Side effects: replaces the text of the visually hidden status region.
+ */
+export function announceResult(w) {
+    const { lastResult: result, els: { resultStatus } } = w;
+    const text = totalOf(result).eq(0) ? emptyMessage(w)
+        : modeOf(w.doc) === "calendar" ? translate(w, "calendar.entries", { count: result.rows.length })
+            : rangeText(w);
+    // A live region speaks only when its text changes, and two searches can each leave one row. The
+    // no-break space makes the second text a new one without changing what is read.
+    resultStatus.textContent = resultStatus.textContent === text ? `${text}\u00a0` : text;
+}
+
 /** Renders the current result range and its supported page moves. */
 function Pager({ w }) {
     const result = w.lastResult;
@@ -42,13 +87,8 @@ function Pager({ w }) {
 
     const { index, size } = result.page;
     const all = size === 0;
-    const total = result.totalRows;
-    const totalCount = parseReportNumber(total) ?? parseReportNumber(0);
+    const totalCount = totalOf(result);
     const zero = totalCount.eq(0);
-    const mode = modeOf(w.doc);
-    const unit = mode === "groupBy" ? "Groups" : mode === "chart" ? "Points" : "Rows";
-    const start = zero ? totalCount : all ? parseReportNumber(1) : parseReportNumber(index - 1).times(size).plus(1);
-    const end = zero ? totalCount : start.plus(result.rows.length).minus(1);
     const hasNext = !all && parseReportNumber(index).times(size).lt(totalCount);
     // Round the arbitrary-precision count before converting the protocol's page index back to a
     // JavaScript number. This avoids deriving the last page from a lossy totalRows conversion.
@@ -65,14 +105,7 @@ function Pager({ w }) {
                 type: "button", class: "ir-btn " + styles.button, disabled: !paginationEnabled || index <= 1,
                 "aria-label": translate(w, "pagination.previous"), onClick: () => gotoPage(w, index - 1),
             }, "‹"),
-            h("span", { class: styles.range },
-                zero
-                    ? translate(w, `pagination.zero${unit}`, { count: 0 })
-                    : translate(w, `pagination.range${unit}`, {
-                        start: formatInteger(start.toString(), w),
-                        end: formatInteger(end.toString(), w),
-                        total: formatInteger(totalCount.toString(), w),
-                    })),
+            h("span", { class: styles.range }, rangeText(w)),
             h("button", {
                 type: "button", class: "ir-btn " + styles.button, disabled: !paginationEnabled || !hasNext,
                 "aria-label": translate(w, "pagination.next"), onClick: () => gotoPage(w, index + 1),

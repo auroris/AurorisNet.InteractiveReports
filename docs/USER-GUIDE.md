@@ -604,8 +604,9 @@ the data and try again.
 
 - **Pager.** « and » move to the first and last page, ‹ and › one page back or forward.
   Between them, *1 – 50 of 500 rows* shows which rows you are looking at (groups in Group
-  By view, points in Chart view). The right-hand side shows how long the query took in
-  milliseconds.
+  By view, points in Chart view). A screen reader says this range, or that no data was
+  found, after each search, filter, sort or page change. The right-hand side shows how long
+  the query took in milliseconds.
 - **Busy strip.** A thin animated line under the toolbar shows a query in progress.
   Quick successive changes are combined into one query.
 - **Green message.** Confirmations such as *Report saved.* disappear on their own.
