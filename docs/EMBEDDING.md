@@ -27,7 +27,7 @@ The chart renderer, `ir-chart.js`, loads when a report or its **Visualize** prev
 | `api-base` | `apiBase` | Prefix of the JSON routes, relative or absolute. Default: the folder above the module URL, so `/api/reports/ui/ir.js` gives `/api/reports`. |
 | `download-base` | `downloadBase` | Prefix of the download route. Default: `api-base` with a final `reports` segment replaced by `download`, otherwise `/api/download`. |
 | `report-title` | `reportTitle` | Shows a heading. An empty value uses the report's title. Without the attribute there is no heading. |
-| `empty-message` | `emptyMessage` | Text shown when the result has no rows. |
+| `empty-message` | `emptyMessage` | Text shown when the result has no rows. Without it, or when it is empty, the element shows its own message. |
 | `controls` | `controls` | The controls to show: names separated by spaces, or an array on the property. An empty list hides every optional control. Without it, the report's `features` decide. |
 | `initial-page-size` | `initialPageSize` | Page size of the first load. It does not change the paging of a saved report opened by `saved-report`. |
 | `lang` | | Language of the UI. See [Language](#language). |

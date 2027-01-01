@@ -5,11 +5,12 @@ import { canonicalControlName } from "./schema.js";
 
 /**
  * Returns the text for a result without rows: the host's `empty-message`, or the stock message.
+ * A host that fills the attribute from an unset text field writes an empty value, which means no message of its own.
  *
  * @param {object} w - The report controller, or a display context derived from it.
  * @returns {string} The text every view shows in place of an empty result.
  */
-export const emptyMessage = w => w.host?.getAttribute("empty-message") ?? translate(w, "grid.noData");
+export const emptyMessage = w => w.host?.getAttribute("empty-message") || translate(w, "grid.noData");
 
 export function controlList(value) {
     if (value == null) return null;

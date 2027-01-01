@@ -179,6 +179,10 @@ test("the empty message replaces the stock text, repaints without a query, and g
     assert.equal(report.getAttribute("empty-message"), "Nothing to show");
     assert.equal(emptyCell(), "Nothing to show");
 
+    report.emptyMessage = "";
+    assert.equal(report.getAttribute("empty-message"), "");
+    assert.equal(emptyCell(), "No data found.", "an empty value shows the stock message, not a blank row");
+
     report.emptyMessage = null;
     assert.equal(report.hasAttribute("empty-message"), false);
     assert.equal(emptyCell(), "No data found.");
