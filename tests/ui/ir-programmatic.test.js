@@ -69,7 +69,7 @@ globalThis.fetch = async (url, options = {}) => {
             truncated: false,
         });
     }
-    if (request.url.endsWith("/orders/csv"))
+    if (request.url.includes("/orders/csv"))
         return new Response("ID\r\n1\r\n", { headers: { "Content-Type": "text/csv" } });
     if (request.url.endsWith("/query")) {
         if (failNextQuery) {

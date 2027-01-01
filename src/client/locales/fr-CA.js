@@ -312,6 +312,7 @@ export const messages = {
     "menu.download": "Télécharger",
     "menu.print": "Imprimer…",
     "menu.csv": "CSV",
+    "menu.xlsx": "Excel",
     "menu.html": "HTML",
     "menu.sortAscending": "Trier en ordre croissant",
     "menu.sortDescending": "Trier en ordre décroissant",

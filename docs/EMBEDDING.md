@@ -95,7 +95,7 @@ The document, list-of-values and export methods work once the first load has com
 | `getReportDocument()` | A copy of the working report document: the last accepted document plus edits that wait for a query in flight. |
 | `submitReportDocument(document)` | Runs the document and adopts the result. Resolves to a copy of the result, or `undefined` when the query was cancelled or replaced. A failure restores the previous document and rejects. |
 | `getListOfValues({ document, table, column, search, signal })` | Resolves to `{ table, column, type, items, truncated }` with at most 50 distinct values. `document` and `table` default to the element's current ones. |
-| `getExport(format = "csv", { signal })` | Resolves to `{ blob, filename, contentType, truncated }` without starting a browser download. `format` is `csv` or `html`. |
+| `getExport(format = "csv", { signal })` | Resolves to `{ blob, filename, contentType, truncated }` without starting a browser download. `format` is `csv`, `xlsx` or `html`. |
 | `setControlEnabled(name, enabled)` | Shows or hides one control. `null` returns to the report's `features`. Returns the effective state. |
 | `setControlOverrides(overrides)` | Applies several overrides at once. Returns the override map. |
 | `clearControlOverrides()` | Removes every override. |
@@ -185,7 +185,7 @@ report.disabled = false;
 
 ## Downloads and printing
 
-**Actions → Download** offers CSV and HTML. Both need the file-download package on the server: see [File downloads](API.md#file-downloads). The element posts its working document to `{download-base}/{report}/{format}`.
+**Actions → Download** offers CSV, Excel and HTML. They need the file-download package on the server: see [File downloads](API.md#file-downloads). The element posts its working document to `{download-base}/{report}/{format}` and adds `appCulture` with its own language, `en` or `fr-CA`, so that the words in a file match those on the screen. An `appCulture` that the page already put on `download-base` stays as it is.
 
 `getExport` returns the same file to the page, which decides what to do with it:
 

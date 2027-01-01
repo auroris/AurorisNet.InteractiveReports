@@ -163,7 +163,7 @@ test("decimal digits survive hydration, editing, document copies, saving and CSV
     const resubmitted = await waitForQuery(page, () => report.evaluate(el =>
         el.submitReportDocument(el.getReportDocument()).then(() => undefined)));
     expect(resubmitted.request().postData()).toContain(wire);
-    const download = page.waitForResponse(r => r.url().endsWith("/api/download/decimalTest/csv"));
+    const download = page.waitForResponse(r => new URL(r.url()).pathname === "/api/download/decimalTest/csv");
     await report.evaluate(el => el.getExport("csv").then(() => undefined));
     const csv = await download;
     expect(csv.ok()).toBe(true);
@@ -228,7 +228,7 @@ test("the embedding page sends one period and cutoff to its grouped summary, det
     expect(rows.length).toBeGreaterThan(0);
     await expect(detail.getByRole("cell", { name: "NORTH", exact: true })).toHaveCount(rows.length);
 
-    const exportResponse = page.waitForResponse(r => r.url().endsWith("/api/download/ordersByPeriod/csv"));
+    const exportResponse = page.waitForResponse(r => new URL(r.url()).pathname === "/api/download/ordersByPeriod/csv");
     const savedFile = page.waitForEvent("download");
     await button.click();
     const exported = await exportResponse;
@@ -260,7 +260,7 @@ test("a late CSV follower exports its source's exact decimal through the Workben
         csv.setAttribute("download-only", "");
         document.body.append(csv);
     });
-    const exported = page.waitForResponse(r => r.url().endsWith("/api/download/decimalTest/csv"));
+    const exported = page.waitForResponse(r => new URL(r.url()).pathname === "/api/download/decimalTest/csv");
     const savedFile = page.waitForEvent("download");
     await page.getByRole("button", { name: "Decimal CSV" }).click();
     const response = await exported;

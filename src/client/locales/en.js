@@ -149,6 +149,7 @@ export const messages = {
     "menu.download": "Download",
     "menu.print": "Print…",
     "menu.csv": "CSV",
+    "menu.xlsx": "Excel",
     "menu.html": "HTML",
     "menu.sortAscending": "Sort Ascending",
     "menu.sortDescending": "Sort Descending",

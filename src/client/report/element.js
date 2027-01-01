@@ -806,7 +806,7 @@ class ReportController {
     /**
      * Requests the current report in a generated format without starting a browser download.
      *
-     * @param {string} [format="csv"] - The server-supported export format. The built-in exporter supports `csv`.
+     * @param {string} [format="csv"] - The server-supported export format. The built-in exporter supports `csv`, `xlsx` and `html`.
      * @param {{signal?: AbortSignal}} [options={}] - Optional cancellation for the export request.
      * @returns {Promise<{blob: Blob, filename: string, contentType: string, truncated: boolean}>} The generated file and response metadata.
      *

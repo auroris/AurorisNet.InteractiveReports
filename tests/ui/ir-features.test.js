@@ -116,12 +116,12 @@ test("a whitelisted report hides the chrome its features do not cover", async ()
     report.shadowRoot.querySelector("[part~=toolbar] > button[aria-haspopup=menu]").click();
     const labels = menuLabels(report);
     assert.deepEqual(labels, ["Sort…", "Reset", "Download"]);
-    // Download is a submenu of the two built-in formats.
+    // Download is a submenu of the built-in formats.
     const download = [...report.shadowRoot.querySelectorAll(".ir-popup .ir-menu-item")]
         .find(item => item.querySelector(".ir-menu-label").textContent === "Download");
     assert.equal(download.getAttribute("aria-haspopup"), "menu");
     download.click();
-    assert.deepEqual([...report.shadowRoot.querySelectorAll(".ir-submenu .ir-menu-label")].map(l => l.textContent), ["CSV", "HTML"]);
+    assert.deepEqual([...report.shadowRoot.querySelectorAll(".ir-submenu .ir-menu-label")].map(l => l.textContent), ["CSV", "Excel", "HTML"]);
     report.shadowRoot.querySelector("[part~=toolbar] > button[aria-haspopup=menu]").click();
 
     // The header menu only offers what survived: sorting.
