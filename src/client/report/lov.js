@@ -141,7 +141,9 @@ function LovPicker({ w, table, column, dialog, search, onPick }) {
                 timer.current = setTimeout(load, LOV_SEARCH_DEBOUNCE_MS);
             } }),
         h("p", { class: "ir-dialog-note" }, w.t("lov.matchHelp")),
-        h("p", { class: "ir-dialog-note " + styles.status, "aria-live": "polite" }, status),
+        // The list shows by itself how many values it holds, so only a screen reader is told the number.
+        h("p", { class: "ir-dialog-note " + styles.status, "aria-live": "polite" },
+            items.length && !result.truncated ? h("span", { class: "ir-sr-only" }, status) : status),
         // The list is one tab stop. The arrow keys move through it, and a button already answers Enter and Space.
         items.length > 0 && h("div", { ref: list, class: styles.items, role: "listbox", "aria-label": label, onKeyDown: moveInList },
             items.map((value, i) => h("button", { key: i, type: "button", class: styles.item, role: "option",
