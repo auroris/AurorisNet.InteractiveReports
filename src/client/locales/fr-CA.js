@@ -37,6 +37,169 @@ export const errors = {
     "IR-1500": ["Transport GraphQL non pris en charge", "Le module GraphQL d’Interactive Reports accepte uniquement les requêtes HTTP POST."],
 };
 
+// The engine explains a refused expression in English only. Each text it can write is listed here as a template, in
+// the order they are tried, with its translation; a name in braces stands for a part that changes. Names that begin with "kind" hold
+// one of the words in `expressionKinds`. A text that is not listed is shown as the server wrote it.
+export const expressionErrors = {
+    "expression is empty":
+        "l’expression est vide",
+    "expression exceeds 2000 characters":
+        "l’expression dépasse 2000 caractères",
+    "expression nesting exceeds {limit} levels":
+        "l’expression dépasse {limit} niveaux d’imbrication",
+    "the expression must produce a true/false condition":
+        "l’expression doit produire une condition vraie ou fausse",
+    "the expression is a condition — wrap it in CASE WHEN <condition> THEN 1 ELSE 0 END to compute a value":
+        "l’expression est une condition; placez-la dans CASE WHEN <condition> THEN 1 ELSE 0 END pour calculer une valeur",
+    "the expression cannot be just NULL":
+        "l’expression ne peut pas être seulement NULL",
+    "unexpected end of expression":
+        "fin inattendue de l’expression",
+    "unexpected character '!' at position {position} (use '<>' or '!=' for not-equal)":
+        "caractère « ! » inattendu à la position {position} (utilisez « <> » ou « != » pour « différent de »)",
+    "unexpected character '{text}' at position {position}":
+        "caractère « {text} » inattendu à la position {position}",
+    "unexpected '{text}' at position {position}":
+        "« {text} » inattendu à la position {position}",
+    "unexpected {text} at position {position}":
+        "{text} inattendu à la position {position}",
+    "expected '{token}' but found '{text}' at position {position}":
+        "« {token} » attendu, mais « {text} » trouvé à la position {position}",
+    "expected '{token}' but the expression ended":
+        "« {token} » attendu, mais l’expression est terminée",
+    "expected {token} but found '{text}' at position {position}":
+        "{token} attendu, mais « {text} » trouvé à la position {position}",
+    "expected {token} but the expression ended":
+        "{token} attendu, mais l’expression est terminée",
+    "unterminated string starting at position {position}":
+        "le texte qui commence à la position {position} n’a pas d’apostrophe de fermeture",
+    "unterminated quoted identifier starting at position {position}":
+        "le nom entre accents graves qui commence à la position {position} n’est pas fermé",
+    "quoted identifier at position {position} cannot be empty":
+        "le nom entre accents graves à la position {position} ne peut pas être vide",
+    "single '|' at position {position} (use '||' for concatenation)":
+        "« | » seul à la position {position} (utilisez « || » pour joindre des textes)",
+    "'{text}' is not a valid number":
+        "« {text} » n’est pas un nombre valide",
+    "unknown column '{name}' at this transformation stage":
+        "colonne « {name} » inconnue à cette étape",
+    "unknown function '{name}' at position {position}":
+        "fonction « {name} » inconnue à la position {position}",
+    "{name} takes 1 argument, got {count}":
+        "{name} exige 1 argument (nombre reçu : {count})",
+    "{name} takes {expected} arguments, got {count}":
+        "{name} exige {expected} arguments (nombre reçu : {count})",
+    "{name} argument {index} cannot be a condition":
+        "l’argument {index} de {name} ne peut pas être une condition",
+    "WILDCARD_MATCH argument 2 must be a text literal":
+        "l’argument 2 de WILDCARD_MATCH doit être un texte entre apostrophes",
+    "IN_LIST argument {index} cannot be NULL — use IS NULL":
+        "l’argument {index} de IN_LIST ne peut pas être NULL; utilisez IS NULL",
+    "{name} argument {index} must be the same type as argument 1 ({kind})":
+        "l’argument {index} de {name} doit être du même type que l’argument 1 ({kind})",
+    "{name} argument {index} must be text":
+        "l’argument {index} de {name} doit être un texte",
+    "{name} argument {index} must be a number":
+        "l’argument {index} de {name} doit être un nombre",
+    "{name} argument {index} must be text or a number (dates go through TO_STRING)":
+        "l’argument {index} de {name} doit être un texte ou un nombre (convertissez une date avec TO_STRING)",
+    "{name} argument {index} must be a text literal":
+        "l’argument {index} de {name} doit être un texte entre apostrophes",
+    "{name} argument {index} must be text or a date":
+        "l’argument {index} de {name} doit être un texte ou une date",
+    "{name} argument {index} must be a date — convert text with TO_DATE first":
+        "l’argument {index} de {name} doit être une date; convertissez d’abord le texte avec TO_DATE",
+    "{name} argument {index} must be a date (or ISO date text)":
+        "l’argument {index} de {name} doit être une date (ou un texte de date ISO)",
+    "{name} argument {index} must be a date":
+        "l’argument {index} de {name} doit être une date",
+    "COALESCE arguments must all be the same type (argument {index} is {kind}, expected {kind2})":
+        "les arguments de COALESCE doivent tous être du même type (l’argument {index} est de type {kind}; type attendu : {kind2})",
+    "COALESCE cannot infer a type (every argument is NULL)":
+        "COALESCE ne peut pas déterminer de type (tous les arguments sont NULL)",
+    "IN_LIST cannot infer a type from a NULL first argument":
+        "IN_LIST ne peut pas déterminer de type, car son premier argument est NULL",
+    "TO_DATE text must be ISO YYYY-MM-DD (got '{text}')":
+        "le texte de TO_DATE doit suivre le format ISO AAAA-MM-JJ (reçu : « {text} »)",
+    "DATE_TRUNC unit must be the literal 'DAY', 'WEEK', 'MONTH', 'QUARTER', or 'YEAR'":
+        "l’unité de DATE_TRUNC doit être 'DAY', 'WEEK', 'MONTH', 'QUARTER' ou 'YEAR'",
+    "TO_STRING format must be a string literal like 'YYYY-MM-DD'":
+        "le format de TO_STRING doit être un texte entre apostrophes, comme 'YYYY-MM-DD'",
+    "TO_STRING format cannot be empty":
+        "le format de TO_STRING ne peut pas être vide",
+    "TO_STRING format is invalid at character {index} — tokens are YYYY, MM, DD, HH24, MI, SS, separated by space, '-', '/', ':', or 'T'":
+        "le format de TO_STRING n’est pas valide au caractère {index}; les codes sont YYYY, MM, DD, HH24, MI et SS, séparés par une espace, « - », « / », « : » ou « T »",
+    "NOT requires a condition at position {position}":
+        "NOT exige une condition à la position {position}",
+    "unary '-' requires a number operand":
+        "le signe « - » exige un nombre",
+    "{operator} requires conditions on both sides at position {position}":
+        "{operator} exige une condition de chaque côté, à la position {position}",
+    "operator '{operator}' requires number operands (got {kind} and {kind2})":
+        "l’opérateur « {operator} » exige des nombres (reçu : {kind} et {kind2})",
+    "date - date is not supported at position {position}":
+        "une date ne peut pas être soustraite d’une autre, à la position {position}",
+    "two dates cannot be added at position {position}":
+        "deux dates ne peuvent pas être additionnées, à la position {position}",
+    "the date goes on the left of '{operator}' (number {operator2} date is not supported) at position {position}":
+        "la date va à gauche de « {operator} », à la position {position}",
+    "date {operator} offset must be a number of whole days (got {kind}) at position {position}":
+        "une date se déplace d’un nombre entier de jours (reçu : {kind}), à la position {position}",
+    "date offsets are whole calendar days (got {text}) at position {position}":
+        "une date se déplace d’un nombre entier de jours (reçu : {text}), à la position {position}",
+    "date offsets are whole calendar days — this offset cannot be established as whole (use an integer literal, an integer column, or wrap it in ROUND(…)) at position {position}":
+        "une date se déplace d’un nombre entier de jours; rien ne garantit que celui-ci est entier (utilisez un nombre entier, une colonne d’entiers ou ROUND(…)), à la position {position}",
+    "'{operator}' cannot compare conditions (chained comparisons are not supported) at position {position}":
+        "« {operator} » ne peut pas comparer des conditions (les comparaisons en chaîne ne sont pas prises en charge), à la position {position}",
+    "'BETWEEN NULL' never matches — use IS NULL or IS NOT NULL at position {position}":
+        "« BETWEEN NULL » n’est jamais vrai; utilisez IS NULL ou IS NOT NULL, à la position {position}",
+    "'{operator} NULL' never matches — use IS NULL or IS NOT NULL at position {position}":
+        "« {operator} NULL » n’est jamais vrai; utilisez IS NULL ou IS NOT NULL, à la position {position}",
+    "'{operator}' compares values of the same type (got {kind} and {kind2}) at position {position}":
+        "« {operator} » compare des valeurs du même type (reçu : {kind} et {kind2}), à la position {position}",
+    "BETWEEN cannot compare conditions at position {position}":
+        "BETWEEN ne peut pas comparer des conditions, à la position {position}",
+    "BETWEEN needs the value and both bounds to share one type (got {kind}, {kind2}, and {kind3}) at position {position}":
+        "BETWEEN exige que la valeur et les deux limites soient du même type (reçu : {kind}, {kind2} et {kind3}), à la position {position}",
+    "IS NULL tests a value, not a condition, at position {position}":
+        "IS NULL vérifie une valeur et non une condition, à la position {position}",
+    "IS NULL tests a column or expression, not the NULL literal, at position {position}":
+        "IS NULL vérifie une colonne ou une expression et non NULL lui-même, à la position {position}",
+    "CASE NULL never matches any WHEN — use a searched CASE at position {position}":
+        "CASE NULL ne correspond à aucun WHEN; écrivez CASE WHEN <condition>, à la position {position}",
+    "CASE at position {position} needs at least one WHEN … THEN branch":
+        "le CASE à la position {position} exige au moins une branche WHEN … THEN",
+    "simple CASE compares values; write the condition inside WHEN instead, at position {position}":
+        "CASE suivi d’une valeur compare des valeurs; écrivez plutôt la condition dans WHEN, à la position {position}",
+    "CASE WHEN needs a condition — a comparison, IS NULL, or AND/OR (got {kind})":
+        "CASE WHEN exige une condition : une comparaison, IS NULL, ou AND et OR (reçu : {kind})",
+    "WHEN NULL never matches in a simple CASE — use a searched CASE with IS NULL":
+        "WHEN NULL ne correspond jamais dans un CASE suivi d’une valeur; écrivez CASE WHEN … IS NULL",
+    "simple CASE WHEN takes a value, not a condition":
+        "après un CASE suivi d’une valeur, WHEN prend une valeur et non une condition",
+    "CASE WHEN value must match the CASE operand's type (got {kind}, expected {kind2})":
+        "la valeur de WHEN doit être du même type que celle de CASE (reçu : {kind}; attendu : {kind2})",
+    "a CASE branch cannot return a condition — wrap it in CASE WHEN <condition> THEN 1 ELSE 0 END":
+        "une branche de CASE ne peut pas donner une condition; placez-la dans CASE WHEN <condition> THEN 1 ELSE 0 END",
+    "CASE branches must all return the same type (branch {index} is {kind}, expected {kind2})":
+        "toutes les branches de CASE doivent donner le même type (la branche {index} est de type {kind}; type attendu : {kind2})",
+    "CASE cannot infer its result type (every branch is NULL)":
+        "CASE ne peut pas déterminer le type de son résultat (toutes les branches sont NULL)",
+    "left of '||': convert the date with TO_STRING(…) first — a bare date renders engine-dependent text":
+        "à gauche de « || » : convertissez d’abord la date avec TO_STRING(…)",
+    "right of '||': convert the date with TO_STRING(…) first — a bare date renders engine-dependent text":
+        "à droite de « || » : convertissez d’abord la date avec TO_STRING(…)",
+    "left of '||': cannot concatenate a {kind} value":
+        "à gauche de « || » : une valeur de type {kind} ne peut pas être jointe",
+    "right of '||': cannot concatenate a {kind} value":
+        "à droite de « || » : une valeur de type {kind} ne peut pas être jointe",
+};
+
+/** The engine's words for a value's type, used inside the texts above. */
+export const expressionKinds = {
+    text: "texte", number: "nombre", date: "date", condition: "condition", bool: "condition", null: "NULL", other: "autre",
+};
+
 export const messages = {
     "parameters.label": "Paramètres du rapport",
     "parameters.sourceMissing": "La source de paramètres du rapport « {id} » est introuvable.",
@@ -228,9 +391,9 @@ export const messages = {
     "pagination.zeroRows": "{count, plural, one {# ligne} other {# lignes}}",
     "pagination.zeroGroups": "{count, plural, one {# groupe} other {# groupes}}",
     "pagination.zeroPoints": "{count, plural, one {# point} other {# points}}",
-    "pagination.rangeRows": "{start} à {end} sur {total} lignes",
-    "pagination.rangeGroups": "{start} à {end} sur {total} groupes",
-    "pagination.rangePoints": "{start} à {end} sur {total} points",
+    "pagination.rangeRows": "{start} à {end} sur {total} {count, plural, one {ligne} other {lignes}}",
+    "pagination.rangeGroups": "{start} à {end} sur {total} {count, plural, one {groupe} other {groupes}}",
+    "pagination.rangePoints": "{start} à {end} sur {total} {count, plural, one {point} other {points}}",
     "pagination.elapsed": "{milliseconds} ms",
 
     "sort.title": "Trier",
@@ -260,6 +423,7 @@ export const messages = {
     "aggregate.max": "Maximum",
     "aggregate.count": "Nombre",
     "aggregate.countDistinct": "Nombre distinct",
+    "aggregate.heading": "{function} de {column}",
     "aggregate.ofColumn": "{function} de {column}",
 
     "expression.expression": "Expression",

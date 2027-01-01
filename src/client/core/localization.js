@@ -4,12 +4,22 @@
 
 import { IntlMessageFormat } from "intl-messageformat";
 import { errors as englishErrors, messages as englishMessages } from "../locales/en.js";
-import { errors as frenchCanadianErrors, messages as frenchCanadianMessages } from "../locales/fr-CA.js";
+import {
+    errors as frenchCanadianErrors,
+    expressionErrors as frenchCanadianExpressionErrors,
+    expressionKinds as frenchCanadianExpressionKinds,
+    messages as frenchCanadianMessages,
+} from "../locales/fr-CA.js";
 
 const CATALOGS = {
     en: { errors: englishErrors, messages: englishMessages },
     "fr-CA": { errors: frenchCanadianErrors, messages: frenchCanadianMessages },
 };
+// Only a language other than the engine's own needs these.
+const EXPRESSION_ERRORS = {
+    "fr-CA": { texts: frenchCanadianExpressionErrors, kinds: frenchCanadianExpressionKinds },
+};
+const expressionPatterns = new Map();
 const messageFormats = new Map();
 
 /**
@@ -145,6 +155,36 @@ export function formatList(context, values, options = {}) {
 export function localizedError(code, context = null) {
     const entry = CATALOGS[resolveLocale(context)]?.errors[code];
     return entry ? { title: entry[0], description: entry[1] } : null;
+}
+
+/** Compiles one engine text into a pattern that captures the parts its template names. */
+const expressionPattern = template => new RegExp("^" + template
+    .replace(/[.*+?^$()|[\]\\]/g, "\\$&")
+    .replace(/\{(\w+)\}/g, (_, name) => `(?<${name}>${name === "position" ? "\\d+" : "[\\s\\S]+?"})`) + "$", "u");
+
+/**
+ * Translates the engine's explanation of a refused expression. The engine sends these as text, without
+ * a code, so the text itself selects the translation.
+ *
+ * @param {string} text - The explanation as the server wrote it, in English.
+ * @param {Element|object|string|null} [context=null] - The locale or DOM context used to select the catalog.
+ * @returns {string} The explanation in the reader's language, or the server's text when there is no translation.
+ */
+export function localizedExpressionError(text, context = null) {
+    const locale = resolveLocale(context);
+    const catalog = EXPRESSION_ERRORS[locale];
+    if (!catalog) return text;
+    if (!expressionPatterns.has(locale))
+        expressionPatterns.set(locale, Object.entries(catalog.texts).map(([template, translation]) => [expressionPattern(template), translation]));
+    for (const [pattern, translation] of expressionPatterns.get(locale)) {
+        const parts = pattern.exec(text);
+        if (!parts) continue;
+        return translation.replace(/\{(\w+)\}/g, (_, name) => {
+            const value = parts.groups[name];
+            return name.startsWith("kind") ? catalog.kinds[value] ?? value : value;
+        });
+    }
+    return text;
 }
 
 /**

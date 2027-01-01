@@ -228,9 +228,9 @@ export const messages = {
     "pagination.zeroRows": "{count, plural, one {# row} other {# rows}}",
     "pagination.zeroGroups": "{count, plural, one {# group} other {# groups}}",
     "pagination.zeroPoints": "{count, plural, one {# point} other {# points}}",
-    "pagination.rangeRows": "{start} – {end} of {total} rows",
-    "pagination.rangeGroups": "{start} – {end} of {total} groups",
-    "pagination.rangePoints": "{start} – {end} of {total} points",
+    "pagination.rangeRows": "{start} – {end} of {total} {count, plural, one {row} other {rows}}",
+    "pagination.rangeGroups": "{start} – {end} of {total} {count, plural, one {group} other {groups}}",
+    "pagination.rangePoints": "{start} – {end} of {total} {count, plural, one {point} other {points}}",
     "pagination.elapsed": "{milliseconds} ms",
 
     "sort.title": "Sort",
@@ -260,6 +260,7 @@ export const messages = {
     "aggregate.max": "Max",
     "aggregate.count": "Count",
     "aggregate.countDistinct": "Count Distinct",
+    "aggregate.heading": "{token}({column})",
     "aggregate.ofColumn": "{function} of {column}",
 
     "expression.expression": "Expression",

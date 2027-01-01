@@ -1,6 +1,8 @@
 // Active-table schema and capability context. Shapes are ordinary composable locations in a
 // table ancestry; every terminal editor reads and writes exact nodes owned by the active table.
 
+import { translate } from "../core/localization.js";
+import { fnLabel } from "./render/format.js";
 import {
     columnFilterable,
     columnSortable,
@@ -101,13 +103,38 @@ const aggregateName = value => {
     return aggregateNames.get(raw.toLowerCase()) ?? raw;
 };
 /**
- * Builds the generated label for an aggregate function and source column.
+ * Builds the structural label the server gives an aggregate, which is the same in every language.
  *
  * @param {string} fn - The authored aggregate token.
  * @param {string} label - The source column label.
- * @returns {string} The aggregate label.
+ * @returns {string} The server's aggregate label.
  */
-const aggregateLabel = (fn, label) => `${aggregateName(fn)}(${label})`;
+const structuralAggregateLabel = (fn, label) => `${aggregateName(fn)}(${label})`;
+/**
+ * Builds the heading a reader sees for an aggregate, in the report's language.
+ *
+ * @param {object} w - The report controller providing localization.
+ * @param {string} fn - The authored aggregate token.
+ * @param {string} label - The source column's heading.
+ * @returns {string} The aggregate heading.
+ */
+const aggregateHeading = (w, fn, label) => translate(w, "aggregate.heading",
+    { token: aggregateName(fn), function: fnLabel(w, aggregateName(fn)), column: label });
+
+/**
+ * Collects the headings of a table chain. `labels` holds what authored label maps and generated
+ * metrics resolve to. `generated` holds each generated column's own heading over unrenamed sources, which is what
+ * remains when its label is cleared; the server's schema has it in English only.
+ */
+const headingsOf = w => ({
+    w, labels: {}, generated: {},
+    shown(column) { return lookupValue(this.labels, column.name) ?? this.neutral(column); },
+    neutral(column) { return lookupValue(this.generated, column.name) ?? column.label; },
+    add(name, heading, neutral) {
+        setMapEntry(this.labels, name, heading);
+        setMapEntry(this.generated, name, neutral);
+    },
+});
 
 /**
  * Deletes every own entry from the supplied map object.
@@ -158,27 +185,29 @@ const uniqueName = (columns, candidate) => {
  *
  * @param {object} shape - The group declaration containing dimensions and metric rules.
  * @param {Array<object>} input - The pre-group schema columns.
- * @param {object} labels - The mutable effective-label map to extend for generated metric ids.
+ * @param {object} headings - The chain's headings, which receive an entry for each generated metric and for the row count.
  * @returns {Array<object>} The grouped result-schema columns.
  *
- * Side effects: mutates the supplied label map.
+ * Side effects: adds to the supplied headings.
  */
-const applyGroupLabels = (shape, input, labels) => {
+const applyGroupLabels = (shape, input, headings) => {
     const dimensions = (shape.by ?? []).map(name => columnFrom(input, name)).filter(Boolean);
     const metrics = [];
     for (const metric of shape.values ?? []) {
         const source = columnFrom(input, metric?.col);
         const id = String(metric?.id ?? "").trim();
         if (!source || !id) continue;
-        const display = lookupValue(labels, source.name) ?? source.label;
-        setMapEntry(labels, id, aggregateLabel(metric.fn, display));
+        headings.add(id, aggregateHeading(headings.w, metric.fn, headings.shown(source)),
+            aggregateHeading(headings.w, metric.fn, headings.neutral(source)));
         metrics.push({
             name: id,
-            label: aggregateLabel(metric.fn, source.label),
+            label: structuralAggregateLabel(metric.fn, source.label),
             type: "number",
         });
     }
     const countName = uniqueName([...dimensions, ...metrics], "__count");
+    const count = translate(headings.w, "aggregate.count");
+    headings.add(countName, count, count);
     return [
         ...dimensions,
         { name: countName, label: "Count", type: "number" },
@@ -191,12 +220,12 @@ const applyGroupLabels = (shape, input, labels) => {
  *
  * @param {object} shape - The chart declaration containing optional label and series roles and the metric rules.
  * @param {Array<object>} input - The pre-chart schema columns.
- * @param {object} labels - The mutable effective-label map to extend for the generated metrics.
+ * @param {object} headings - The chain's headings, which receive an entry for each generated metric.
  * @returns {Array<object>} The chart result-schema columns in role order: label, series, metrics.
  *
- * Side effects: mutates the supplied label map.
+ * Side effects: adds to the supplied headings.
  */
-const applyChartLabels = (shape, input, labels) => {
+const applyChartLabels = (shape, input, headings) => {
     // A KPI view has no label column and a chart may add a series; neither changes how a metric is named.
     const dimensions = [shape.label, shape.series].map(name => columnFrom(input, name)).filter(Boolean);
     const metrics = [];
@@ -206,11 +235,12 @@ const applyChartLabels = (shape, input, labels) => {
         const value = named ? columnFrom(input, rule.col) : undefined;
         // A metric over a column this schema does not know keeps the label the server gave it.
         if (!id || (named && !value)) continue;
-        const display = value ? lookupValue(labels, value.name) ?? value.label : "Count";
-        setMapEntry(labels, id, value && rule.fn ? aggregateLabel(rule.fn, display) : display);
+        const heading = source => value && rule.fn ? aggregateHeading(headings.w, rule.fn, source) : source;
+        const count = value ? null : translate(headings.w, "aggregate.count");
+        headings.add(id, heading(count ?? headings.shown(value)), heading(count ?? headings.neutral(value)));
         metrics.push({
             name: id,
-            label: value && rule.fn ? aggregateLabel(rule.fn, value.label) : value?.label ?? "Count",
+            label: value && rule.fn ? structuralAggregateLabel(rule.fn, value.label) : value?.label ?? "Count",
             type: "number",
         });
     }
@@ -218,21 +248,28 @@ const applyChartLabels = (shape, input, labels) => {
 };
 
 /**
- * Replaces the structural source suffix in a generated pivot metric label.
+ * Rewrites the metric that ends a generated pivot label: in the report's language, over the source's heading.
  *
+ * @param {object} w - The report controller providing localization.
  * @param {string} label - The structural generated pivot label.
  * @param {string} fn - The metric aggregate token.
  * @param {string} structuralSource - The schema-derived source name for the pivot metric.
  * @param {string} displaySource - The display label currently shown for the pivot metric's source.
  * @returns {string} The pivot label with its display source updated.
  */
-const replacePivotMetricSource = (label, fn, structuralSource, displaySource) => {
-    const structural = ` · ${aggregateLabel(fn, structuralSource)}`;
+const replacePivotMetricSource = (w, label, fn, structuralSource, displaySource) => {
+    const structural = ` · ${structuralAggregateLabel(fn, structuralSource)}`;
     const source = String(label ?? "");
     return !source.toLowerCase().endsWith(structural.toLowerCase())
         ? source
-        : `${source.slice(0, -structural.length)} · ${aggregateLabel(fn, displaySource)}`;
+        : `${source.slice(0, -structural.length)} · ${aggregateHeading(w, fn, displaySource)}`;
 };
+
+// The server writes an empty pivot key as this word, whatever the language.
+const BLANK_PIVOT_KEY = "(blank)";
+/** Translates the empty keys in a generated pivot label. */
+const localizePivotKeys = (w, label) => String(label ?? "").split(" · ")
+    .map(part => part === BLANK_PIVOT_KEY ? translate(w, "grid.blank") : part).join(" · ");
 
 /**
  * Applies display labels to generated pivot metrics while preserving structural identities.
@@ -240,31 +277,27 @@ const replacePivotMetricSource = (label, fn, structuralSource, displaySource) =>
  * @param {object} shape - The pivot declaration containing row dimensions and metric rules.
  * @param {Array<object>} input - The pre-pivot schema columns.
  * @param {Array<object>} output - The pivot output columns whose labels are being resolved.
- * @param {object} labels - The mutable effective-label map to extend for generated pivot cells.
+ * @param {object} headings - The chain's headings, which receive an entry for each generated pivot cell.
  * @returns {Array<object>} The relabeled pivot result-schema columns.
  *
- * Side effects: mutates the supplied label map.
+ * Side effects: adds to the supplied headings.
  */
-const applyPivotLabels = (shape, input, output, labels) => {
+const applyPivotLabels = (shape, input, output, headings) => {
     const metrics = (shape.values ?? []).flatMap(metric => {
         const source = columnFrom(input, metric?.col);
         return source ? [{ metric, source }] : [];
     });
-    if (metrics.length < 2) return output.length
-        ? output
-        : (shape.rows ?? []).map(name => columnFrom(input, name)).filter(Boolean);
-
     for (const column of output) {
-        const match = metrics.find(({ metric }) =>
+        if (!column.pivotMetricId) continue;
+        // One metric, or the plain count, leaves the keys alone to name the column.
+        const match = metrics.length < 2 ? null : metrics.find(({ metric }) =>
             sameColumn(metric?.id, column.pivotMetricId));
-        if (!match) continue;
-        const display = lookupValue(labels, match.source.name) ?? match.source.label;
-        const label = replacePivotMetricSource(
-            column.label,
-            match.metric.fn,
-            match.source.label,
-            display);
-        setMapEntry(labels, column.name, label);
+        const keys = localizePivotKeys(headings.w, column.label);
+        const label = source => match
+            ? replacePivotMetricSource(headings.w, keys, match.metric.fn, match.source.label, source)
+            : keys;
+        headings.add(column.name,
+            label(match && headings.shown(match.source)), label(match && headings.neutral(match.source)));
     }
     return output.length
         ? output
@@ -303,10 +336,11 @@ const applyComputedSchema = (composable, input) => {
  * Folds inherited and owner-local label composables across the active table chain.
  *
  * @param {object} w - The report controller containing the active table chain, schema caches, and label composables.
- * @returns {object} A case-insensitive effective-label map after semantic-order folding.
+ * @returns {object} The effective headings after semantic-order folding, with each generated column's own heading.
  */
-function foldedLabels(w) {
-    const labels = {};
+function foldedHeadings(w) {
+    const headings = headingsOf(w);
+    const { labels } = headings;
     let columns = copyColumns(w.schema?.columns);
     for (const entry of activeChain(w.doc)) {
         const composables = entry.table?.composables ?? [];
@@ -319,17 +353,17 @@ function foldedLabels(w) {
             const kind = kindOf(composable);
             switch (kind) {
                 case "group":
-                    columns = applyGroupLabels(composable, columns, labels);
+                    columns = applyGroupLabels(composable, columns, headings);
                     break;
                 case "chart":
-                    columns = applyChartLabels(composable, columns, labels);
+                    columns = applyChartLabels(composable, columns, headings);
                     break;
                 case "pivot":
                     columns = applyPivotLabels(
                         composable,
                         columns,
                         index + 1 < shapes.length ? [] : completed,
-                        labels);
+                        headings);
                     break;
             }
         }
@@ -353,7 +387,19 @@ function foldedLabels(w) {
         }
         if (completed.length) columns = completed;
     }
-    return labels;
+    return headings;
+}
+
+/**
+ * Returns the heading a column has when the report gives it no label of its own.
+ *
+ * @param {object} w - The report controller containing the active table chain.
+ * @param {string} name - The terminal column identifier.
+ * @returns {string|undefined} The generated or structural heading, or undefined for an unknown column.
+ */
+export function defaultColumnHeading(w, name) {
+    const column = columnFrom(structuralTableColumns(w), name);
+    return column && foldedHeadings(w).neutral(column);
 }
 
 // Cache policy: complete active-table schema, independent of the current projection. The
@@ -368,9 +414,9 @@ function foldedLabels(w) {
 export function terminalTableColumns(w) {
     const columns = structuralTableColumns(w);
     if (columns.length) {
-        const labels = foldedLabels(w);
+        const headings = foldedHeadings(w);
         return columns.map(column => {
-            const label = lookupValue(labels, column.name);
+            const label = headings.shown(column);
             return label ? { ...column, label } : column;
         });
     }

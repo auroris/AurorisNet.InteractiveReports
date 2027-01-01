@@ -251,7 +251,7 @@ The element includes English (`en`) and Canadian French (`fr-CA`). It uses the n
 <interactive-report lang="fr-CA" report="orders"></interactive-report>
 ```
 
-The language covers the UI text, error messages, and the formatting of numbers and dates. Report titles, column labels and data come from the application and stay as they are.
+The language covers the UI text, the headings a grouped or pivoted view generates, error messages, and the formatting of numbers and dates. The explanation of a refused expression is translated too. Report titles, column labels and data come from the application and stay as they are.
 
 The packaged viewer and administration pages take their language from ASP.NET Core request localization when the application uses it, otherwise from the `Accept-Language` header.
 

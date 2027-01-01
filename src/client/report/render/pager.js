@@ -59,6 +59,8 @@ function rangeText(w) {
         start: formatInteger(start.toString(), w),
         end: formatInteger(end.toString(), w),
         total: formatInteger(total.toString(), w),
+        // Only chooses between singular and plural, so the loss of digits in a huge total does not show.
+        count: Number(total.toString()),
     });
 }
 
