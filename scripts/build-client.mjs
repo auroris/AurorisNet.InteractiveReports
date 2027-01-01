@@ -4,8 +4,12 @@
 
 import { build, context } from "esbuild";
 import { clientBuildOptions } from "./client-build-options.mjs";
+import { removeCompressed } from "./compress-client.mjs";
 
 const options = { ...clientBuildOptions, logLevel: "info" };
+
+// The compressed copies of the last build would be served in place of the new bundles.
+await removeCompressed();
 
 if (process.argv.includes("--watch")) {
     const buildContext = await context(options);

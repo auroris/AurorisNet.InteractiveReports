@@ -7,8 +7,9 @@
     "node": ">=20"
   },
   "scripts": {
-    "build": "npm run build:client && npm run build:help && npm run build:dotnet",
+    "build": "npm run build:client && npm run build:help && npm run build:compress && npm run build:dotnet",
     "build:client": "node scripts/build-client.mjs",
+    "build:compress": "node scripts/compress-client.mjs",
     "build:dotnet": "dotnet build InteractiveReport.slnx",
     "build:help": "npm run build:screenshots && node scripts/build-help.mjs",
     "build:demo": "npm run build:client && node scripts/build-help.mjs && node scripts/build-demo.mjs",

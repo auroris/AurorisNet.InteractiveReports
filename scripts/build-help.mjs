@@ -14,6 +14,7 @@ import { readFile, readdir, writeFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 import { Marked } from "marked";
 import sharp from "sharp";
+import { removeCompressed } from "./compress-client.mjs";
 
 const docsDir = path.resolve("docs");
 const outDir = path.resolve("src/InteractiveReport.Client.Json/Ui/dist");
@@ -124,6 +125,8 @@ ${body}</article>
 }
 
 await mkdir(outDir, { recursive: true });
+// The compressed copies of the last build would be served in place of the new pages.
+await removeCompressed(outDir);
 const guides = (await readdir(docsDir)).filter(name => /^USER-GUIDE(\.[A-Za-z-]+)?\.md$/.test(name));
 for (const name of guides) {
     const locale = /^USER-GUIDE\.([A-Za-z-]+)\.md$/.exec(name)?.[1] ?? "en";
