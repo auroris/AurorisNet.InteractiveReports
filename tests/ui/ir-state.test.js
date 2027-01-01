@@ -1537,7 +1537,8 @@ test("scoped search emits escaped and typed predicates", () => {
     assert.equal(scopedSearchExpression("CUSTOMER", "text", "O'Brien"), "CONTAINS(CUSTOMER, 'O''Brien')");
     assert.equal(scopedSearchExpression("Customer Name", "text", "Acme"), "CONTAINS(`Customer Name`, 'Acme')");
     assert.equal(scopedSearchExpression("AMOUNT", "number", "-12.50"), "AMOUNT = -12.50");
-    assert.equal(scopedSearchExpression("ORDER_DATE", "date", "2026-08-06"), "ORDER_DATE = TO_DATE('2026-08-06')");
+    assert.equal(scopedSearchExpression("ORDER_DATE", "date", "2026-08-06"), "DATE_TRUNC('DAY', ORDER_DATE) = TO_DATE('2026-08-06')",
+        "a time of day does not keep a row out");
     assert.equal(scopedSearchExpression("ACTIVE", "bool", "false"), "NOT ACTIVE");
     assert.equal(scopedSearchExpression("AMOUNT", "number", "1 234,50", "fr-CA"), "AMOUNT = 1234.50");
     assert.equal(scopedSearchExpression("ACTIVE", "bool", "vrai", "fr-CA"), "ACTIVE");
@@ -1587,7 +1588,7 @@ test("scoped search reads each locale's number and boolean spellings and rejects
         assert.throws(() => scopedSearchExpression("ACTIVE", "bool", value, "en"), /is not true or false/, value);
 
     assert.equal(scopedSearchExpression("END", "bool", "false", "en"), "NOT `END`");
-    assert.equal(scopedSearchExpression("Order Date", "date", "2026-08-06"), "`Order Date` = TO_DATE('2026-08-06')");
+    assert.equal(scopedSearchExpression("Order Date", "date", "2026-08-06"), "DATE_TRUNC('DAY', `Order Date`) = TO_DATE('2026-08-06')");
     assert.throws(() => scopedSearchExpression("ORDER_DATE", "date", "2026-8-6", "en"), /ISO date/);
     assert.throws(() => scopedSearchExpression("CUSTOMER", "text", "   ", "en"), /Enter a search value/);
     assert.throws(() => scopedSearchExpression("PAYLOAD", "other", "x", "en"), /“PAYLOAD” does not support scoped search/);
