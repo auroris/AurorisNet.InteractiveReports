@@ -149,14 +149,14 @@ test("Print is an optional host capability and follows the download control", as
     report.remove();
 });
 
-test("Download offers CSV and HTML without host configuration and follows the download control", async () => {
+test("Download offers CSV, Excel and HTML without host configuration and follows the download control", async () => {
     const report = await mount();
     const state = report.getReportDocument(), count = requests.length;
     const menuItem = text => [...report.shadowRoot.querySelectorAll(".ir-menu-item")].find(node => node.querySelector(".ir-menu-label")?.textContent === text);
     const open = () => report.shadowRoot.querySelector("[part~=toolbar] > button[aria-haspopup=menu]").click();
     const close = () => document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     open(); menuItem("Download").click();
-    assert.ok(menuItem("CSV")); assert.ok(menuItem("HTML")); close(); close();
+    assert.ok(menuItem("CSV")); assert.ok(menuItem("Excel")); assert.ok(menuItem("HTML")); close(); close();
     report.setControlEnabled("download", false);
     open(); assert.equal(Boolean(menuItem("Download")), false); close();
     assert.deepEqual(report.getReportDocument(), state);

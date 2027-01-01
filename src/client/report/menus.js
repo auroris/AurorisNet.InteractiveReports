@@ -116,10 +116,10 @@ export function actionsMenuItems(w) {
         }),
         ...(anyMutableFeature(w) ? [{ label: w.t("menu.reset"), onPick: () => resetWorkingCopy(w) }] : []),
     ];
-    // Both formats are supplied by the file-download client and the in-browser server.
+    // Every format is supplied by the file-download client and the in-browser server.
     const download = feature("download", {
         label: w.t("menu.download"),
-        items: ["csv", "html"].map(format => ({ label: w.t(`menu.${format}`), disabled: !ready, onPick: () => downloadExport(w, format) })),
+        items: ["csv", "xlsx", "html"].map(format => ({ label: w.t(`menu.${format}`), disabled: !ready, onPick: () => downloadExport(w, format) })),
     });
     const print = w._printHandler ? feature("download", {
         label: w.t("menu.print"), disabled: !ready,

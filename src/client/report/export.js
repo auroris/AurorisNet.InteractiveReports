@@ -2,7 +2,7 @@
 // method hands the result to its host; the Actions-menu command is a browser-download wrapper
 // over the same request.
 
-import { apiUrl, download, saveBlob } from "../core/api.js";
+import { apiUrl, download, saveBlob, withQuery } from "../core/api.js";
 import { h } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { downloadButton as styles } from "../.generated/styles.js";
@@ -44,6 +44,20 @@ export function DownloadButton({ w }) {
 }
 
 /**
+ * Asks for a file in the language of the grid. A host that already names a culture on its own address,
+ * which it may read itself, keeps it.
+ *
+ * @param {object} w - The report controller providing the resolved locale.
+ * @param {string} url - The export endpoint.
+ * @returns {string} The endpoint with an `appCulture` parameter.
+ */
+function withCulture(w, url) {
+    const query = /\?([^#]*)/.exec(url)?.[1] ?? "";
+    const named = [...new URLSearchParams(query).keys()].some(name => name.toLowerCase() === "appculture");
+    return named ? url : withQuery(url, { appCulture: w.locale });
+}
+
+/**
  * Creates the error used when an operation requires a valid report state.
  *
  * @param {string} message - The reason the export cannot start.
@@ -75,7 +89,7 @@ export async function retrieveExport(w, format = "csv", { signal } = {}) {
         throw invalidState("The report must finish loading before it can be exported.");
 
     const { blob, filename, truncated, response } = await download(
-        apiUrl(w.downloadBase, w.definitionName, format),
+        withCulture(w, apiUrl(w.downloadBase, w.definitionName, format)),
         w.serialize(),
         { signal });
     return {

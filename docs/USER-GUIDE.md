@@ -195,7 +195,7 @@ are not shown at all.
 | [Chart…](#chart) | Draw the data as a bar, line, area, or pie chart. |
 | **Report ▸** Save / Save As… / Delete… | Manage saved reports. See [Saved reports](#saved-reports). |
 | **Reset** | Discard unsaved changes and return to the saved layout. |
-| **Download ▸** CSV, HTML | Download the current report. See [Downloading](#downloading). |
+| **Download ▸** CSV, Excel, HTML | Download the current report. See [Downloading](#downloading). |
 | **Print…** | Opens the application's print window. Shown only when the application provides one. |
 
 Every dialog has an **Apply** button (sometimes named for the action, such as **Save**)
@@ -591,6 +591,12 @@ its address.
 Very large CSV reports are cut off at the row limit the report's author has set. When that
 happens, a notice says *Export truncated at the report's row cap*: add filters to narrow
 the data and download again.
+
+**Actions → Download → Excel** downloads the same rows and columns as a workbook. It is the
+safer choice for Excel: numbers and dates arrive as values, and a text such as a telephone
+number keeps its leading zeros. It also opens in columns on a computer whose regional
+settings separate lists with a semicolon, as in French Canada, where Excel can put a whole
+CSV line into one cell.
 
 **Actions → Download → HTML** downloads one document with its styles included, ready to
 open in a browser. It uses the same report settings and every matching row, and includes

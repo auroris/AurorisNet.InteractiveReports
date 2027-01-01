@@ -250,7 +250,7 @@ test("a host can retrieve the current export without initiating a browser downlo
     // Blob.text() decodes and consumes the UTF-8 BOM; the raw Blob retains it.
     assert.equal(await artifact.blob.text(), "Ident\r\n1\r\n");
 
-    const request = requests.find(r => r.url === "/custom-download-api/orders/csv");
+    const request = requests.find(r => r.url === "/custom-download-api/orders/csv?appCulture=en");
     assert.ok(request, "the public method uses the file-download client endpoint");
     assert.equal(request.method, "POST");
     assert.equal("v" in JSON.parse(request.body), false);
@@ -259,6 +259,25 @@ test("a host can retrieve the current export without initiating a browser downlo
         "retrieval must not synthesize a browser download anchor");
 
     report.remove();
+});
+
+test("a download asks for the grid's language unless the host's address already names a culture", async t => {
+    const report = document.createElement("interactive-report");
+    report.setAttribute("report", "orders");
+    report.setAttribute("api-base", "/custom-report-api");
+    report.setAttribute("download-base", "/custom-download-api?tenant=west");
+    report.setAttribute("lang", "fr");
+    document.body.append(report);
+    t.after(() => report.remove());
+    await settle(() => report.shadowRoot.querySelector("tbody tr"));
+    const asked = async () => {
+        requests.length = 0;
+        await report.getExport("html");
+        return requests[0].url;
+    };
+    assert.equal(await asked(), "/custom-download-api/orders/html?tenant=west&appCulture=fr-CA");
+    report.downloadBase = "/custom-download-api?AppCulture=en-US";
+    assert.equal(await asked(), "/custom-download-api/orders/html?AppCulture=en-US");
 });
 
 test("Actions › Download posts the working document, saves the file under the server's name, and warns when it was cut", async t => {
@@ -287,7 +306,7 @@ test("Actions › Download posts the working document, saves the file under the 
 
     download("CSV");
     await settle(() => files.length === 1);
-    assert.deepEqual(requests.map(request => [request.method, request.url]), [["POST", "/custom-download-api/orders/csv"]]);
+    assert.deepEqual(requests.map(request => [request.method, request.url]), [["POST", "/custom-download-api/orders/csv?appCulture=en"]]);
     assert.deepEqual(JSON.parse(requests[0].body), report.getReportDocument(), "the export carries the working document");
     assert.equal(JSON.parse(requests[0].body).search, "west");
     assert.deepEqual(files, ["orders.csv"]);
@@ -297,7 +316,7 @@ test("Actions › Download posts the working document, saves the file under the 
 
     download("HTML");
     await settle(() => files.length === 2);
-    assert.deepEqual(requests.map(request => [request.method, request.url]), [["POST", "/custom-download-api/orders/html"]]);
+    assert.deepEqual(requests.map(request => [request.method, request.url]), [["POST", "/custom-download-api/orders/html?appCulture=en"]]);
     assert.equal(files[1], "orders.html", "a response that names no file is saved as the report and its format");
 
     failExport = true;

@@ -339,7 +339,7 @@ test("followers wait for accepted source values, filter by name and keep an exac
     const lateSchema = deferredResponse();
     const queries = [], gets = [], exports = [];
     t.mock.method(globalThis, "fetch", async (url, options = {}) => {
-        const [family, route] = String(url).split("/").slice(-2);
+        const [family, route] = String(url).split("?")[0].split("/").slice(-2);
         if (route === "query") {
             const doc = parseReportJson(options.body);
             queries.push({ family, doc });
@@ -509,7 +509,7 @@ test("a standalone CSV element applies its own defaults, edits and presets witho
     let pending;
     t.mock.method(globalThis, "fetch", async (url, options = {}) => {
         requests.push(String(url));
-        if (String(url).endsWith("/csv")) {
+        if (new URL(String(url), window.location.href).pathname.endsWith("/csv")) {
             exports.push(parseReportJson(options.body));
             return pending?.promise ?? new Response("csv", { headers: { "Content-Disposition": 'attachment; filename="selected.csv"' } });
         }
@@ -555,7 +555,7 @@ test("a standalone CSV element applies its own defaults, edits and presets witho
     button().click();
     await until(() => files.length);
     assert.deepEqual(files, ["selected.csv"]);
-    assert.equal(requests.filter(url => !url.endsWith("/csv")).length, 1);
+    assert.equal(requests.filter(url => !url.includes("/csv")).length, 1);
 });
 
 test("saved followers query their saved view with the latest source cutoff and discard loads after disconnect", async t => {
@@ -567,7 +567,7 @@ test("saved followers query their saved view with the latest source cutoff and d
     const sourceLoad = deferredResponse(), savedLoad = deferredResponse(), obsoleteLoad = deferredResponse();
     const requests = [];
     t.mock.method(globalThis, "fetch", async (url, options = {}) => {
-        const [family, route] = String(url).split("/").slice(-2);
+        const [family, route] = String(url).split("?")[0].split("/").slice(-2);
         const doc = options.body ? parseReportJson(options.body) : null;
         requests.push({ family, route, doc });
         if (route === "schema") return json(schema);
@@ -606,7 +606,7 @@ test("a follower warns when a missing saved report falls back to the default vie
     const schema = schemaFor(state, [{ name: "region", type: "text", label: "Region" }]);
     const sourceState = { ...state, parameters: { region: "NORTH" }, asOf: "2026-02-02T12:00:00.000Z" };
     t.mock.method(globalThis, "fetch", async (url, options = {}) => {
-        const [family, route] = String(url).split("/").slice(-2);
+        const [family, route] = String(url).split("?")[0].split("/").slice(-2);
         if (route === "schema") return json(schema);
         if (route === "8") return new Response(null, { status: 404 });
         if (route === "default") return json({ summary: null, result: hydratedResult(family === "source" ? sourceState : state) });
