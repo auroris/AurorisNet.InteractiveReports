@@ -24,6 +24,7 @@
     <Compile Include="../../src/InteractiveReport.AspNetCore/InteractiveReportSchema.cs" />
     <Compile Include="../../src/InteractiveReport.Client.FileDownload/CsvWriter.cs" />
     <Compile Include="../../src/InteractiveReport.Client.FileDownload/CsvReportPresentation.cs" />
+    <Compile Include="../../src/InteractiveReport.Client.FileDownload/FileLanguage.cs" />
     <Compile Include="../../src/InteractiveReport.Client.FileDownload/HtmlReportPresentation.cs" />
   </ItemGroup>
 </Project>

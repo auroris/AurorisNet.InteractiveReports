@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text;
 using InteractiveReport.AspNetCore;
@@ -40,6 +41,19 @@ public interface IInteractiveReportDownloadWriter
     /// </summary>
     InteractiveReportDownloadFile Write(string reportName, string format, ReportResult result, string? title)
         => Write(reportName, format, result);
+
+    /// <summary>
+    /// Creates the file in the language of the page that requests it. A writer that does not override this
+    /// member writes the same file for every language.
+    /// </summary>
+    /// <param name="reportName">The canonical report name.</param>
+    /// <param name="format">One of <see cref="SupportedFormats"/>.</param>
+    /// <param name="result">The complete query result.</param>
+    /// <param name="title">The report's configured title, or <see langword="null"/>.</param>
+    /// <param name="culture">The page's language, or <see langword="null"/> for English.</param>
+    /// <returns>The file to send.</returns>
+    InteractiveReportDownloadFile Write(string reportName, string format, ReportResult result, string? title, CultureInfo? culture)
+        => Write(reportName, format, result, title);
 }
 
 internal sealed class InteractiveReportDownloadWriter : IInteractiveReportDownloadWriter
@@ -55,6 +69,9 @@ internal sealed class InteractiveReportDownloadWriter : IInteractiveReportDownlo
         => Write(reportName, format, result, null);
 
     public InteractiveReportDownloadFile Write(string reportName, string format, ReportResult result, string? title)
+        => Write(reportName, format, result, title, null);
+
+    public InteractiveReportDownloadFile Write(string reportName, string format, ReportResult result, string? title, CultureInfo? culture)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(reportName);
         ArgumentException.ThrowIfNullOrWhiteSpace(format);
@@ -65,7 +82,8 @@ internal sealed class InteractiveReportDownloadWriter : IInteractiveReportDownlo
         title = string.IsNullOrWhiteSpace(title) ? null : title.Trim();
         if (format.Equals("html", StringComparison.OrdinalIgnoreCase))
         {
-            var html = HtmlReportPresentation.Render(title ?? ColumnModel.Prettify(reportName), result);
+            var html = HtmlReportPresentation.Render(
+                title ?? ColumnModel.Prettify(reportName), result, "all", "A4", landscape: false, metadata: null, culture);
             return new(async (stream, token) => {
                 await using var writer = new StreamWriter(stream, new UTF8Encoding(false), 4096, leaveOpen: true);
                 await writer.WriteAsync(html.AsMemory(), token);
@@ -73,7 +91,7 @@ internal sealed class InteractiveReportDownloadWriter : IInteractiveReportDownlo
             }, FileName(title ?? reportName, result, ".html"), "text/html; charset=utf-8");
         }
 
-        var table = CsvReportPresentation.Render(result);
+        var table = CsvReportPresentation.Render(result, culture);
         return new(
             (stream, token) => CsvWriter.WriteToAsync(
                 stream, table.Columns, table.Rows, CsvCellPolicy.SafeText, token),
@@ -192,7 +210,7 @@ public static class InteractiveReportFileDownloadExtensions
                 InteractiveReportErrorCodes.ExportLimitExceeded, StatusCodes.Status422UnprocessableEntity,
                 "This report exceeds the export row limit. Narrow the filters and try again.");
         InteractiveReportDownloadFile file;
-        try { file = writer.Write(name, format, queried.Value!, queried.Title); }
+        try { file = writer.Write(name, format, queried.Value!, queried.Title, InteractiveReportHttpRequest.Culture(http)); }
         catch (HtmlReportSizeLimitException ex)
         {
             return InteractiveReportHttpResult.Error(InteractiveReportErrorCodes.ExportLimitExceeded,

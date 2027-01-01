@@ -32,6 +32,19 @@ public static class FormatCodes
     /// <param name="mask">An Excel number format code.</param>
     /// <returns>The formatted text, or <see langword="null"/> when the mask is blank, invalid, or the scaled value overflows.</returns>
     public static string? FormatNumber(decimal value, string? mask)
+        => FormatNumber(value, mask, culture: null);
+
+    /// <summary>
+    /// Formats a number through a format code with the separators of a language.
+    /// </summary>
+    /// <param name="value">The exact decimal value to format.</param>
+    /// <param name="mask">The format code.</param>
+    /// <param name="culture">A French culture for Canadian French separators; any other, or null, for English ones.</param>
+    /// <returns>The formatted text, or <see langword="null"/> when the code is unsupported.</returns>
+    public static string? FormatNumber(decimal value, string? mask, CultureInfo? culture)
+        => FormatNumber(value, mask, FormatLanguage.For(culture));
+
+    internal static string? FormatNumber(decimal value, string? mask, FormatLanguage language)
     {
         var code = Code(mask);
         if (code is null) return null;
@@ -42,9 +55,9 @@ public static class FormatCodes
         var zero = sections.Count > 2 ? sections[2] : null;
         try
         {
-            if (value < 0 && negative is not null) return FormatNumberSection(Math.Abs(value), negative);
-            if (value == 0 && zero is not null) return FormatNumberSection(value, zero);
-            return FormatNumberSection(value, positive);
+            if (value < 0 && negative is not null) return FormatNumberSection(Math.Abs(value), negative, language);
+            if (value == 0 && zero is not null) return FormatNumberSection(value, zero, language);
+            return FormatNumberSection(value, positive, language);
         }
         catch (OverflowException)
         {
@@ -59,13 +72,25 @@ public static class FormatCodes
     /// <param name="mask">An Excel date format code.</param>
     /// <returns>The formatted text, or <see langword="null"/> when the mask is blank or invalid.</returns>
     public static string? FormatDate(DateTime value, string? mask)
+        => FormatDate(value, mask, culture: null);
+
+    /// <summary>
+    /// Formats a date through a format code with the month and weekday names of a language.
+    /// </summary>
+    /// <param name="value">The date and time to format.</param>
+    /// <param name="mask">The format code.</param>
+    /// <param name="culture">A French culture for Canadian French names; any other, or null, for English ones.</param>
+    /// <returns>The formatted text, or <see langword="null"/> when the code is unsupported.</returns>
+    public static string? FormatDate(DateTime value, string? mask, CultureInfo? culture)
+        => FormatDate(value, mask, FormatLanguage.For(culture));
+
+    internal static string? FormatDate(DateTime value, string? mask, FormatLanguage names)
     {
         var code = Code(mask);
         if (code is null) return null;
         var tokens = ParseDateCode(code);
         if (tokens is null) return null;
         var twelveHour = tokens.Any(token => token.Kind == DateTokenKind.Meridiem);
-        var names = CultureInfo.InvariantCulture.DateTimeFormat;
         var result = new StringBuilder();
         foreach (var token in tokens)
         {
@@ -84,9 +109,9 @@ public static class FormatCodes
                     {
                         1 => value.Month.ToString(CultureInfo.InvariantCulture),
                         2 => value.Month.ToString("00", CultureInfo.InvariantCulture),
-                        3 => names.GetAbbreviatedMonthName(value.Month),
-                        4 => names.GetMonthName(value.Month),
-                        _ => names.GetMonthName(value.Month)[..1],
+                        3 => names.ShortMonths[value.Month - 1],
+                        4 => names.Months[value.Month - 1],
+                        _ => names.Months[value.Month - 1][..1].ToUpperInvariant(),
                     });
                     break;
                 case DateTokenKind.Day:
@@ -94,8 +119,8 @@ public static class FormatCodes
                     {
                         1 => value.Day.ToString(CultureInfo.InvariantCulture),
                         2 => value.Day.ToString("00", CultureInfo.InvariantCulture),
-                        3 => names.GetAbbreviatedDayName(value.DayOfWeek),
-                        _ => names.GetDayName(value.DayOfWeek),
+                        3 => names.ShortDays[(int)value.DayOfWeek],
+                        _ => names.Days[(int)value.DayOfWeek],
                     });
                     break;
                 case DateTokenKind.Hour:
@@ -291,7 +316,7 @@ public static class FormatCodes
         return spec;
     }
 
-    private static string FormatNumberSection(decimal value, NumberSection section)
+    private static string FormatNumberSection(decimal value, NumberSection section, FormatLanguage language)
     {
         if (!section.Digits) return section.Prefix + section.Suffix;
         var scaled = value;
@@ -312,12 +337,12 @@ public static class FormatCodes
             var grouped = new StringBuilder();
             for (var i = 0; i < integer.Length; i++)
             {
-                if (i > 0 && (integer.Length - i) % 3 == 0) grouped.Append(',');
+                if (i > 0 && (integer.Length - i) % 3 == 0) grouped.Append(language.GroupSeparator);
                 grouped.Append(integer[i]);
             }
             integer = grouped.ToString();
         }
-        var magnitude = fraction.Length > 0 ? integer + "." + fraction : integer;
+        var magnitude = fraction.Length > 0 ? integer + language.DecimalSeparator + fraction : integer;
         return (negative ? "-" : "") + section.Prefix + magnitude + section.Suffix;
     }
 

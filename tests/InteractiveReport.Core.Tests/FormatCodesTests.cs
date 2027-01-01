@@ -1,3 +1,4 @@
+using System.Globalization;
 using InteractiveReport.Core.Formatting;
 
 namespace InteractiveReport.Core.Tests;
@@ -182,4 +183,24 @@ public class FormatCodesTests
     [InlineData("yyyy\"open")]
     public void Unsupported_date_codes_are_rejected(string code)
         => Assert.Null(FormatCodes.FormatDate(Sample, code));
+
+    [Theory]
+    [InlineData("1234567.891", "#,##0.00", "1\u00A0234\u00A0567,89")]
+    [InlineData("-1234.5", "#,##0.00;(#,##0.00)", "(1\u00A0234,50)")]
+    [InlineData("0.125", "0.0%", "12,5%")]
+    [InlineData("1234", "0", "1234")]
+    // A point or comma in literal text is not a separator.
+    [InlineData("5", "0.0\" p., \"", "5,0 p., ")]
+    public void Number_codes_take_French_separators(string value, string mask, string expected)
+        => Assert.Equal(expected, FormatCodes.FormatNumber(
+            decimal.Parse(value, CultureInfo.InvariantCulture), mask, CultureInfo.GetCultureInfo("fr-CA")));
+
+    [Theory]
+    [InlineData("mmm d, yyyy", "août 5, 2026")]
+    [InlineData("dddd d mmmm yyyy", "mercredi 5 août 2026")]
+    [InlineData("ddd mmmmm", "mer. A")]
+    [InlineData("yyyy-mm-dd h:mm AM/PM", "2026-08-05 2:30 PM")]
+    public void Date_codes_take_French_names(string mask, string expected)
+        => Assert.Equal(expected, FormatCodes.FormatDate(
+            new DateTime(2026, 8, 5, 14, 30, 0), mask, CultureInfo.GetCultureInfo("fr-CA")));
 }
