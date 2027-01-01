@@ -58,7 +58,7 @@ public interface IInteractiveReportDownloadWriter
 
 internal sealed class InteractiveReportDownloadWriter : IInteractiveReportDownloadWriter
 {
-    private static readonly IReadOnlyCollection<string> Formats = Array.AsReadOnly(["csv", "html"]);
+    private static readonly IReadOnlyCollection<string> Formats = Array.AsReadOnly(["csv", "xlsx", "html"]);
 
     public IReadOnlyCollection<string> SupportedFormats => Formats;
 
@@ -89,6 +89,17 @@ internal sealed class InteractiveReportDownloadWriter : IInteractiveReportDownlo
                 await writer.WriteAsync(html.AsMemory(), token);
                 await writer.FlushAsync(token);
             }, FileName(title ?? reportName, result, ".html"), "text/html; charset=utf-8");
+        }
+
+        if (format.Equals("xlsx", StringComparison.OrdinalIgnoreCase))
+        {
+            // The answer starts with the first byte of the file, so a report that is too large is refused here.
+            XlsxReportPresentation.EnsureFits(result);
+            return new(
+                (stream, token) => XlsxReportPresentation.WriteToAsync(
+                    stream, title ?? ColumnModel.Prettify(reportName), result, culture, token),
+                FileName(title ?? reportName, result, ".xlsx"),
+                XlsxReportPresentation.ContentType);
         }
 
         var table = CsvReportPresentation.Render(result, culture);
@@ -150,6 +161,7 @@ public static class InteractiveReportFileDownloadExtensions
                 "Executes the posted report document without paging and returns it in the requested format.")
             .Accepts<ReportState>("application/json")
             .Produces(StatusCodes.Status200OK, contentType: "text/csv")
+            .Produces(StatusCodes.Status200OK, contentType: XlsxReportPresentation.ContentType)
             .Produces(StatusCodes.Status200OK, contentType: "text/html")
             .Produces<InteractiveReportError>(StatusCodes.Status400BadRequest)
             .Produces<InteractiveReportError>(StatusCodes.Status401Unauthorized)
@@ -211,7 +223,7 @@ public static class InteractiveReportFileDownloadExtensions
                 "This report exceeds the export row limit. Narrow the filters and try again.");
         InteractiveReportDownloadFile file;
         try { file = writer.Write(name, format, queried.Value!, queried.Title, InteractiveReportHttpRequest.Culture(http)); }
-        catch (HtmlReportSizeLimitException ex)
+        catch (Exception ex) when (ex is HtmlReportSizeLimitException or XlsxReportLimitException)
         {
             return InteractiveReportHttpResult.Error(InteractiveReportErrorCodes.ExportLimitExceeded,
                 StatusCodes.Status422UnprocessableEntity, ex.Message);

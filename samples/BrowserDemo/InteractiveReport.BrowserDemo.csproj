@@ -26,5 +26,6 @@
     <Compile Include="../../src/InteractiveReport.Client.FileDownload/CsvReportPresentation.cs" />
     <Compile Include="../../src/InteractiveReport.Client.FileDownload/FileLanguage.cs" />
     <Compile Include="../../src/InteractiveReport.Client.FileDownload/HtmlReportPresentation.cs" />
+    <Compile Include="../../src/InteractiveReport.Client.FileDownload/XlsxReportPresentation.cs" />
   </ItemGroup>
 </Project>

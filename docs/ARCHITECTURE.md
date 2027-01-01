@@ -64,7 +64,7 @@ InteractiveReport.AspNetCore
 | `src/InteractiveReport.AspNetCore` | `AurorisNet.InteractiveReports.AspNetCore` | Registration, configured definitions, connections, startup validation, authorization, document-file synchronization and `IInteractiveReportServer`. |
 | `src/InteractiveReport.Client.Json` | `AurorisNet.InteractiveReports` | REST routes, error responses, packaged pages and the embedded browser bundle. |
 | `src/InteractiveReport.Client.GraphQL` | `AurorisNet.InteractiveReports.Client.GraphQL` | The query-only GraphQL endpoint. |
-| `src/InteractiveReport.Client.FileDownload` | `AurorisNet.InteractiveReports.Client.FileDownload` | The download route and the CSV and HTML renderers. |
+| `src/InteractiveReport.Client.FileDownload` | `AurorisNet.InteractiveReports.Client.FileDownload` | The download route and the CSV, Excel and HTML renderers. |
 | `src/client` | | Source of the report and administration elements. `npm run build:client` bundles it into `Client.Json`. |
 | `samples/BrowserDemo` | | InteractiveReport.Core and native SQLite running in WebAssembly for the static demo. The browser transport and page live in `src/demo`. |
 | `src/demo` | | The live demo's page and sample data. |

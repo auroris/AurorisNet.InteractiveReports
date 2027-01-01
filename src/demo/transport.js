@@ -56,6 +56,15 @@ function csvResponse(name, content, truncated) {
     });
 }
 
+function xlsxResponse(name, content, truncated) {
+    const filename = `${String(name).replace(/[\\/\r\n"]/g, "_")}.xlsx`;
+    return new Response(Uint8Array.from(atob(content), character => character.charCodeAt(0)), { headers: {
+        "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "Content-Disposition": `attachment; filename="${filename}"`,
+        "Cache-Control": "no-store", "X-IR-Truncated": String(truncated),
+    } });
+}
+
 function htmlResponse(name, content) {
     const filename = `${String(name).replace(/[\\/\r\n"]/g, "_")}.html`;
     return new Response(content, { headers: {
@@ -183,7 +192,7 @@ export class InteractiveReportServer {
 
                 const name = decodeURIComponent(downloadMatch[1]);
                 const format = decodeURIComponent(downloadMatch[2]).toLowerCase();
-                if (!["csv", "html"].includes(format)) {
+                if (!["csv", "xlsx", "html"].includes(format)) {
                     return errorResponse(400, "IR-1101", "Unsupported export format", `Export format '${format}' is not supported.`);
                 }
 
@@ -191,8 +200,8 @@ export class InteractiveReportServer {
                 if (disabled) return disabled;
                 const state = await readBody();
                 if (format === "html") return htmlResponse(name, await this.execute(name, "html", state));
-                const exported = await this.execute(name, "csv", state);
-                return csvResponse(name, exported.content, exported.truncated);
+                const exported = await this.execute(name, format, state);
+                return (format === "xlsx" ? xlsxResponse : csvResponse)(name, exported.content, exported.truncated);
             }
 
             // 1. /whoami

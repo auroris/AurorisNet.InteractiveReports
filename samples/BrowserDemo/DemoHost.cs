@@ -75,6 +75,7 @@ public static partial class DemoHost
                     value = await Executor.PrepareSavedState(definition, Read<ReportState>(json), Context, default);
                     break;
                 case "html":
+                case "xlsx":
                 case "csv":
                     var state = Read<ReportState>(json);
                     state.Page = new PageRequest { Index = 1, Size = 0 };
@@ -84,6 +85,12 @@ public static partial class DemoHost
                     {
                         if (truncated) throw new HtmlReportSizeLimitException();
                         value = HtmlReportPresentation.Render(definition.Title ?? name, result);
+                    }
+                    else if (operation == "xlsx")
+                    {
+                        using var output = new MemoryStream();
+                        await XlsxReportPresentation.WriteToAsync(output, definition.Title ?? name, result);
+                        value = new { content = Convert.ToBase64String(output.ToArray()), truncated };
                     }
                     else
                     {
@@ -104,7 +111,7 @@ public static partial class DemoHost
                 .ToDictionary(group => group.Key, group => group.Select(error => error.Message).ToArray());
             return Serialize(new { error = new { code = "IR-1201", details = ex.Message, validation } });
         }
-        catch (HtmlReportSizeLimitException ex)
+        catch (Exception ex) when (ex is HtmlReportSizeLimitException or XlsxReportLimitException)
         {
             return Serialize(new { error = new { code = "IR-1102", details = ex.Message } });
         }

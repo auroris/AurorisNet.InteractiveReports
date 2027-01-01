@@ -18,7 +18,7 @@ CI runs the Core and ASP.NET Core projects, the element tests, the Workbench Pla
 
 ### What the .NET projects cover
 
-- **Core**: exact SQL and parameter order for each of the four dialects, the expression parser and emitter, document validation, SQL-safety cases, the saved-report and administrator stores, the CSV writer and HTML renderer, and end-to-end runs on SQLite.
+- **Core**: exact SQL and parameter order for each of the four dialects, the expression parser and emitter, document validation, SQL-safety cases, the saved-report and administrator stores, the CSV, Excel and HTML writers, and end-to-end runs on SQLite.
 - **ASP.NET Core**: the mapped routes on a real local server: authorization and denial responses, saved reports across a restart, configured documents, row restrictions, GraphQL, downloads and OpenAPI metadata. One test confirms that a host without saved-report storage creates no database, file or table.
 
 ### Documentation checks

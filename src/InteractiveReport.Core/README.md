@@ -24,7 +24,7 @@ The application references the ADO.NET driver of its database.
 |---|---|
 | [AurorisNet.InteractiveReports](https://www.nuget.org/packages/AurorisNet.InteractiveReports/) | REST API, viewer and administration pages, and the browser element. |
 | [AurorisNet.InteractiveReports.AspNetCore](https://www.nuget.org/packages/AurorisNet.InteractiveReports.AspNetCore/) | Configuration, authorization and `IInteractiveReportServer`. |
-| [AurorisNet.InteractiveReports.Client.FileDownload](https://www.nuget.org/packages/AurorisNet.InteractiveReports.Client.FileDownload/) | CSV and HTML downloads. |
+| [AurorisNet.InteractiveReports.Client.FileDownload](https://www.nuget.org/packages/AurorisNet.InteractiveReports.Client.FileDownload/) | CSV, Excel and HTML downloads. |
 | [AurorisNet.InteractiveReports.Client.GraphQL](https://www.nuget.org/packages/AurorisNet.InteractiveReports.Client.GraphQL/) | A query-only GraphQL endpoint for saved reports. |
 
 The five packages are released together. Use one version for all of them. C# namespaces are `InteractiveReport.*`.
