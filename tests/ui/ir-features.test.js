@@ -206,3 +206,15 @@ test("an empty whitelist yields a static grid: no toolbar chrome, inert headers"
 
     report.remove();
 });
+
+test("a controls list with only minus names takes those away from what the report offers", async t => {
+    const kiosk = await mount("kiosk");
+    t.after(() => kiosk.remove());
+    kiosk.controls = ["-sort", "-help"];
+    assert.deepEqual(["search", "sort", "download", "filter", "help"].map(name => kiosk.isControlEnabled(name)),
+        [true, false, true, false, false], "the report's own features still decide the rest");
+    kiosk.controls = ["search", "filter", "-filter"];
+    assert.deepEqual(["search", "sort", "filter"].map(name => kiosk.isControlEnabled(name)), [true, false, false], "a minus wins");
+    kiosk.controls = [];
+    assert.deepEqual(["search", "sort", "help"].map(name => kiosk.isControlEnabled(name)), [false, false, true]);
+});

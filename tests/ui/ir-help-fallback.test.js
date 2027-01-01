@@ -106,6 +106,8 @@ test("a locale without a guide falls back to the English page", async () => {
     await settle(() => dialog.querySelector(".ir-help"));
     assert.deepEqual(helpRequests(), ["help.fr-CA.html", "help.en.html"]);
     assert.equal(dialog.querySelector(".ir-help h2").textContent, "Searching");
+    assert.equal(dialog.querySelector(".ir-help").closest("[lang]")?.getAttribute("lang"), "en",
+        "the English text is marked as English inside the French report");
     dialog.querySelector(".ir-dialog-x").click();
     report.remove();
 });

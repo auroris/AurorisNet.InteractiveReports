@@ -163,6 +163,9 @@ test("the first page size accepts positive safe integers only", () => {
 test("control lists take their canonical spelling, drop repeats and name the unknown control", () => {
     assert.deepEqual(controlList("search  FILTER\tsearch"), ["search", "filter"]);
     assert.deepEqual(controlList(["columnsettings", " Download ", "CONTROLBREAK"]), ["columnSettings", "download", "controlBreak"]);
+    assert.deepEqual(controlList("search -HELP -columnsettings"), ["search", "-help", "-columnSettings"]);
+    assert.throws(() => controlList("-"), /Unknown report control/);
+    assert.throws(() => controlList("--help"), /Unknown report control/);
     assert.deepEqual(controlList(""), [], "an empty list switches every control off");
     assert.deepEqual(controlList([]), []);
     assert.equal(controlList(null), null, "null follows the server's suggestions again");

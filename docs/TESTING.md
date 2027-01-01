@@ -28,7 +28,8 @@ CI runs the Core and ASP.NET Core projects, the element tests, the Workbench Pla
 - a relative link or a heading anchor does not resolve;
 - an `npm run` command names a script that `package.json` does not have;
 - a code fence has no language, or is not closed;
-- a page uses a retired API name.
+- a page uses a retired API name;
+- the French user guide names a control that the French UI does not have.
 
 `DocumentationContractTests` in the ASP.NET Core project compares the documentation with the code. It requires `docs/API.md` to list every mapped route with its method and every feature token, `docs/AUTHORIZATION.md` to list every `InteractiveReportAction`, and `docs/GRAPHQL.md` to list every argument of the `report` field with its type.
 

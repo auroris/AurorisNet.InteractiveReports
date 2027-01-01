@@ -156,6 +156,26 @@ test("the guide follows the widget locale", async () => {
     await settle(() => dialog.querySelector(".ir-help"));
     assert.deepEqual(helpRequests(), ["help.fr-CA.html"]);
     assert.equal(dialog.querySelector(".ir-help h2").textContent, "Recherche");
+    assert.equal(dialog.querySelector(".ir-help").closest("[lang]").getAttribute("lang"), "fr-CA");
     dialog.querySelector(".ir-dialog-x").click();
     report.remove();
+});
+
+test("the host can hide Help, by method or in its list of controls, and a list that leaves it out keeps it", async t => {
+    const report = await mount();
+    t.after(() => report.remove());
+    const shown = () => !report.shadowRoot.querySelector('[part~=toolbar] > button[aria-label="Help"]').hidden;
+    assert.equal(report.isControlEnabled("help"), true, "no report feature is needed");
+    report.setControlEnabled("help", false);
+    assert.equal(shown(), false);
+    report.setControlEnabled("help", null);
+    assert.equal(shown(), true);
+
+    report.controls = ["search", "sort"];
+    assert.equal(shown(), true, "a list written before Help was a control changes nothing");
+    report.setAttribute("controls", "search -help");
+    assert.equal(shown(), false);
+    assert.deepEqual(report.controls, ["search", "-help"]);
+    report.controls = null;
+    assert.equal(shown(), true);
 });

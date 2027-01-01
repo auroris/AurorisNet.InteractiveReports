@@ -19,7 +19,7 @@ On Linux, install Chromium with `npx playwright install --with-deps chromium` so
 |---|---|
 | `npm run build` | Runs the three build steps below, in order. |
 | `npm run build:client` | Bundles `src/client` with esbuild into `src/InteractiveReport.Client.Json/Ui/dist`: `ir.js`, `ir-admin.js` and `ir-chart.js`, with source maps. |
-| `npm run build:help` | Takes the documentation screenshots, then renders the user guide into `Ui/dist/help.en.html`. |
+| `npm run build:help` | Takes the documentation screenshots, then renders the user guides into `Ui/dist/help.en.html` and `Ui/dist/help.fr-CA.html`. |
 | `npm run build:dotnet` | Builds `InteractiveReport.slnx`. |
 | `npm run build:watch` | Rebuilds the bundles when a client source file changes. `npm run start:dev` is the same command. |
 | `npm run start` | Runs Workbench without building it. |
@@ -38,7 +38,9 @@ The database is `samples/Workbench/App_Data/sample.db`, which Git ignores.
 
 ## Packaged help and screenshots
 
-The [User guide](USER-GUIDE.md) is also the help page behind the report's **?** button. `scripts/build-help.mjs` renders every `docs/USER-GUIDE*.md` into one HTML file with its images embedded: `USER-GUIDE.md` becomes `help.en.html`, and a `USER-GUIDE.fr-CA.md` would become `help.fr-CA.html`. A locale without a page shows the English one.
+The [User guide](USER-GUIDE.md) is also the help page behind the report's **?** button. `scripts/build-help.mjs` renders every `docs/USER-GUIDE*.md` into one HTML file with its images embedded: `USER-GUIDE.md` becomes `help.en.html`, and `USER-GUIDE.fr-CA.md` becomes `help.fr-CA.html`. A locale without a page shows the English one, marked as English for screen readers.
+
+The French guide is a one-page introduction for people who read a report: search, sort, filter, views, download and print. It is not a translation of the English guide. Every name it sets in bold is a control of the French UI, and `npm run test:docs` checks that `src/client/locales/fr-CA.js` has it.
 
 The guide must therefore stand alone: its links to headings work in the help window, and a link to another file does not. Each heading gets the id GitHub would give it.
 

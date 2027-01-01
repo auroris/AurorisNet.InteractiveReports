@@ -89,7 +89,8 @@ export function buildSkeleton(w) {
 // suggestion and the host's overrides have been applied. The skeleton builds full-width first:
 // search bar, per-mode view buttons (the whole group goes when grid is the only choice left),
 // the Actions button when no menu entry survives, and the saved-report select. The definition's
-// create button is not a feature: it follows the schema's createLink alone.
+// create button is not a feature: it follows the schema's createLink alone. Help is the element's own
+// control, which only the host can hide.
 /**
  * Shows or hides report controls according to the effective server suggestion and client overrides.
  *
@@ -107,6 +108,7 @@ export function applyFeatureChrome(w) {
         anyAlternateView ||= !btn.hidden;
     }
     w.els.views.hidden = !anyAlternateView;
+    w.els.helpBtn.hidden = !featureEnabled(w, "help");
     w.els.actionsBtn.hidden = actionsMenuItems(w).length === 0;
     applyCreateButton(w);
     refreshSavedSelect(w);

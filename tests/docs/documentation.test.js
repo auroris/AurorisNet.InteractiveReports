@@ -3,6 +3,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, extname, join, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { messages as frenchMessages } from "../../src/client/locales/fr-CA.js";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const excludedDirectories = new Set([
@@ -147,4 +148,12 @@ test("documentation does not use retired API names or numbered architecture refe
     }
   }
   assert.deepEqual(failures, []);
+});
+
+test("the French user guide calls every control by the name the French UI shows", () => {
+  const guide = readFileSync(join(repositoryRoot, "docs/USER-GUIDE.fr-CA.md"), "utf8");
+  const shown = new Set(Object.values(frenchMessages));
+  const named = [...new Set([...guide.matchAll(/\*\*([^*]+)\*\*/g)].map(match => match[1]))];
+  assert.ok(named.length > 20, `the guide's controls were read (${named.length})`);
+  assert.deepEqual(named.filter(name => !shown.has(name)), []);
 });
