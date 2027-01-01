@@ -308,6 +308,35 @@ public sealed class FeatureWhitelistHttpTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Excel_is_a_built_in_download_with_the_rules_of_the_others()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var response = await _client.PostAsJsonAsync("/api/download/open/XLSX?appCulture=fr-CA", new {
+            page = new { index = 2, size = 1 }, activeTable = "base",
+            tables = new { @base = new { from = "definition", composables = new object[] {
+                new { kind = "labels", labels = new { LABEL = "Nom" } },
+                new { kind = "sort", sorts = new[] { new { col = "ID", dir = "desc" } } },
+            } } },
+        }, token);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", response.Content.Headers.ContentType!.MediaType);
+        Assert.Equal("Orders-print.xlsx", response.Content.Headers.ContentDisposition!.FileName!.Trim('"'));
+        Assert.Equal("false", response.Headers.GetValues("X-IR-Truncated").Single());
+        // The stream of a real server refuses the synchronous writes that an archive makes.
+        using var archive = new System.IO.Compression.ZipArchive(await response.Content.ReadAsStreamAsync(token));
+        using var sheet = new StreamReader(archive.GetEntry("xl/worksheets/sheet1.xml")!.Open());
+        var xml = await sheet.ReadToEndAsync(token);
+        Assert.Contains(">Nom</t>", xml);
+        Assert.Contains("<c r=\"A2\" s=\"3\"><v>2</v></c>", xml);
+        Assert.Contains("<c r=\"A3\" s=\"3\"><v>1</v></c>", xml);
+
+        using var capped = await _client.PostAsJsonAsync("/api/download/capped/xlsx", new { }, token);
+        Assert.Equal("true", capped.Headers.GetValues("X-IR-Truncated").Single());
+        using var locked = await _client.PostAsJsonAsync("/api/download/locked/xlsx", new { }, token);
+        Assert.Equal(HttpStatusCode.Forbidden, locked.StatusCode);
+    }
+
+    [Fact]
     public void A_host_writer_that_knows_no_language_is_still_called()
     {
         IInteractiveReportDownloadWriter writer = new PlainWriter();
@@ -338,12 +367,12 @@ public sealed class FeatureWhitelistHttpTests : IAsyncLifetime
     {
         var ct = TestContext.Current.CancellationToken;
 
-        using var unknown = await _client.PostAsJsonAsync("/api/download/open/xlsx", new { }, ct);
+        using var unknown = await _client.PostAsJsonAsync("/api/download/open/pdf", new { }, ct);
         Assert.Equal(HttpStatusCode.BadRequest, unknown.StatusCode);
         var problem = await ReadJson(unknown);
         Assert.Equal("IR-1101", problem.GetProperty("code").GetString());
         Assert.Equal(
-            "format 'xlsx' is not supported; supported formats: csv, html",
+            "format 'pdf' is not supported; supported formats: csv, xlsx, html",
             problem.GetProperty("details").GetString());
         Assert.Null(unknown.Content.Headers.ContentDisposition);
 
@@ -351,7 +380,7 @@ public sealed class FeatureWhitelistHttpTests : IAsyncLifetime
         // report that does not exist or that the caller may not export.
         foreach (var name in new[] { "no-such-report", "locked" })
         {
-            using var refused = await _client.PostAsJsonAsync($"/api/download/{name}/xlsx", new { }, ct);
+            using var refused = await _client.PostAsJsonAsync($"/api/download/{name}/pdf", new { }, ct);
             Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
             Assert.Equal("IR-1101", (await ReadJson(refused)).GetProperty("code").GetString());
         }

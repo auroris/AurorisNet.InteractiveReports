@@ -10,6 +10,9 @@ public sealed record CsvReportTable(
     IReadOnlyList<ColumnInfo> Columns,
     IReadOnlyList<IReadOnlyDictionary<string, object?>> Rows);
 
+/// <summary>A cell before formatting: the stored value, the type of its column and the mask it is shown with.</summary>
+internal sealed record ReportFileCell(object? Value, string Type, string? Mask);
+
 /// <summary>
 /// Applies report-document presentation choices to the tabular CSV projection. This is
 /// deliberately owned by the file client rather than the query engine: Core returns raw
@@ -42,6 +45,16 @@ public static class CsvReportPresentation
 
     /// <summary>Projects a result with its words in one language and its values formatted in another.</summary>
     internal static CsvReportTable Render(ReportResult result, FileLanguage words, FormatLanguage values)
+        => Render(result, words, values, typed: false);
+
+    /// <summary>
+    /// Projects a result with every cell as a <see cref="ReportFileCell"/>, which keeps the stored value beside
+    /// its mask, for a format that has numbers and dates of its own.
+    /// </summary>
+    internal static CsvReportTable RenderTyped(ReportResult result, FileLanguage words)
+        => Render(result, words, words.Format, typed: true);
+
+    private static CsvReportTable Render(ReportResult result, FileLanguage words, FormatLanguage values, bool typed)
     {
         ArgumentNullException.ThrowIfNull(result);
 
@@ -59,8 +72,9 @@ public static class CsvReportPresentation
             .ToArray();
         var totals = PivotTotals(result, columns, presentation.Pivot, words);
         var sourceRows = result.Rows.Concat(totals);
+        // Only text has to be told apart as whole or decimal; a typed cell keeps its number.
         var decimalColumns = columns
-            .Where(column => IsNumber(column)
+            .Where(column => !typed && IsNumber(column)
                 && sourceRows.Any(row => row.TryGetValue(column.Name, out var value) && HasFraction(value)))
             .Select(column => column.Name)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -80,7 +94,8 @@ public static class CsvReportPresentation
                     value,
                     format,
                     decimalColumns.Contains(column.Name),
-                    values);
+                    values,
+                    typed);
             }
             return (IReadOnlyDictionary<string, object?>)rendered;
         });
@@ -96,11 +111,12 @@ public static class CsvReportPresentation
         object? value,
         ColumnFormat? format,
         bool decimalColumn,
-        FormatLanguage language)
+        FormatLanguage language,
+        bool typed)
     {
         var renderer = format?.DisplayAs?.Trim();
         if (string.Equals(renderer, "action", StringComparison.OrdinalIgnoreCase))
-            return value;
+            return typed ? new ReportFileCell(value, column.Type, null) : value;
 
         if (string.Equals(renderer, "image", StringComparison.OrdinalIgnoreCase))
         {
@@ -108,7 +124,9 @@ public static class CsvReportPresentation
             var text = RawString(url).Trim();
             return IsAllowedUrl(text, image: true)
                 ? text
-                : Formatted(value, RenderText(value, column, decimalColumn, format.Mask, language));
+                : typed
+                    ? new ReportFileCell(value, column.Type, format.Mask)
+                    : Formatted(value, RenderText(value, column, decimalColumn, format.Mask, language));
         }
 
         if (string.Equals(renderer, "link", StringComparison.OrdinalIgnoreCase))
@@ -136,9 +154,12 @@ public static class CsvReportPresentation
                 return IsAllowedUrl(url, image: false)
                     ? url
                     : text;
-            return Formatted(textValue, text);
+            return typed
+                ? new ReportFileCell(textValue, textColumn.Type, textFormat?.Mask)
+                : Formatted(textValue, text);
         }
 
+        if (typed) return new ReportFileCell(value, column.Type, format?.Mask);
         return format?.Mask is null
             ? value
             : Formatted(value, RenderText(value, column, decimalColumn, format.Mask, language));

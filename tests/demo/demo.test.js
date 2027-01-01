@@ -115,7 +115,7 @@ test("computed, filtered, chart, pivot and calendar tables, LOVs, validation and
     assert.ok(invalid.value.validation["parameters.period.from"]);
 });
 
-test("saved views reload, update and delete and CSV and HTML use the rendered report labels", async () => {
+test("saved views reload, update and delete and every download format works, with the rendered report labels", async () => {
     const doc = state({ kind: "labels", labels: { CUSTOMER: "Client name" } });
     const saved = await request(reports + "/orders/saved", { title: "Demo view", state: doc });
     assert.equal(saved.status, 201, JSON.stringify(saved.value));
@@ -130,6 +130,11 @@ test("saved views reload, update and delete and CSV and HTML use the rendered re
         assert.match(downloaded.value, /Client name/);
         assert.match(downloaded.value, /Acme Corp/);
     }
+    // A workbook is a zip archive, whose first bytes are the letters PK.
+    const workbook = await request("/api/download/orders/xlsx", doc);
+    assert.equal(workbook.status, 200);
+    assert.match(workbook.value, /^PK/);
+    assert.match(workbook.value, /xl\/worksheets\/sheet1\.xml/);
     assert.equal((await request(reports + "/" + id, undefined, "DELETE")).status, 204);
     assert.equal((await request(reports + "/orders/" + id)).status, 404);
 });

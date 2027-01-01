@@ -95,7 +95,7 @@ The document, list-of-values and export methods work once the first load has com
 | `getReportDocument()` | A copy of the working report document: the last accepted document plus edits that wait for a query in flight. |
 | `submitReportDocument(document)` | Runs the document and adopts the result. Resolves to a copy of the result, or `undefined` when the query was cancelled or replaced. A failure restores the previous document and rejects. |
 | `getListOfValues({ document, table, column, search, signal })` | Resolves to `{ table, column, type, items, truncated }` with at most 50 distinct values. `document` and `table` default to the element's current ones. |
-| `getExport(format = "csv", { signal })` | Resolves to `{ blob, filename, contentType, truncated }` without starting a browser download. `format` is `csv` or `html`. |
+| `getExport(format = "csv", { signal })` | Resolves to `{ blob, filename, contentType, truncated }` without starting a browser download. `format` is `csv`, `xlsx` or `html`. |
 | `setControlEnabled(name, enabled)` | Shows or hides one control. `null` returns to the report's `features`. Returns the effective state. |
 | `setControlOverrides(overrides)` | Applies several overrides at once. Returns the override map. |
 | `clearControlOverrides()` | Removes every override. |
@@ -185,7 +185,7 @@ report.disabled = false;
 
 ## Downloads and printing
 
-**Actions → Download** offers CSV and HTML. Both need the file-download package on the server: see [File downloads](API.md#file-downloads). The element posts its working document to `{download-base}/{report}/{format}`.
+**Actions → Download** offers CSV, Excel and HTML. They need the file-download package on the server: see [File downloads](API.md#file-downloads). The element posts its working document to `{download-base}/{report}/{format}`.
 
 `getExport` returns the same file to the page, which decides what to do with it:
 
@@ -286,7 +286,7 @@ A report document can therefore choose among the application's classes. It canno
 - Link addresses may be relative or use `http`, `https`, `mailto` or `tel`. Image addresses must resolve to the embedding page’s origin over `http` or `https`. Set `img-src` in the embedding page’s Content Security Policy to restrict redirected requests as well. Any other address, such as `javascript:` or `data:`, shows as plain text.
 - The source columns need not be visible. The server checks them against the schema and sends them as hidden row data.
 - `action` is set in a definition's `defaultState` or a document file. Column Settings does not offer it and keeps it when the user changes other settings. A row whose value is `NULL` shows no button. The administration page's listing uses this renderer.
-- A CSV download writes a link's text, an image's address and an action's label.
+- A CSV or Excel download writes a link's text, an image's address and an action's label.
 
 ## Edit links, create buttons and column overrides
 

@@ -15,7 +15,7 @@ dotnet add package AurorisNet.InteractiveReports
 dotnet add package Microsoft.Data.Sqlite
 ```
 
-`AurorisNet.InteractiveReports` holds the REST API and the browser UI, and brings in the server and engine packages. Add `AurorisNet.InteractiveReports.Client.FileDownload` when users should download CSV and HTML files:
+`AurorisNet.InteractiveReports` holds the REST API and the browser UI, and brings in the server and engine packages. Add `AurorisNet.InteractiveReports.Client.FileDownload` when users should download CSV, Excel and HTML files:
 
 ```sh
 dotnet add package AurorisNet.InteractiveReports.Client.FileDownload

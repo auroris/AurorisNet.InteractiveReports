@@ -21,6 +21,7 @@ internal sealed partial class FileLanguage
         Summary = "Summary",
         Subtotal = "Subtotal",
         NoRows = "No matching rows.",
+        Sheet = "Report",
         Colon = ":",
         // A raw value was written as .NET writes it, and stays so.
         Yes = "True",
@@ -45,6 +46,7 @@ internal sealed partial class FileLanguage
         Summary = "Sommaire",
         Subtotal = "Sous-total",
         NoRows = "Aucune ligne correspondante.",
+        Sheet = "Rapport",
         Colon = "\u00A0:",
         Yes = "vrai",
         No = "faux",
@@ -64,6 +66,8 @@ internal sealed partial class FileLanguage
     public required string Summary { get; init; }
     public required string Subtotal { get; init; }
     public required string NoRows { get; init; }
+    /// <summary>Names an Excel sheet whose report title cannot.</summary>
+    public required string Sheet { get; init; }
     public required string Colon { get; init; }
     public required string Yes { get; init; }
     public required string No { get; init; }

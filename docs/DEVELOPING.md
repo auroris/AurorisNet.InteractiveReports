@@ -50,7 +50,7 @@ The guide must therefore stand alone: its links to headings work in the help win
 
 ## Live demo
 
-The static demo uses the same InteractiveReport.Core engine, native SQLite driver and CSV/HTML renderers as the .NET server. The browser keeps the sample orders and saved views in memory for the life of the page.
+The static demo uses the same InteractiveReport.Core engine, native SQLite driver and CSV, Excel and HTML renderers as the .NET server. The browser keeps the sample orders and saved views in memory for the life of the page.
 
 Install the .NET 10 SDK and run `dotnet workload restore` from `samples/BrowserDemo` to install its WebAssembly tools. From the repository root, run `npm ci` and `npm run build:demo`. Serve the generated `demo/` directory with `npm run start:demo` or deploy its contents to a static host. Serve `.wasm` files with the `application/wasm` content type. The hosted demo is at <https://interactive-report.pages.dev/>.
 

@@ -9,7 +9,7 @@ The server-side reference: packages, registration, report definitions, extension
 | `AurorisNet.InteractiveReports` | `InteractiveReport.Client.Json` | REST routes, the packaged viewer and administration pages, and the browser bundle. |
 | `AurorisNet.InteractiveReports.AspNetCore` | `InteractiveReport.AspNetCore` | Registration, configuration, authorization and `IInteractiveReportServer`. |
 | `AurorisNet.InteractiveReports.Core` | `InteractiveReport.Core.*` | Report models, the expression language, SQL generation, execution and the storage contracts. |
-| `AurorisNet.InteractiveReports.Client.FileDownload` | `InteractiveReport.Client.FileDownload` | The CSV and HTML download route. |
+| `AurorisNet.InteractiveReports.Client.FileDownload` | `InteractiveReport.Client.FileDownload` | The CSV, Excel and HTML download route. |
 | `AurorisNet.InteractiveReports.Client.GraphQL` | `InteractiveReport.Client.GraphQL` | The query-only GraphQL endpoint for saved reports. |
 
 Each of the three client packages references the ASP.NET Core package, which references Core. All five are released together with one version number.
@@ -278,7 +278,7 @@ The schema also includes `timeZone` and `today` in that zone. The example uses t
 
 `maxExportRows` gives downloads their own cap. When it is not set, downloads use `maxRows`. `0` or a negative value downloads all rows. It does not change queries or printing.
 
-Calendar downloads ignore the visible date range and use the download cap. CSV and HTML list the calendar columns with their configured labels and formats.
+Calendar downloads ignore the visible date range and use the download cap. CSV, Excel and HTML list the calendar columns with their configured labels and formats.
 
 `maxChartSeries` caps the number of distinct series in a chart. The default is 12 and the allowed range is 1–50. `maxChartPoints` counts result rows, including each label and series pair in a grouped chart and repeated coordinates in an each-row chart.
 
@@ -365,7 +365,7 @@ builder.Services.AddInteractiveReportFileDownload();
 app.MapInteractiveReportFileDownload("/api/download");
 ```
 
-`POST {prefix}/{name}/{format}` accepts a report document and returns it as `csv` or `html`. The route:
+`POST {prefix}/{name}/{format}` accepts a report document and returns it as `csv`, `xlsx` or `html`. The route:
 
 1. Replaces the document's paging with all rows.
 2. Authorizes the `Export` action and requires the `download` feature.
@@ -376,6 +376,15 @@ The file is named after the definition's `title`, or its name when it has none, 
 
 CSV applies the report's labels and format masks, writes a link column as its link text and an image column as its URL, and omits hidden renderer source columns. Text that a spreadsheet would read as a formula is neutralized. The file starts with a UTF-8 byte order mark.
 
+Excel (`xlsx`) is a workbook with one sheet, which opens the same way whatever the regional settings of the computer. It holds the same columns, labels and rows as the CSV file, and its headings stay in view.
+
+- Numbers and dates are written as numbers and dates, with the report's format masks as their Excel number formats. Excel shows them with the separators and month names of its own language.
+- Text is written as text. A phone number keeps its leading zero, and text that starts with `=` is never a formula.
+- A number with more than 15 significant digits is written as text, because Excel would round it. A date before March 1, 1900 is text as well.
+- Excel holds at most 32,767 characters in a cell, and longer text is cut there with an ellipsis. A report with more than 1,048,576 rows or 16,384 columns is refused with `422` and `IR-1102`.
+
+`XlsxReportPresentation.WriteToAsync(stream, title, result)` writes the same workbook for the application's own use.
+
 HTML is one document with its styles included: labels, masks, control breaks and totals, with a data table in place of a chart. It is refused with `422` and `IR-1102` when the row cap cut the result or the document exceeds 4,194,304 characters. `HtmlReportPresentation.Render(title, result)` produces the same HTML for the application's own printing or document service; its optional arguments choose the paper (`A3`, `A4`, `A5`, `Letter`, `Legal` or `Tabloid`), landscape orientation, a line of the application's own text under the title and the culture.
 
 ### Language of a file
@@ -385,6 +394,7 @@ A file is written in English or Canadian French. The route takes the language fr
 | Format | What follows the language |
 |---|---|
 | HTML | The `lang` attribute, every word the document adds, the headings the server makes up (`sum(Amount)` becomes `Somme de Amount`), the separators of numbers, and the month and weekday names of date masks. |
+| Excel | The headings the server makes up, the labels of pivot total rows, and a number that is written as text. Excel formats the other values itself. |
 | CSV | The headings the server makes up and the labels of pivot total rows. Values keep their invariant form, because programs read them. |
 
 The application's own code passes a `CultureInfo` to `HtmlReportPresentation.Render` or `CsvReportPresentation.Render`. Without one they write English. `InteractiveReportHttpRequest.Culture(http)` gives the culture that the route would choose for a request. An application's own `IInteractiveReportDownloadWriter` receives the culture when it implements the `Write` member that has one.
@@ -484,7 +494,7 @@ The table uses the default prefixes. Every route that reads a request body requi
 | `POST /api/reports/{name}/saved` | Creates a saved report from `{ title, state, isGlobal }`. Answers `201`. |
 | `PUT /api/reports/{id}` | Updates a saved report. `title`, `state`, `isGlobal`, `isDefault` and `owner` are each optional. |
 | `DELETE /api/reports/{id}` | Deletes a saved report. Answers `204`. |
-| `POST /api/download/{name}/{format}` | Returns the posted report document as a `csv` or `html` file. Mapped by the file-download package. |
+| `POST /api/download/{name}/{format}` | Returns the posted report document as a `csv`, `xlsx` or `html` file. Mapped by the file-download package. |
 | `GET /api/reports/whoami` | Returns the caller's identity value, administrator status and claims. Answers `404` unless `WhoamiEnabled` is `true`. |
 | `GET /api/reports/admin/users` | Searches account choices with the optional `search` query (at most 200 characters). Returns `{ items, truncated }`. |
 | `GET /api/reports/admin/administrators` | Returns `{ configured, database, managedByApplication }`. |
@@ -624,7 +634,7 @@ Every failure of a data route is one JSON object:
 | `409` | A saved-report title is taken, or configuration owns the default. |
 | `413` | The posted query, list-of-values or download document, or the body of a save, update or import, exceeds 1 MiB. The server checks access before reading a query, list-of-values or download document. |
 | `415` | The request body is not declared as JSON. A request with no `Content-Type` receives `IR-1103`; another content type receives an empty body. |
-| `422` | An HTML download would be incomplete. |
+| `422` | An HTML download would be incomplete, or an Excel download would not fit on a sheet. |
 | `500` | An unexpected failure, with `traceId`. |
 
 | Code | Meaning |
@@ -637,7 +647,7 @@ Every failure of a data route is one JSON object:
 | `IR-1005` | An authorization callback, handler or policy failed unexpectedly. |
 | `IR-1100` | The feature is not enabled for the report. |
 | `IR-1101` | Unsupported download format. |
-| `IR-1102` | The download exceeds the row cap or the HTML size limit. |
+| `IR-1102` | The download exceeds the row cap, the HTML size limit or the size of an Excel sheet. |
 | `IR-1103` | A route that reads a body received a request with no `Content-Type`. Send the body as `application/json`. |
 | `IR-1104` | The posted report document, or the body of a save, update or import, exceeds 1 MiB. |
 | `IR-1200` | The report document is not valid JSON. |

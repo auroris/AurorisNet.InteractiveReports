@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace InteractiveReport.Core.Formatting;
 
@@ -12,7 +13,7 @@ namespace InteractiveReport.Core.Formatting;
 /// (period decimal, comma grouping, English month names) so a file reads the same everywhere,
 /// and a future workbook export can write the stored code straight into a cell style.
 /// </summary>
-public static class FormatCodes
+public static partial class FormatCodes
 {
     /// <summary>The longest mask accepted from report state; longer masks fall through to default rendering.</summary>
     public const int MaxLength = 64;
@@ -149,6 +150,64 @@ public static class FormatCodes
         return result.ToString();
     }
 
+    /// <summary>
+    /// Returns a number mask as a number format that Excel accepts. The grammar is a subset of Excel's, but it is
+    /// more forgiving with characters that stand for themselves, and one that Excel refuses makes it call the
+    /// whole workbook damaged. Every such character is therefore marked as text.
+    /// </summary>
+    /// <param name="mask">The format code.</param>
+    /// <returns>The number format, or <see langword="null"/> when the mask is unsupported.</returns>
+    internal static string? ExcelNumberFormat(string? mask)
+    {
+        var code = Code(mask);
+        if (code is null) return null;
+        var sections = SplitSections(code).Select(ParseNumberSection).ToList();
+        return sections.Count > 3 || sections.Any(section => section is null) || !sections[0]!.Digits
+            ? null
+            : string.Join(";", sections.Select(section => section!.Excel.ToString()));
+    }
+
+    /// <summary>Returns a date mask as a number format that Excel accepts, by the same rule.</summary>
+    /// <param name="mask">The format code.</param>
+    /// <returns>The number format, or <see langword="null"/> when the mask is unsupported.</returns>
+    internal static string? ExcelDateFormat(string? mask)
+    {
+        var code = Code(mask);
+        var tokens = code is null ? null : ParseDateCode(code);
+        if (tokens is null) return null;
+        var result = new StringBuilder();
+        foreach (var token in tokens)
+        {
+            if (token.Kind == DateTokenKind.Literal)
+            {
+                foreach (var character in token.Text) AppendExcelLiteral(result, character);
+                continue;
+            }
+            result.Append(token.Kind switch
+            {
+                DateTokenKind.Year => token.Width <= 2 ? "yy" : "yyyy",
+                DateTokenKind.Meridiem => token.Width == 3 ? "A/P" : "AM/PM",
+                DateTokenKind.Month or DateTokenKind.Minute => new string('m', token.Width),
+                DateTokenKind.Day => new string('d', token.Width),
+                DateTokenKind.Hour => new string('h', token.Width),
+                _ => new string('s', token.Width),
+            });
+        }
+        return result.ToString();
+    }
+
+    private static void AppendExcelLiteral(StringBuilder format, char character)
+    {
+        if (character is ' ' or '-' or '+' or '$' or '(' or ')' or ':') format.Append(character);
+        else if (character <= 127) format.Append('\\').Append(character);
+        // A character outside ASCII may be half of a pair, so a run of them shares one pair of quotes.
+        else if (format.Length > 2 && format[^1] == '"' && format[^2] > 127) format.Insert(format.Length - 1, character);
+        else format.Append('"').Append(character).Append('"');
+    }
+
+    [GeneratedRegex(@"\A\[(?:Black|Blue|Cyan|Green|Magenta|Red|White|Yellow|Color ?(?:[1-9]|[1-4][0-9]|5[0-6]))\]\z", RegexOptions.IgnoreCase)]
+    private static partial Regex ExcelColor();
+
     private sealed class NumberSection
     {
         public string Prefix = "";
@@ -159,6 +218,8 @@ public static class FormatCodes
         public bool Grouping;
         public int Scale;
         public bool Digits;
+        /// <summary>The section in Excel's own notation, with every literal marked as one.</summary>
+        public readonly StringBuilder Excel = new();
     }
 
     private enum DateTokenKind { Literal, Year, Month, Day, Hour, Minute, Second, Meridiem }
@@ -268,6 +329,8 @@ public static class FormatCodes
             var ch = section[i];
             if (TryReadLiteral(section, i, out var text, out var next))
             {
+                if (ch != '[' || section[i + 1] == '$' || ExcelColor().IsMatch(section[i..next]))
+                    spec.Excel.Append(section, i, next - i);
                 literal.Append(text);
                 i = next;
                 continue;
@@ -287,6 +350,7 @@ public static class FormatCodes
                     if (ch == '0') spec.MinInteger++;
                 }
                 spec.Digits = true;
+                spec.Excel.Append(ch);
                 i++;
                 continue;
             }
@@ -294,15 +358,17 @@ public static class FormatCodes
             {
                 if (!Numeric()) return null;
                 inFraction = true;
+                spec.Excel.Append('.');
                 i++;
                 continue;
             }
-            if (ch == ',' && started && literal.Length == 0) { pendingCommas++; i++; continue; }
-            if (ch == '%') { spec.Scale += 2; literal.Append('%'); i++; continue; }
+            if (ch == ',' && started && literal.Length == 0) { pendingCommas++; spec.Excel.Append(','); i++; continue; }
+            if (ch == '%') { spec.Scale += 2; literal.Append('%'); spec.Excel.Append('%'); i++; continue; }
             if (ch is '"' or '\\' or '_' or '*' or '[') return null;
             if (NumberLiteralChars.Contains(ch) || ch is '.' or ',' || ch is >= '1' and <= '9' || ch > 127)
             {
                 literal.Append(ch);
+                AppendExcelLiteral(spec.Excel, ch);
                 i++;
                 continue;
             }
