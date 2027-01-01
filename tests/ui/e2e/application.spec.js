@@ -64,6 +64,9 @@ async function clickAction(page, ...names) {
     for (const name of names) await page.getByRole("menuitem", { name, exact: true }).click();
 }
 
+/** The pager, whose range text the result's status line repeats for screen readers. */
+const pager = page => page.locator('interactive-report [part~="pager"]');
+
 async function search(page, value) {
     await page.getByRole("searchbox", { name: "Search" }).fill(value);
     await runAndWaitForQuery(page, () => page.getByRole("button", { name: "Go", exact: true }).click());
@@ -135,10 +138,10 @@ test("loads the stored default document, queries data, paginates from Actions, a
     await expect(firstHeaderButton).toHaveAttribute("aria-expanded", "false");
     await expect(page.getByRole("table").locator("tbody a.ir-cell-link").first())
         .toHaveAttribute("href", /^\/orders\/\d+$/);
-    await expect(page.getByText("1 – 50 of 500 rows", { exact: true })).toBeVisible();
+    await expect(pager(page).getByText("1 – 50 of 500 rows", { exact: true })).toBeVisible();
 
     await search(page, "Acme Corp");
-    const filteredRows = page.getByRole("table").locator("tbody tr");
+    const filteredRows = page.getByRole("table", { name: "Orders", exact: true }).locator("tbody tr");
     await expect.poll(() => filteredRows.count()).toBeGreaterThan(15);
     await expect.poll(() => filteredRows.evaluateAll(rows =>
         rows.every(row => row.textContent.includes("Acme Corp")))).toBe(true);
@@ -161,11 +164,13 @@ test("loads the stored default document, queries data, paginates from Actions, a
     await expect(page.getByRole("menu")).toHaveCount(0);
     await expect(actions).toBeFocused();
     await expect(filteredRows).toHaveCount(10);
-    await expect(page.getByText(/^1 – 10 of \d+ rows$/)).toBeVisible();
+    await expect(pager(page).getByText(/^1 – 10 of \d+ rows$/)).toBeVisible();
 
     await runAndWaitForQuery(page, () =>
         page.getByRole("button", { name: "Next page" }).click());
-    await expect(page.getByText(/^11 – 20 of \d+ rows$/)).toBeVisible();
+    await expect(pager(page).getByText(/^11 – 20 of \d+ rows$/)).toBeVisible();
+    // The pager is no live region; a screen reader gets the same range from a status line beside it.
+    await expect(page.getByRole("status").filter({ hasText: /^11 – 20 of \d+ rows\s*$/ })).toHaveCount(1);
 
     // Keyboard: ArrowRight opens the submenu on its entry, ArrowLeft closes only the submenu.
     await actions.click();
@@ -191,7 +196,7 @@ test("loads the stored default document, queries data, paginates from Actions, a
             element => element.setAttribute("report", "order-feed")));
     await expect(page.getByRole("columnheader")).toHaveText(["Order #", "Customer", "Amount"]);
     await expect(page.getByRole("searchbox", { name: "Search" })).toHaveValue("");
-    await expect(page.getByText("1 – 50 of 500 rows", { exact: true })).toBeVisible();
+    await expect(pager(page).getByText("1 – 50 of 500 rows", { exact: true })).toBeVisible();
 });
 
 test("menus close on Tab and hand focus back to their trigger on pick", async ({ page }) => {
@@ -241,7 +246,7 @@ test("an open submenu survives the pointer crossing neighbouring entries on its 
     await expect(page.locator("interactive-report .ir-submenu")).toHaveCount(1);
 
     await runAndWaitForQuery(page, () => target.click());
-    await expect(page.getByText("1 – 500 of 500 rows", { exact: true })).toBeVisible();
+    await expect(pager(page).getByText("1 – 500 of 500 rows", { exact: true })).toBeVisible();
     await expect(page.getByRole("menu")).toHaveCount(0);
 
     // The same crossing without aiming: heading straight down the Actions menu closes it.
@@ -309,7 +314,7 @@ test("editor windows are named, modeless, movable, and leave the report interact
 
     await runAndWaitForQuery(page, () =>
         page.getByRole("button", { name: "Next page" }).click());
-    await expect(page.getByText("51 – 100 of 500 rows", { exact: true })).toBeVisible();
+    await expect(pager(page).getByText("51 – 100 of 500 rows", { exact: true })).toBeVisible();
     await expect(dialog).toBeVisible();
     expect(await dialog.evaluate(element => element.matches(":popover-open"))).toBe(true);
 

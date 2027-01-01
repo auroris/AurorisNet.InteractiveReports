@@ -48,7 +48,7 @@ export function buildSkeleton(w) {
     }, h(Icon, { name: icon }));
 
     mount(w, w._mount, h(Fragment, {},
-        h("h2", { ref: ref("heading"), class: "ir-heading", part: "heading", hidden: true }),
+        h("h2", { ref: ref("heading"), id: "ir-heading", class: "ir-heading", part: "heading", hidden: true }),
         h("div", { ref: ref("parameters"), hidden: true }),
         h("div", { class: "ir-toolbar", part: "toolbar" },
             h(SearchForm, { w, searchRef: ref("search"), formRef: ref("searchWrap") }),
@@ -77,10 +77,12 @@ export function buildSkeleton(w) {
             h("div", { ref: ref("ignoredSlot"), role: "status", "aria-live": "polite", "aria-atomic": "true" })),
         h("div", { ref: ref("chips"), class: "ir-chips", part: "chips", hidden: true }),
         h("div", { ref: ref("tablewrap"), class: "ir-tablewrap", part: "table-container" },
-            h("table", { ref: ref("table"), class: "ir-table", part: "table" })),
+            // The heading holds the report's title even when it is not shown, and a hidden element may still give a name.
+            h("table", { ref: ref("table"), class: "ir-table", part: "table", "aria-labelledby": "ir-heading" })),
         h("div", { ref: ref("chartWrap"), class: "ir-chartwrap", part: "chart-container", hidden: true }),
         h("div", { ref: ref("calendarWrap"), part: "calendar-container", hidden: true }),
-        h("div", { ref: ref("pager"), class: "ir-pager", part: "pager" })));
+        h("div", { ref: ref("pager"), class: "ir-pager", part: "pager" }),
+        h("div", { ref: ref("resultStatus"), class: "ir-sr-only", role: "status", "aria-atomic": "true" })));
 }
 
 // Invariant: fit the toolbar to the effective control policy once the schema has delivered its

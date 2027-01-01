@@ -255,6 +255,16 @@ The language covers the UI text, error messages, and the formatting of numbers a
 
 The packaged viewer and administration pages take their language from ASP.NET Core request localization when the application uses it, otherwise from the `Accept-Language` header.
 
+### Accessibility
+
+The element works with a keyboard and a screen reader. What the page contributes:
+
+- **A title.** The results table takes its name from the report's heading. Without `report-title` it uses the definition's `title`, or the report's name when there is none, so give one of them a text that a reader understands.
+- **A language.** Set `lang` on the page or on the element. It decides how a screen reader pronounces the controls as well as which text they show.
+- **The controls a reader needs.** Each one is a tab stop. For a public list, `controls="search sort filter pagination download"` is often enough.
+
+After a search, a filter, a sort, a page change or the loading of a saved report, a status line that only assistive technology sees says which rows the result shows, or the empty message. The element stays silent on its first load, because the browser already announces the page, and several reports on one page would speak at once. A query that the page starts with `submitReportDocument` is announced.
+
 ### Host stylesheets and CSS classes
 
 `stylesheet` loads one stylesheet inside the shadow root, after the packaged styles, so its rules can target the report's internals and stay out of the page:
