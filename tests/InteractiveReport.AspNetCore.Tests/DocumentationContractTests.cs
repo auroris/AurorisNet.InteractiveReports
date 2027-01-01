@@ -1,6 +1,9 @@
+using System.Globalization;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using GraphQL.Types;
 using InteractiveReport.Client.GraphQL;
+using InteractiveReport.Core.Formatting;
 using InteractiveReport.Core.Model;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http.Metadata;
@@ -53,6 +56,57 @@ public sealed partial class DocumentationContractTests
     }
 
     [Fact]
+    public void Api_reference_lists_every_report_definition_setting()
+    {
+        // The store assigns these four. They are not part of a configured definition.
+        string[] assigned =
+        [
+            nameof(ReportDefinition.Name),
+            nameof(ReportDefinition.SourceName),
+            nameof(ReportDefinition.Dialect),
+            nameof(ReportDefinition.SqliteText),
+        ];
+        var reference = ReadRepositoryFile("docs", "API.md");
+        var start = reference.IndexOf("### Settings and defaults", StringComparison.Ordinal);
+        Assert.True(start >= 0);
+        var table = reference[start..reference.IndexOf("### Data sources", start, StringComparison.Ordinal)];
+
+        Assert.All(
+            typeof(ReportDefinition).GetProperties()
+                .Where(property => property.SetMethod is { IsPublic: true } && !assigned.Contains(property.Name)),
+            property => Assert.Contains($"`{JsonNamingPolicy.CamelCase.ConvertName(property.Name)}`", table));
+    }
+
+    [Fact]
+    public void Api_reference_shows_currency_masks_as_the_server_writes_them()
+    {
+        var rows = CurrencyRow().Matches(ReadRepositoryFile("docs", "API.md"));
+
+        Assert.Equal(3, rows.Count);
+        Assert.All(rows, row =>
+        {
+            var mask = row.Groups["mask"].Value;
+            Assert.Equal(row.Groups["en"].Value, FormatCodes.FormatNumber(1234.5m, mask));
+            Assert.Equal(
+                row.Groups["fr"].Value,
+                FormatCodes.FormatNumber(1234.5m, mask, CultureInfo.GetCultureInfo("fr-CA"))!.Replace('\u00a0', ' '));
+        });
+    }
+
+    [Fact]
+    public void Report_document_schema_gives_masks_that_the_formatter_understands()
+    {
+        using var schema = JsonDocument.Parse(ReadRepositoryFile("schemas", "report-document.schema.json"));
+        var description = schema.RootElement.GetProperty("$defs").GetProperty("columnFormat")
+            .GetProperty("properties").GetProperty("mask").GetProperty("description").GetString()!;
+        var examples = QuotedExample().Matches(description).Select(match => match.Groups[1].Value).ToList();
+
+        Assert.NotEmpty(examples);
+        Assert.All(examples, mask => Assert.NotNull(
+            FormatCodes.FormatNumber(1234.5m, mask) ?? FormatCodes.FormatDate(new DateTime(2026, 12, 31), mask)));
+    }
+
+    [Fact]
     public void Graphql_reference_lists_report_arguments_with_nullability()
     {
         var reference = ReadRepositoryFile("docs", "GRAPHQL.md");
@@ -99,4 +153,10 @@ public sealed partial class DocumentationContractTests
 
     [GeneratedRegex(@"\{([^}:]+):[^}]+\}")]
     private static partial Regex RouteConstraint();
+
+    [GeneratedRegex(@"^\| `(?<mask>[^`]*0\.00[^`]*)` \| `(?<en>[^`]+)` \| `(?<fr>[^`]+)` \|", RegexOptions.Multiline)]
+    private static partial Regex CurrencyRow();
+
+    [GeneratedRegex("'([^']+)'")]
+    private static partial Regex QuotedExample();
 }

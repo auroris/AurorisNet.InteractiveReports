@@ -742,7 +742,7 @@
       "properties": {
         "mask": {
           "type": "string",
-          "description": "Type-specific format mask (e.g. 'currency:CAD', 'number:2', 'date:short')."
+          "description": "Excel-style number or date format code (e.g. '#,##0.00', '$#,##0.00', 'yyyy-mm-dd'). A code that is not understood leaves the value in its default format."
         },
         "align": {
           "type": "string",
