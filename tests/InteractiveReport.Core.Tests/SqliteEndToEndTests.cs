@@ -1498,7 +1498,7 @@ public sealed class SqliteEndToEndTests : IClassFixture<SqliteE2EFixture>
         Assert.Equal(["SHIPPED", "PENDING", "CANCELLED"], result.Rows.Select(r => (string)r["STATUS"]!));
         Assert.Equal([26000m, 14800m, 6000m], result.Rows.Select(r => Convert.ToDecimal(r["ir1"])));
         Assert.Equal([5L, 3L, 1L], result.Rows.Select(r => Convert.ToInt64(r["__count"])));
-        Assert.Equal([5200m, 4933.33m, 6000m], result.Rows.Select(r => Convert.ToDecimal(r["ir2"])));
+        Assert.Equal([5200d, 4933.33, 6000d], result.Rows.Select(r => Convert.ToDouble(r["ir2"])));
         Assert.All(result.Rows, row => Assert.Equal(["STATUS", "__count", "ir1", "ir2"], row.Keys));
 
         // The group-layer highlight evaluated in SQL against the stage table.

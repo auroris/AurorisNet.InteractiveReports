@@ -296,6 +296,50 @@ public class CsvWriterTests
             csv);
     }
 
+    [Theory]
+    [InlineData(1.005, "0.00", "1.01")]
+    [InlineData(1.005f, "0.00", "1.01")]
+    [InlineData(0.1, "0.0####################", "0.1")]
+    [InlineData(0.1f, "0.0####################", "0.1")]
+    [InlineData(0.1 + 0.2, "0.0####################", "0.3")]
+    public void Report_presentation_reads_a_floating_point_number_as_it_was_written(object stored, string mask, string expected)
+    {
+        ColumnInfo[] columns = [new("RATE", "Rate", "number", false)];
+        var table = CsvReportPresentation.Render(new ReportResult
+        {
+            ConfiguredLabels = new Dictionary<string, string>(),
+            AvailableColumns = columns,
+            Columns = columns,
+            Rows = [new Dictionary<string, object?> { ["RATE"] = stored }],
+            Page = new PageRequest { Index = 1, Size = 0 },
+            TotalRows = 1,
+            Ignored = [],
+            Document = new ReportState
+            {
+                ActiveTable = "source",
+                Tables = new Dictionary<string, ReportTable>
+                {
+                    ["source"] = new()
+                    {
+                        From = "definition",
+                        Schema = columns.ToList(),
+                        Composables =
+                        [
+                            new TableComposable
+                            {
+                                Kind = "formats",
+                                Formats = new Dictionary<string, ColumnFormat> { ["RATE"] = new() { Mask = mask } },
+                            },
+                        ],
+                    },
+                },
+            },
+        });
+        var bytes = CsvWriter.Write(table.Columns, table.Rows);
+
+        Assert.Equal($"Rate\r\n{expected}\r\n", Encoding.UTF8.GetString(bytes, 3, bytes.Length - 3));
+    }
+
     [Fact]
     public void Verbatim_policy_emits_text_exactly_as_stored()
     {

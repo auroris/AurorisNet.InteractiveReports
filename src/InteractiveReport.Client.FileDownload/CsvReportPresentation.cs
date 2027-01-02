@@ -501,7 +501,11 @@ public static class CsvReportPresentation
     {
         try
         {
-            number = Convert.ToDecimal(value, CultureInfo.InvariantCulture);
+            // From .NET 11 a conversion gives the decimal of the exact binary value, 0.1000000000000000055511151231 for 0.1.
+            number = value is double or float
+                ? decimal.Parse(((IFormattable)value).ToString(value is float ? "G7" : "G15", CultureInfo.InvariantCulture),
+                    NumberStyles.Float, CultureInfo.InvariantCulture)
+                : Convert.ToDecimal(value, CultureInfo.InvariantCulture);
             return true;
         }
         catch (Exception exception) when (exception is FormatException or InvalidCastException or OverflowException)
