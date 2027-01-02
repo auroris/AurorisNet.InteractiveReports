@@ -104,13 +104,8 @@ The [release guide](https://github.com/auroris/AurorisNet.Build/blob/main/docs/r
 
 **CI** ([`ci.yml`](../.github/workflows/ci.yml)) runs on each pull request, on Windows: `scripts/pack.ps1`, then the published WebAssembly demo tests and the documentation tests. The live-database tests skip there, because no `IR_TEST_*` variable is set.
 
-**What starts a release.** After CI passes on a Dependabot pull request, the workflow merges it. Each week [`weekly-release.yml`](../.github/workflows/weekly-release.yml) starts `release.yml` once when an update merged since the last release ships:
+After CI passes on a Dependabot pull request, the workflow merges it.
 
-- a NuGet package that a project under `src/` references. The project files are read at merge time, so a new reference needs no workflow change;
-- any npm package except `@playwright/test`, `playwright`, `@axe-core/playwright` and `happy-dom`, because the browser bundle and help page are built from npm packages and embedded in `AurorisNet.InteractiveReports`.
-
-Updates of test packages, sample-only packages and workflow actions merge without a release.
-
-**One release** ([`release.yml`](../.github/workflows/release.yml)) publishes all five packages with one version, their symbol packages and `SHA256SUMS.txt`.
+**One release** ([`release.yml`](../.github/workflows/release.yml)) is started by hand and publishes all five packages with one version, their symbol packages and `SHA256SUMS.txt`.
 
 Run the live-database tests on your machine before a release that changes the engine: see [Testing](TESTING.md#live-database-tests).
