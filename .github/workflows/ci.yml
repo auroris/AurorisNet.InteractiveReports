@@ -76,6 +76,21 @@ jobs:
       - name: Run the server-free tests of the live-database project
         run: dotnet test tests\InteractiveReport.Live.Tests -c Release --nologo -v q
 
+      # The packages target .NET 8, and a .NET 11 application loads that same build. So the tests that were built above
+      # run once more on the .NET 11 runtime.
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Run the .NET tests on .NET 11
+        env:
+          DOTNET_ROLL_FORWARD: LatestMajor
+        run: |
+          foreach ($project in 'Core', 'AspNetCore') {
+            dotnet test "tests\InteractiveReport.$project.Tests" -c Release --no-build --nologo -v q
+            if ($LASTEXITCODE -ne 0) { throw "The $project tests failed on .NET 11." }
+          }
+
   # A workflow that runs for Dependabot gets a read-only token unless the job asks for more.
   dependabot:
     name: Merge Dependabot update
